@@ -1,4 +1,5 @@
-import React, { useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import "../../styles/publicSaas.css";
 import PublicNavbar from "../../components/public/PublicNavbar";
 import HeroSection from "../../components/public/HeroSection";
@@ -9,9 +10,30 @@ import PricingSection from "../../components/public/PricingSection";
 import AboutSection from "../../components/public/AboutSection";
 import ContactSection from "../../components/public/ContactSection";
 import PublicFooter from "../../components/public/PublicFooter";
+import DemoRequestModal from "../../components/public/DemoRequestModal";
+import { hasDemoFormActivity } from "../../utils/demoRequestSession";
 
 export default function PublicLandingPage() {
   const rootRef = useRef(null);
+  const [demoModalOpen, setDemoModalOpen] = useState(false);
+  const [autoDemoHandled, setAutoDemoHandled] = useState(false);
+  const location = useLocation();
+
+  const closeDemoModal = useCallback(() => {
+    setDemoModalOpen(false);
+    setAutoDemoHandled(true);
+  }, []);
+
+  useEffect(() => {
+    if (location.pathname !== "/" || autoDemoHandled || hasDemoFormActivity()) return undefined;
+
+    const timerId = window.setTimeout(() => {
+      setAutoDemoHandled(true);
+      setDemoModalOpen(true);
+    }, 60_000);
+
+    return () => window.clearTimeout(timerId);
+  }, [autoDemoHandled, location.pathname]);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -76,6 +98,7 @@ export default function PublicLandingPage() {
         <ContactSection />
       </main>
       <PublicFooter />
+      {demoModalOpen && <DemoRequestModal onClose={closeDemoModal} />}
     </div>
   );
 }

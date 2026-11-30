@@ -1,6 +1,7 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { apiSubmitDemoRequest } from "../../api/saasPublicApi";
 import { validateDemoRequest } from "../../utils/saasValidation";
+import { markDemoFormOpened, markDemoFormSubmitted } from "../../utils/demoRequestSession";
 
 const INITIAL_DEMO_STATE = {
   name: "",
@@ -17,6 +18,10 @@ export default function DemoRequestForm() {
   const [submitting, setSubmitting] = useState(false);
   const [submitResult, setSubmitResult] = useState(null);
   const submittingRef = useRef(false);
+
+  useEffect(() => {
+    markDemoFormOpened();
+  }, []);
 
   const handleChange = (field) => (e) => {
     const val = e.target.value;
@@ -47,6 +52,7 @@ export default function DemoRequestForm() {
       const result = await apiSubmitDemoRequest(form);
       setSubmitResult(result);
       if (result.success) {
+        markDemoFormSubmitted();
         setForm(INITIAL_DEMO_STATE);
       }
     } finally {
