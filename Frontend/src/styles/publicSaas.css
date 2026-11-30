@@ -201,6 +201,21 @@
   border: none;
   padding: 0;
   cursor: pointer;
+  transition: color 0.2s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.saas-brand:hover {
+  color: var(--pirnav-teal);
+  transform: translateY(-1px);
+}
+
+.saas-brand-mark {
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease;
+}
+
+.saas-brand:hover .saas-brand-mark {
+  transform: rotate(-4deg);
+  box-shadow: 0 6px 14px rgba(11, 114, 134, 0.24);
 }
 
 .saas-brand-on-dark {
@@ -739,7 +754,7 @@
 
 @keyframes saasNavEnter {
   from {
-    opacity: 0;
+    opacity: 0.88;
     transform: translateY(-8px);
   }
   to {
@@ -750,13 +765,18 @@
 
 @keyframes saasFadeUp {
   from {
-    opacity: 0;
+    opacity: 0.88;
     transform: translateY(16px);
   }
   to {
     opacity: 1;
     transform: translateY(0);
   }
+}
+
+@keyframes saasWordReveal {
+  from { opacity: 0.9; transform: translateY(0.32em); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 @keyframes saasFloatConsole {
@@ -781,7 +801,7 @@
 
 @keyframes saasPanelEnter {
   from {
-    opacity: 0;
+    opacity: 0.9;
     transform: translateY(10px);
   }
   to {
@@ -792,8 +812,11 @@
 
 /* Navbar entrance, scroll elevation & link underline */
 .saas-landing-root .saas-navbar {
-  animation: saasNavEnter 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
   transition: background-color 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+}
+
+.saas-landing-root.saas-motion-ready .saas-navbar {
+  animation: saasNavEnter 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .saas-navbar.is-scrolled {
@@ -839,6 +862,28 @@
   transform: scaleX(1);
 }
 
+.saas-nav-links .saas-nav-link {
+  transition: color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
+}
+
+.saas-nav-links .saas-nav-link:hover {
+  transform: translateY(-1px);
+}
+
+.saas-nav-links .saas-nav-link.active {
+  font-weight: 700;
+}
+
+.saas-navbar .saas-nav-actions .saas-btn {
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease,
+    border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.saas-navbar .saas-nav-actions .saas-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 22px rgba(16, 34, 56, 0.12);
+}
+
 .saas-btn:active:not(:disabled) {
   transform: translateY(0);
 }
@@ -875,31 +920,73 @@
   animation-delay: -6s;
 }
 
-.saas-hero-stagger {
+.saas-landing-root.saas-motion-ready .saas-hero-stagger {
   animation: saasFadeUp 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
   animation-delay: var(--stagger, 0ms);
 }
 
-.saas-hero-trust {
+.saas-hero-word {
+  display: inline-block;
+  margin-right: 0.22em;
+}
+
+.saas-landing-root.saas-motion-ready .saas-hero-word {
+  animation: saasWordReveal 0.48s cubic-bezier(0.2, 0.75, 0.25, 1) both;
+  animation-delay: calc(70ms + var(--word-index) * 28ms);
+}
+
+.saas-landing-root.saas-motion-ready .saas-hero-heading {
+  animation: none;
+}
+
+.saas-landing-root.saas-motion-ready .saas-hero-trust {
   animation: saasFadeUp 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.32s both;
 }
 
-.saas-hero-card {
+.saas-landing-root.saas-motion-ready .saas-hero-card {
   animation: saasFadeUp 0.68s cubic-bezier(0.22, 1, 0.36, 1) 0.18s both;
 }
 
-/* Scroll-triggered reveal scoped strictly to landing page */
-.saas-landing-root [data-reveal] {
-  opacity: 0;
+/* Scroll reveal is progressive enhancement; base content stays visible. */
+.saas-landing-root.saas-motion-ready [data-reveal],
+.saas-landing-root.saas-motion-ready [data-section-reveal] {
+  opacity: 1;
   transform: translateY(18px);
-  transition: opacity 0.52s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
   transition-delay: var(--reveal-delay, 0ms);
 }
 
-.saas-landing-root [data-reveal].is-revealed {
-  opacity: 1;
+.saas-landing-root.saas-motion-ready [data-reveal].is-revealed,
+.saas-landing-root.saas-motion-ready [data-section-reveal].is-revealed {
   transform: translateY(0);
+}
+
+.saas-landing-root.saas-motion-ready [data-reveal]:not(.is-revealed),
+.saas-landing-root.saas-motion-ready [data-section-reveal]:not(.is-revealed) {
+  will-change: opacity, transform;
+}
+
+/* Distinct reveal gestures per content group; all remain opaque and readable. */
+.saas-landing-root.saas-motion-ready [data-motion="feature"]:not(.is-revealed) {
+  transform: perspective(900px) rotateX(3deg) translateY(12px);
+}
+.saas-landing-root.saas-motion-ready [data-motion="pricing"]:not(.is-revealed) {
+  transform: translateY(16px) scale(0.985);
+}
+.saas-landing-root.saas-motion-ready [data-motion="about"]:not(.is-revealed) {
+  transform: translateX(-14px);
+}
+.saas-landing-root.saas-motion-ready [data-motion="step"]:not(.is-revealed) {
+  transform: translateY(10px) scale(0.99);
+}
+.saas-landing-root.saas-motion-ready [data-motion="product-heading"]:not(.is-revealed) {
+  transform: translateX(-18px);
+}
+.saas-landing-root.saas-motion-ready [data-motion="product-tabs"]:not(.is-revealed) {
+  transform: translateY(8px) scale(0.99);
+}
+.saas-landing-root.saas-motion-ready [data-motion="product-frame"]:not(.is-revealed) {
+  transform: translateX(20px);
 }
 
 /* Features icon subtle hover scale (no excessive scaling) */
@@ -909,9 +996,18 @@
 }
 
 .saas-card:hover .saas-icon-badge {
-  transform: scale(1.04);
+  transform: translateY(-2px) rotate(-4deg);
   background: var(--pirnav-teal);
   color: #ffffff;
+}
+
+.saas-landing-root .saas-card {
+  transition: transform 0.28s cubic-bezier(0.2, 0.75, 0.25, 1),
+    box-shadow 0.28s ease, border-color 0.28s ease;
+}
+
+.saas-landing-root .saas-card:hover {
+  transform: perspective(900px) translateY(-5px) rotateX(1deg);
 }
 
 /* Featured pricing primary CTA highlight (preserves PIRNAV teal color) */
@@ -935,6 +1031,15 @@
 .saas-tab-btn.active,
 .saas-tab-btn[aria-selected="true"] {
   box-shadow: 0 8px 22px rgba(11, 114, 134, 0.28);
+}
+
+.saas-showcase-preview {
+  transition: transform 0.35s cubic-bezier(0.2, 0.75, 0.25, 1), box-shadow 0.35s ease;
+}
+
+.saas-showcase-frame:hover .saas-showcase-preview {
+  transform: translateY(-3px);
+  box-shadow: 0 22px 44px rgba(13, 40, 48, 0.2);
 }
 
 .saas-panel-enter {
@@ -970,19 +1075,29 @@
   .saas-landing-root .saas-navbar,
   .saas-hero-orb,
   .saas-hero-stagger,
+  .saas-hero-word,
   .saas-hero-trust,
   .saas-hero-card,
   .saas-panel-enter {
     animation: none !important;
   }
 
-  .saas-landing-root [data-reveal] {
+  .saas-landing-root [data-reveal],
+  .saas-landing-root [data-section-reveal] {
     opacity: 1 !important;
     transform: none !important;
     transition: none !important;
   }
 
+  .saas-landing-root.saas-motion-ready .saas-hero-stagger,
+  .saas-landing-root.saas-motion-ready .saas-hero-word,
+  .saas-landing-root.saas-motion-ready .saas-hero-trust,
+  .saas-landing-root.saas-motion-ready .saas-hero-card {
+    animation: none !important;
+  }
+
   .saas-card,
+  .saas-landing-root .saas-card:hover,
   .saas-icon-badge,
   .saas-btn,
   .saas-input,

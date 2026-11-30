@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 
 export default function HeroSection() {
   const navigate = useNavigate();
+  const headline = "Run Dine-In, Kitchen KOT, Takeaway & QR Ordering From One Cloud POS";
 
   return (
     <section className="saas-hero" aria-labelledby="hero-heading">
@@ -13,8 +14,12 @@ export default function HeroSection() {
           <span className="saas-eyebrow saas-hero-stagger" style={{ "--stagger": "0ms" }}>
             Multi-Branch Restaurant SaaS Platform
           </span>
-          <h1 id="hero-heading" className="saas-h1 saas-hero-stagger" style={{ "--stagger": "80ms" }}>
-            Run Dine-In, Kitchen KOT, Takeaway &amp; QR Ordering From One Cloud POS
+          <h1 id="hero-heading" className="saas-h1 saas-hero-heading" aria-label={headline}>
+            {headline.split(" ").map((word, index) => (
+              <span className="saas-hero-word" aria-hidden="true" key={`${word}-${index}`} style={{ "--word-index": index }}>
+                {word}
+              </span>
+            ))}
           </h1>
           <p className="saas-lead saas-hero-stagger" style={{ "--stagger": "160ms" }}>
             Built for independent restaurants and growing hospitality chains. Manage live table

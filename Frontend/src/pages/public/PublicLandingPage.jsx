@@ -17,7 +17,7 @@ export default function PublicLandingPage() {
     const root = rootRef.current;
     if (!root) return undefined;
 
-    const targets = Array.from(root.querySelectorAll("[data-reveal]"));
+    const targets = Array.from(root.querySelectorAll("[data-reveal], [data-section-reveal]"));
     if (!targets.length) return undefined;
 
     const prefersReduced =
@@ -25,9 +25,16 @@ export default function PublicLandingPage() {
       typeof window.matchMedia === "function" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    if (prefersReduced || typeof IntersectionObserver === "undefined") {
+    if (prefersReduced) {
       targets.forEach((el) => el.classList.add("is-revealed"));
       return undefined;
+    }
+
+    root.classList.add("saas-motion-ready");
+
+    if (typeof IntersectionObserver === "undefined") {
+      targets.forEach((el) => el.classList.add("is-revealed"));
+      return () => root.classList.remove("saas-motion-ready");
     }
 
     const observer = new IntersectionObserver(
@@ -42,8 +49,18 @@ export default function PublicLandingPage() {
       { threshold: 0.12, rootMargin: "0px 0px -32px 0px" }
     );
 
-    targets.forEach((el) => observer.observe(el));
-    return () => observer.disconnect();
+    targets.forEach((el) => {
+      const bounds = el.getBoundingClientRect();
+      if (bounds.top < window.innerHeight && bounds.bottom > 0) {
+        el.classList.add("is-revealed");
+      } else {
+        observer.observe(el);
+      }
+    });
+    return () => {
+      observer.disconnect();
+      root.classList.remove("saas-motion-ready");
+    };
   }, []);
 
   return (

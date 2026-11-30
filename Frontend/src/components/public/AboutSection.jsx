@@ -22,7 +22,7 @@ export default function AboutSection() {
   return (
     <section id="about" className="saas-section" aria-labelledby="about-heading">
       <div className="saas-container">
-        <div className="saas-section-header">
+        <div className="saas-section-header" data-section-reveal>
           <span className="saas-eyebrow">About PIRNAV</span>
           <h2 id="about-heading" className="saas-h2">
             Engineered For Real Hospitality Operations
@@ -40,6 +40,7 @@ export default function AboutSection() {
               key={item.title}
               className="saas-card saas-reveal"
               data-reveal
+              data-motion="about"
               style={{ "--reveal-delay": `${idx * 80}ms` }}
             >
               <h3 className="saas-card-title">{item.title}</h3>

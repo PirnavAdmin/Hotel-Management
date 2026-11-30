@@ -58,7 +58,7 @@ export default function PricingSection() {
   return (
     <section id="pricing" className="saas-section" aria-labelledby="pricing-heading">
       <div className="saas-container">
-        <div className="saas-section-header">
+        <div className="saas-section-header" data-section-reveal>
           <span className="saas-eyebrow">Transparent Pricing</span>
           <h2 id="pricing-heading" className="saas-h2">
             Plans That Grow With Your Dining Rooms
@@ -74,6 +74,7 @@ export default function PricingSection() {
               key={plan.name}
               className={`saas-card saas-reveal ${plan.highlighted ? "saas-card-highlight" : ""}`}
               data-reveal
+              data-motion="pricing"
               style={{ "--reveal-delay": `${idx * 90}ms` }}
             >
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>

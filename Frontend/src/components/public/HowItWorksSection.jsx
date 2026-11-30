@@ -31,7 +31,7 @@ export default function HowItWorksSection() {
   return (
     <section id="how-it-works" className="saas-section saas-section-alt" aria-labelledby="how-heading">
       <div className="saas-container">
-        <div className="saas-section-header">
+        <div className="saas-section-header" data-section-reveal>
           <span className="saas-eyebrow">Onboarding Flow</span>
           <h2 id="how-heading" className="saas-h2">
             Go Live From Single Outlet To Multi-Branch Chain
@@ -48,6 +48,7 @@ export default function HowItWorksSection() {
               key={item.step}
               className="saas-card saas-step-card saas-reveal"
               data-reveal
+              data-motion="step"
               style={{ "--reveal-delay": `${idx * 90}ms` }}
             >
               <div

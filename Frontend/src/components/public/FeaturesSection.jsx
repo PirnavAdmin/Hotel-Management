@@ -43,7 +43,7 @@ export default function FeaturesSection() {
   return (
     <section id="features" className="saas-section saas-section-alt" aria-labelledby="features-heading">
       <div className="saas-container">
-        <div className="saas-section-header">
+        <div className="saas-section-header" data-section-reveal>
           <span className="saas-eyebrow">Everything In One Suite</span>
           <h2 id="features-heading" className="saas-h2">
             Built For Front-of-House Speed &amp; Back-of-House Control
@@ -60,6 +60,7 @@ export default function FeaturesSection() {
               key={feature.title}
               className="saas-card saas-reveal"
               data-reveal
+              data-motion="feature"
               style={{ "--reveal-delay": `${idx * 70}ms` }}
             >
               <div className="saas-icon-badge" aria-hidden="true">

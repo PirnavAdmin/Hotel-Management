@@ -64,7 +64,7 @@ export default function ProductShowcase() {
   return (
     <section id="showcase" className="saas-section" aria-labelledby="showcase-heading">
       <div className="saas-container">
-        <div className="saas-section-header">
+        <div className="saas-section-header" data-section-reveal data-motion="product-heading">
           <span className="saas-eyebrow">Product Walkthrough</span>
           <h2 id="showcase-heading" className="saas-h2">
             Explore Each Operational Workspace
@@ -74,7 +74,7 @@ export default function ProductShowcase() {
           </p>
         </div>
 
-        <div className="saas-tabs" role="tablist" aria-label="Product workspace tabs">
+        <div className="saas-tabs" role="tablist" aria-label="Product workspace tabs" data-section-reveal data-motion="product-tabs" style={{ "--reveal-delay": "70ms" }}>
           {SHOWCASE_TABS.map((tab) => (
             <button
               key={tab.id}
@@ -89,7 +89,7 @@ export default function ProductShowcase() {
           ))}
         </div>
 
-        <div key={activeTab.id} className="saas-showcase-frame saas-panel-enter" role="tabpanel">
+        <div key={activeTab.id} className="saas-showcase-frame saas-panel-enter" role="tabpanel" data-section-reveal data-motion="product-frame" style={{ "--reveal-delay": "130ms" }}>
           <div className="saas-grid-2" style={{ alignItems: "center" }}>
             <div>
               <h3 className="saas-h2" style={{ fontSize: 26 }}>

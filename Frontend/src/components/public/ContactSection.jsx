@@ -8,7 +8,7 @@ export default function ContactSection() {
     <section id="contact" className="saas-section saas-section-alt" aria-labelledby="contact-heading">
       <div className="saas-container">
         <div className="saas-grid-2" style={{ alignItems: "center" }}>
-          <div className="saas-reveal" data-reveal>
+          <div className="saas-reveal" data-reveal data-section-reveal>
             <span className="saas-eyebrow">About &amp; Contact</span>
             <h2 id="contact-heading" className="saas-h2">
               Ready To Modernize Your Restaurant Operations?
@@ -53,9 +53,6 @@ export default function ContactSection() {
               </div>
               <div>
                 <strong>Support Hours:</strong> Mon–Sat, 9:00 AM – 8:00 PM IST
-              </div>
-              <div>
-                <strong>Deployment:</strong> Cloud SaaS &amp; Branch LAN Print Ready
               </div>
             </div>
           </div>

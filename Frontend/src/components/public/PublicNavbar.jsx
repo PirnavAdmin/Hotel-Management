@@ -48,6 +48,14 @@ export default function PublicNavbar() {
         </button>
 
         <nav className="saas-nav-links" aria-label="Primary navigation">
+          <button
+            type="button"
+            className={`saas-nav-link ${location.pathname === "/" ? "active" : ""}`}
+            onClick={() => goToRoute("/")}
+            aria-current={location.pathname === "/" ? "page" : undefined}
+          >
+            Home
+          </button>
           <button type="button" className="saas-nav-link" onClick={() => goToSection("features")}>
             Features
           </button>
@@ -105,6 +113,14 @@ export default function PublicNavbar() {
       </div>
 
       <div className={`saas-mobile-drawer ${mobileOpen ? "open" : ""}`}>
+        <button
+          type="button"
+          className={`saas-nav-link ${location.pathname === "/" ? "active" : ""}`}
+          onClick={() => goToRoute("/")}
+          aria-current={location.pathname === "/" ? "page" : undefined}
+        >
+          Home
+        </button>
         <button type="button" className="saas-nav-link" onClick={() => goToSection("features")}>
           Features
         </button>
