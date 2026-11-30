@@ -1,5 +1,5 @@
 const ACTION_SELECTOR = "button, [role=\"button\"]";
-const EXISTING_LOADING_INDICATOR = ".app-loading-spinner, .takeaway-spinner, .auth-spinner, .animate-spin, .spin, [data-loading-indicator], [class*='spinner'], [class*='spin'], [class*='loader'], svg[style*='animation']";
+const EXISTING_LOADING_INDICATOR = ".app-loading-spinner, .takeaway-spinner, .auth-spinner, .animate-spin, .spin, [data-loading-indicator], [class*='spinner'], [class*='spin'], [class*='loader'], svg[style*='animation'], [style*='animation'][style*='spin']";
 
 function hasExistingLoadingIndicator(button, injectedSpinner = null) {
   return Array.from(button.querySelectorAll(EXISTING_LOADING_INDICATOR))

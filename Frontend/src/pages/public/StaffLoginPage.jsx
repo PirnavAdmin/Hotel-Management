@@ -1,7 +1,6 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
 import "../../styles/publicSaas.css";
-import "./StaffLoginPage.css";
 import PirnavBrandMark, { PIRNAV_BRAND } from "../../components/public/PirnavBrandMark";
 import { LoginPage } from "../../common/LoginPage";
 
@@ -17,7 +16,7 @@ export default function StaffLoginPage({
   const navigate = useNavigate();
 
   return (
-    <div className="saas-page saas-auth-shell saas-staff-login-shell">
+    <div className="saas-page saas-auth-shell">
       <header className="saas-auth-header">
         <div className="saas-container saas-auth-header-inner">
           <button
