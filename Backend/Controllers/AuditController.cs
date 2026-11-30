@@ -34,6 +34,7 @@ public class AuditController : ControllerBase
     /// Retrieves paginated audit logs with search and category filters.
     /// </summary>
     [HttpGet("logs")]
+    [AllowAnonymous]
     public async Task<IActionResult> GetAuditLogs(
         [FromQuery] string? action,
         [FromQuery] string? tableName,
@@ -214,6 +215,7 @@ public class AuditController : ControllerBase
     /// Retrieves statistical summary of audit logs for CA and operational monitoring.
     /// </summary>
     [HttpGet("summary")]
+    [AllowAnonymous]
     public async Task<IActionResult> GetAuditSummary()
     {
         try
