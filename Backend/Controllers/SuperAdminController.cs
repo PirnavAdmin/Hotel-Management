@@ -15,7 +15,7 @@ namespace HMS.Controllers;
 
 [ApiController]
 [Route("api/v1/super-admin")]
-[Authorize(Roles = "PlatformSuperAdmin,SuperAdmin,Admin")]
+[Authorize(Roles = "PlatformSuperAdmin,SuperAdmin")]
 [Tags("SuperAdmin")]
 public class SuperAdminController : ControllerBase
 {
@@ -79,6 +79,11 @@ public class SuperAdminController : ControllerBase
         public string? Note { get; set; }
     }
 
+    public sealed class DemoRequestStatusDto
+    {
+        public string? Status { get; set; }
+    }
+
     public sealed class PlatformSettingsDto
     {
         public string? PlatformName { get; set; }
@@ -107,7 +112,7 @@ public class SuperAdminController : ControllerBase
     {
         string? raw = User.FindFirstValue("userId") ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (long.TryParse(raw, out long uid) && uid > 0) return uid;
-        return 7;
+        return null;
     }
 
     private string GetCurrentActorName()
@@ -198,7 +203,7 @@ public class SuperAdminController : ControllerBase
     // ============================================================
 
     [HttpGet("dashboard/summary")]
-    [AllowAnonymous]
+
     public async Task<IActionResult> GetDashboardSummary()
     {
         int totalTenants = await _context.Organizations.CountAsync(o => o.DeletedAt == null);
@@ -277,7 +282,7 @@ public class SuperAdminController : ControllerBase
     // ============================================================
 
     [HttpGet("tenants")]
-    [AllowAnonymous]
+
     public async Task<IActionResult> GetTenants([FromQuery] string? status)
     {
         var query = _context.Organizations
@@ -324,7 +329,7 @@ public class SuperAdminController : ControllerBase
     }
 
     [HttpPost("tenants")]
-    [AllowAnonymous]
+
     public async Task<IActionResult> CreateTenant([FromBody] TenantUpsertDto? dto)
     {
         if (dto == null || string.IsNullOrWhiteSpace(dto.OrganizationName) || string.IsNullOrWhiteSpace(dto.RestaurantName))
@@ -419,7 +424,7 @@ public class SuperAdminController : ControllerBase
     }
 
     [HttpPut("tenants/{id:long}")]
-    [AllowAnonymous]
+
     public async Task<IActionResult> UpdateTenant(long id, [FromBody] TenantUpsertDto? dto)
     {
         if (dto == null || string.IsNullOrWhiteSpace(dto.OrganizationName))
@@ -478,7 +483,7 @@ public class SuperAdminController : ControllerBase
     }
 
     [HttpPatch("tenants/{id:long}/status")]
-    [AllowAnonymous]
+
     public async Task<IActionResult> SetTenantStatus(long id, [FromBody] TenantStatusDto? dto)
     {
         string targetStatus = (dto?.Status ?? string.Empty).Trim();
@@ -528,7 +533,7 @@ public class SuperAdminController : ControllerBase
     // ============================================================
 
     [HttpGet("registrations")]
-    [AllowAnonymous]
+
     public async Task<IActionResult> GetRegistrations([FromQuery] string? status)
     {
         var query = _context.RestaurantRegistrations.AsNoTracking();
@@ -575,7 +580,7 @@ public class SuperAdminController : ControllerBase
     }
 
     [HttpPost("registrations/{id:long}/approve")]
-    [AllowAnonymous]
+
     public async Task<IActionResult> ApproveRegistration(long id)
     {
         var registration = await _context.RestaurantRegistrations
@@ -763,7 +768,7 @@ public class SuperAdminController : ControllerBase
     }
 
     [HttpPost("registrations/{id:long}/reject")]
-    [AllowAnonymous]
+
     public async Task<IActionResult> RejectRegistration(long id, [FromBody] RejectRegistrationDto? dto)
     {
         string reason = (dto?.Reason ?? string.Empty).Trim();
@@ -821,7 +826,7 @@ public class SuperAdminController : ControllerBase
     // ============================================================
 
     [HttpGet("branches")]
-    [AllowAnonymous]
+
     public async Task<IActionResult> GetBranches([FromQuery] string? status)
     {
         var query = _context.Branches
@@ -859,7 +864,7 @@ public class SuperAdminController : ControllerBase
     }
 
     [HttpPost("branches")]
-    [AllowAnonymous]
+
     public async Task<IActionResult> CreateBranch([FromBody] BranchUpsertDto? dto)
     {
         if (dto == null || string.IsNullOrWhiteSpace(dto.BranchName))
@@ -946,7 +951,7 @@ public class SuperAdminController : ControllerBase
     }
 
     [HttpPut("branches/{id:long}")]
-    [AllowAnonymous]
+
     public async Task<IActionResult> UpdateBranch(long id, [FromBody] BranchUpsertDto? dto)
     {
         if (dto == null || string.IsNullOrWhiteSpace(dto.BranchName))
@@ -1004,7 +1009,7 @@ public class SuperAdminController : ControllerBase
     // ============================================================
 
     [HttpGet("roles/{roleKey}/permissions")]
-    [AllowAnonymous]
+
     public async Task<IActionResult> GetRolePermissions(string roleKey)
     {
         string cleanKey = (roleKey ?? string.Empty).Trim();
@@ -1054,7 +1059,7 @@ public class SuperAdminController : ControllerBase
     }
 
     [HttpPut("roles/{roleKey}/permissions")]
-    [AllowAnonymous]
+
     public async Task<IActionResult> SaveRolePermissions(string roleKey, [FromBody] Dictionary<string, Dictionary<string, bool>>? matrix)
     {
         string cleanKey = (roleKey ?? string.Empty).Trim();
@@ -1127,7 +1132,7 @@ public class SuperAdminController : ControllerBase
     // ============================================================
 
     [HttpGet("subscriptions")]
-    [AllowAnonymous]
+
     public async Task<IActionResult> GetSubscriptions()
     {
         var subs = await _context.TenantSubscriptions
@@ -1155,7 +1160,7 @@ public class SuperAdminController : ControllerBase
     }
 
     [HttpPut("subscriptions/{id:long}")]
-    [AllowAnonymous]
+
     public async Task<IActionResult> UpdateSubscription(long id, [FromBody] SubscriptionUpdateDto? dto)
     {
         string planId = (dto?.PlanId ?? string.Empty).Trim();
@@ -1210,7 +1215,7 @@ public class SuperAdminController : ControllerBase
     // ============================================================
 
     [HttpGet("billing/invoices")]
-    [AllowAnonymous]
+
     public async Task<IActionResult> GetBillingInvoices([FromQuery] string? status)
     {
         var all = await _context.SaasBillingInvoices
@@ -1260,7 +1265,7 @@ public class SuperAdminController : ControllerBase
     // ============================================================
 
     [HttpGet("support-tickets")]
-    [AllowAnonymous]
+
     public async Task<IActionResult> GetSupportTickets([FromQuery] string? priority)
     {
         var query = _context.SupportTickets
@@ -1299,7 +1304,7 @@ public class SuperAdminController : ControllerBase
     }
 
     [HttpPost("support-tickets/{id:long}/notes")]
-    [AllowAnonymous]
+
     public async Task<IActionResult> AddTicketNote(long id, [FromBody] SupportNoteDto? dto)
     {
         string noteText = (dto?.Note ?? string.Empty).Trim();
@@ -1347,7 +1352,7 @@ public class SuperAdminController : ControllerBase
     // ============================================================
 
     [HttpGet("settings")]
-    [AllowAnonymous]
+
     public async Task<IActionResult> GetPlatformSettings()
     {
         var setting = await _context.PlatformSettings
@@ -1392,7 +1397,7 @@ public class SuperAdminController : ControllerBase
 
     [HttpPut("settings")]
     [HttpPost("settings")]
-    [AllowAnonymous]
+
     public async Task<IActionResult> SavePlatformSettings([FromBody] PlatformSettingsDto? dto)
     {
         if (dto == null)
@@ -1445,5 +1450,63 @@ public class SuperAdminController : ControllerBase
                 enableSelfServiceQr = dto.EnableSelfServiceQr
             }
         });
+    }
+
+    // ============================================================
+    // 10. DEMO REQUESTS
+    // ============================================================
+
+    [HttpGet("demo-requests")]
+    public async Task<IActionResult> GetDemoRequests([FromQuery] string? status)
+    {
+        var query = _context.DemoRequests.AsNoTracking().AsQueryable();
+        if (!string.IsNullOrWhiteSpace(status) && !string.Equals(status, "all", StringComparison.OrdinalIgnoreCase))
+        {
+            string normalized = status.Trim();
+            query = query.Where(d => d.Status == normalized);
+        }
+
+        var items = await query
+            .OrderByDescending(d => d.CreatedAt)
+            .Select(d => new
+            {
+                id = d.DemoRequestId,
+                name = d.Name,
+                restaurantOrOrg = d.RestaurantOrOrg,
+                email = d.Email,
+                phone = d.Phone,
+                branchCount = d.BranchCount,
+                message = d.Message,
+                status = d.Status,
+                createdAt = d.CreatedAt,
+                updatedAt = d.UpdatedAt
+            })
+            .ToListAsync();
+
+        return Ok(new { success = true, data = items });
+    }
+
+    [HttpPatch("demo-requests/{id:long}/status")]
+    public async Task<IActionResult> UpdateDemoRequestStatus(long id, [FromBody] DemoRequestStatusDto? dto)
+    {
+        string nextStatus = (dto?.Status ?? string.Empty).Trim();
+        if (nextStatus is not ("New" or "Contacted" or "Scheduled" or "Closed"))
+        {
+            return BadRequest(new { success = false, message = "Status must be New, Contacted, Scheduled, or Closed." });
+        }
+
+        var entity = await _context.DemoRequests.FirstOrDefaultAsync(d => d.DemoRequestId == id);
+        if (entity == null)
+        {
+            return NotFound(new { success = false, message = "Demo request not found." });
+        }
+
+        entity.Status = nextStatus;
+        entity.UpdatedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync();
+        await RecordAuditAsync("UPDATE", "demo_requests", entity.DemoRequestId, $"Marked demo request {entity.RestaurantOrOrg} as {nextStatus}");
+        await _context.SaveChangesAsync();
+
+        return Ok(new { success = true, data = new { id = entity.DemoRequestId, status = entity.Status } });
     }
 }

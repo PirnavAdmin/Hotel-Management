@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Net;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using HMS.Data;
 using HMS.Models;
+using HMS.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -21,10 +23,12 @@ public class PublicSaasController : ControllerBase
     private static readonly Regex GstinRegex = new(@"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$", RegexOptions.Compiled);
 
     private readonly AppDbContext _context;
+    private readonly IEmailService? _emailService;
 
-    public PublicSaasController(AppDbContext context)
+    public PublicSaasController(AppDbContext context, IEmailService? emailService = null)
     {
         _context = context;
+        _emailService = emailService;
     }
 
     public sealed class RestaurantRegistrationRequestDto
@@ -226,6 +230,25 @@ public class PublicSaasController : ControllerBase
 
         _context.DemoRequests.Add(entity);
         await _context.SaveChangesAsync();
+
+        if (_emailService != null)
+        {
+            try
+            {
+                string safeName = WebUtility.HtmlEncode(name);
+                string safeOrg = WebUtility.HtmlEncode(restaurantOrOrg);
+                string safeEmail = WebUtility.HtmlEncode(email);
+                string safePhone = WebUtility.HtmlEncode(phone);
+                string safeMessage = WebUtility.HtmlEncode(message ?? "—");
+                string html = $"<h3>New PIRNAV Demo Request</h3><p><b>Name:</b> {safeName}</p><p><b>Restaurant/Org:</b> {safeOrg}</p><p><b>Email:</b> {safeEmail}</p><p><b>Phone:</b> {safePhone}</p><p><b>Branches:</b> {request.BranchCount}</p><p><b>Message:</b> {safeMessage}</p>";
+                string text = $"New PIRNAV Demo Request\nName: {name}\nRestaurant/Org: {restaurantOrOrg}\nEmail: {email}\nPhone: {phone}\nBranches: {request.BranchCount}\nMessage: {message ?? "—"}";
+                await _emailService.SendEmailAsync("superadmin@pirnav.com", $"New Demo Request: {restaurantOrOrg}", html, text);
+            }
+            catch
+            {
+                // Best-effort notification: demo request is already persisted in database.
+            }
+        }
 
         return StatusCode(201, new
         {

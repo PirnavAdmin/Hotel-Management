@@ -2,7 +2,12 @@ import React, { useCallback, useEffect, useState } from "react";
 import { apiGetSuperAdminDashboard } from "../../api/superAdminApi";
 import { SaModuleHeader, SaStateBanner, SaStatusBadge } from "../../components/superadmin/SuperAdminUI";
 
-export default function DashboardModule() {
+function formatCount(val) {
+  if (val === undefined || val === null || Number.isNaN(Number(val))) return "Unavailable";
+  return Number(val).toLocaleString("en-IN");
+}
+
+export default function DashboardModule({ onNavigateModule }) {
   const [state, setState] = useState({ loading: true, res: null });
 
   const load = useCallback(async () => {
@@ -17,21 +22,36 @@ export default function DashboardModule() {
 
   const data = state.res?.success ? state.res.data : null;
   const activities = Array.isArray(data?.recentActivities) ? data.recentActivities : [];
+  const approvalStats = data?.approvalStats || null;
+
+  const totalRegistrations = approvalStats
+    ? Number(approvalStats.pending || 0) + Number(approvalStats.approved || 0) + Number(approvalStats.rejected || 0)
+    : null;
+
+  const activeTenants =
+    data?.activeTenants !== undefined && data?.activeTenants !== null
+      ? Number(data.activeTenants)
+      : data?.totalTenants !== undefined && data?.suspendedTenants !== undefined
+        ? Math.max(0, Number(data.totalTenants) - Number(data.suspendedTenants))
+        : null;
 
   const kpis = [
-    { label: "Total Tenants", value: data?.totalTenants ?? "—", hint: "Organizations" },
-    { label: "Active Restaurants", value: data?.activeRestaurants ?? "—", hint: "Live brands" },
-    { label: "Pending Registrations", value: data?.pendingRegistrations ?? "—", hint: "Awaiting review" },
-    { label: "Suspended Tenants", value: data?.suspendedTenants ?? "—", hint: "Compliance / hold" },
-    { label: "Total Branches", value: data?.totalBranches ?? "—", hint: "POS locations" },
-    { label: "Active Subscriptions", value: data?.activeSubscriptions ?? "—", hint: "Active & trial" },
+    { label: "Total Tenants", value: formatCount(data?.totalTenants), hint: "Organizations" },
+    { label: "Active Tenants", value: formatCount(activeTenants), hint: "Non-suspended orgs" },
+    { label: "Suspended Tenants", value: formatCount(data?.suspendedTenants), hint: "Compliance / hold" },
+    { label: "Active Restaurants", value: formatCount(data?.activeRestaurants), hint: "Live brands" },
+    { label: "Total Branches", value: formatCount(data?.totalBranches), hint: "POS locations" },
+    { label: "Total Registrations", value: formatCount(totalRegistrations), hint: "All onboarding requests" },
+    { label: "Pending Registrations", value: formatCount(data?.pendingRegistrations), hint: "Awaiting review" },
+    { label: "Approved Registrations", value: formatCount(approvalStats?.approved), hint: "Approved onboarding" },
+    { label: "Active Subscriptions", value: formatCount(data?.activeSubscriptions), hint: "Active & trial" },
     {
       label: "Monthly Recurring Revenue",
       value:
         data?.monthlyRecurringRevenue !== undefined && data?.monthlyRecurringRevenue !== null
           ? `₹${Number(data.monthlyRecurringRevenue).toLocaleString("en-IN")}`
-          : "—",
-      hint: "SaaS MRR",
+          : "Unavailable",
+      hint: "SaaS MRR (API summary)",
     },
   ];
 
@@ -48,7 +68,6 @@ export default function DashboardModule() {
     : [];
   const footprintMax = Math.max(1, ...footprintSeries.map((b) => b.value));
 
-  const approvalStats = data?.approvalStats || null;
   const approvalTotal = approvalStats
     ? Math.max(1, Number(approvalStats.pending || 0) + Number(approvalStats.approved || 0) + Number(approvalStats.rejected || 0))
     : 1;
@@ -80,7 +99,9 @@ export default function DashboardModule() {
             {state.loading ? (
               <div className="sa-skeleton" style={{ width: "55%", height: 28, marginBottom: 4 }} />
             ) : (
-              <div className="sa-kpi-value">{kpi.value}</div>
+              <div className="sa-kpi-value" style={kpi.value === "Unavailable" ? { fontSize: 16, color: "#94a3b8" } : undefined}>
+                {kpi.value}
+              </div>
             )}
             <div style={{ fontSize: 11.5, color: "#64748b", marginTop: 4 }}>{kpi.hint}</div>
           </div>
@@ -134,6 +155,9 @@ export default function DashboardModule() {
               Analytics render from live backend data once authenticated as PlatformSuperAdmin.
             </p>
           )}
+          <p style={{ margin: "12px 0 0", color: "#94a3b8", fontSize: 12 }}>
+            Note: Historical tenant growth &amp; expired/cancelled subscription time-series are not provided by the summary API; only live summary counts are shown.
+          </p>
         </section>
 
         <section className="sa-card" aria-label="Approval pipeline visualization">
@@ -171,6 +195,39 @@ export default function DashboardModule() {
           )}
         </section>
       </div>
+
+      <section className="sa-card" aria-label="Compact system health summary" style={{ marginBottom: 16 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center", fontSize: 13 }}>
+            <strong>System Health:</strong>
+            <span>
+              Dashboard API:{" "}
+              <SaStatusBadge
+                status={
+                  state.loading
+                    ? "Pending"
+                    : state.res?.success
+                      ? "Active"
+                      : state.res?.status === 401 || state.res?.status === 403
+                        ? "Pending"
+                        : "Inactive"
+                }
+              />
+            </span>
+            <span>Database: <SaStatusBadge status="Unavailable" /></span>
+            <span>Services: <SaStatusBadge status="Not Monitored" /></span>
+          </div>
+          {typeof onNavigateModule === "function" && (
+            <button
+              type="button"
+              className="sa-btn sa-btn-secondary"
+              onClick={() => onNavigateModule("system-health")}
+            >
+              Open System Health
+            </button>
+          )}
+        </div>
+      </section>
 
       <section className="sa-card" aria-label="Recent platform activities">
         <h2 style={{ margin: "0 0 12px", fontSize: 16, fontWeight: 700 }}>Recent Platform Activity Timeline</h2>

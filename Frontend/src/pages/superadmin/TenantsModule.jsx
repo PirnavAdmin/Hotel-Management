@@ -1,10 +1,14 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   apiCreateTenant,
+  apiGetBranches,
+  apiGetSubscriptions,
   apiGetTenants,
   apiSetTenantStatus,
   apiUpdateTenant,
 } from "../../api/superAdminApi";
+import SaDateRangeFilter from "../../components/superadmin/SaDateRangeFilter";
+import { downloadCsv, filterRowsByDateRange, toLocalYmd } from "../../utils/superAdminExport";
 import {
   SaConfirmDialog,
   SaDataTable,
@@ -22,11 +26,15 @@ const EMPTY_WIZARD = {
   restaurantName: "",
   branchName: "",
   city: "",
+  gstin: "",
 };
 
-export default function TenantsModule() {
+export default function TenantsModule({ focusContext = null, onClearFocus, onNavigateModule }) {
   const [state, setState] = useState({ loading: true, res: null });
+  const [branchesList, setBranchesList] = useState([]);
+  const [subscriptionsList, setSubscriptionsList] = useState([]);
   const [statusFilter, setStatusFilter] = useState("all");
+  const [dateRange, setDateRange] = useState({ preset: "all", startDate: "", endDate: "", error: "" });
   const [selectedTenant, setSelectedTenant] = useState(null);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [wizardStep, setWizardStep] = useState(1);
@@ -38,19 +46,69 @@ export default function TenantsModule() {
 
   const load = useCallback(async () => {
     setState((s) => ({ ...s, loading: true }));
-    const res = await apiGetTenants({ status: statusFilter });
-    setState({ loading: false, res });
+    const [tenantsRes, branchesRes, subsRes] = await Promise.all([
+      apiGetTenants({ status: statusFilter }),
+      apiGetBranches({ status: "all" }),
+      apiGetSubscriptions(),
+    ]);
+    setState({ loading: false, res: tenantsRes });
+    if (branchesRes.success) {
+      const items = Array.isArray(branchesRes.data) ? branchesRes.data : branchesRes.data?.items || [];
+      setBranchesList(items);
+    }
+    if (subsRes.success) {
+      const items = Array.isArray(subsRes.data) ? subsRes.data : subsRes.data?.items || [];
+      setSubscriptionsList(items);
+    }
   }, [statusFilter]);
 
   useEffect(() => {
     load();
   }, [load]);
 
-  const rows = Array.isArray(state.res?.data)
-    ? state.res.data
-    : Array.isArray(state.res?.data?.items)
-      ? state.res.data.items
-      : [];
+  const rows = useMemo(
+    () =>
+      Array.isArray(state.res?.data)
+        ? state.res.data
+        : Array.isArray(state.res?.data?.items)
+          ? state.res.data.items
+          : [],
+    [state.res]
+  );
+
+  const filteredRows = useMemo(
+    () => filterRowsByDateRange(rows, (r) => r.createdAt, dateRange).rows,
+    [rows, dateRange]
+  );
+
+  const handleExportCsv = () => {
+    downloadCsv({
+      filename: `pirnav-tenants-${toLocalYmd(new Date())}.csv`,
+      columns: [
+        { key: "id", label: "Tenant / Org ID" },
+        { key: "organizationName", label: "Organization Name" },
+        { key: "restaurantName", label: "Restaurant" },
+        { key: "branchName", label: "Primary Branch" },
+        { key: "city", label: "City" },
+        { key: "ownerEmail", label: "Owner Email" },
+        { key: "status", label: "Status" },
+        { key: "createdAt", label: "Created Date", getValue: (r) => toLocalYmd(r.createdAt) },
+      ],
+      rows: filteredRows,
+    });
+  };
+
+  useEffect(() => {
+    const targetId = focusContext?.tenantId;
+    if (!targetId || state.loading || rows.length === 0) return;
+    const match = rows.find(
+      (r) => String(r.id) === String(targetId) || String(r.organizationId) === String(targetId)
+    );
+    if (match) {
+      setSelectedTenant(match);
+    }
+    onClearFocus?.();
+  }, [focusContext, state.loading, rows, onClearFocus]);
 
   const handleWizardSubmit = async (e) => {
     e.preventDefault();
@@ -109,7 +167,13 @@ export default function TenantsModule() {
             className="sa-btn sa-btn-secondary"
             onClick={() => {
               setEditingTenant(r);
-              setWizardForm({ ...EMPTY_WIZARD, ...r });
+              setWizardForm({
+                ...EMPTY_WIZARD,
+                ...r,
+                ownerEmail: r.ownerEmail === "—" ? "" : r.ownerEmail || "",
+                phone: r.phone || "",
+                gstin: r.gstin || "",
+              });
               setWizardStep(1);
               setWizardOpen(true);
             }}
@@ -137,6 +201,14 @@ export default function TenantsModule() {
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <button type="button" className="sa-btn sa-btn-secondary" onClick={load} disabled={state.loading}>
               {state.loading ? "Refreshing..." : "Refresh"}
+            </button>
+            <button
+              type="button"
+              className="sa-btn sa-btn-secondary"
+              disabled={state.loading || filteredRows.length === 0}
+              onClick={handleExportCsv}
+            >
+              Export CSV ({filteredRows.length})
             </button>
             <button
               type="button"
@@ -170,20 +242,30 @@ export default function TenantsModule() {
 
       <SaDataTable
         columns={columns}
-        rows={rows}
+        rows={filteredRows}
         searchPlaceholder="Search tenants or owner email..."
         filters={
-          <select
-            className="sa-select"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            aria-label="Filter tenants by status"
-          >
-            <option value="all">All Statuses</option>
-            <option value="Active">Active</option>
-            <option value="Pending">Pending</option>
-            <option value="Suspended">Suspended</option>
-          </select>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <select
+              className="sa-select"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              aria-label="Filter tenants by status"
+            >
+              <option value="all">All Statuses</option>
+              <option value="Active">Active</option>
+              <option value="Pending">Pending</option>
+              <option value="Suspended">Suspended</option>
+            </select>
+            <SaDateRangeFilter
+              preset={dateRange.preset}
+              startDate={dateRange.startDate}
+              endDate={dateRange.endDate}
+              onChange={setDateRange}
+              scopeLabel="Client-side filter on Created Date"
+              ariaLabel="Filter tenants by created date"
+            />
+          </div>
         }
       />
 
@@ -191,10 +273,102 @@ export default function TenantsModule() {
         {selectedTenant && (
           <div style={{ display: "grid", gap: 10, fontSize: 14 }}>
             <div><strong>Organization:</strong> {selectedTenant.organizationName}</div>
+            <div><strong>Primary Restaurant / Brand:</strong> {selectedTenant.restaurantName || "Unavailable"}</div>
             <div><strong>Owner:</strong> {selectedTenant.ownerName} ({selectedTenant.ownerEmail})</div>
+            <div><strong>Phone:</strong> {selectedTenant.phone || "—"}</div>
+            <div><strong>GSTIN:</strong> {selectedTenant.gstin || "—"}</div>
             <div><strong>Status:</strong> <SaStatusBadge status={selectedTenant.status} /></div>
-            <div><strong>Restaurants:</strong> {selectedTenant.restaurantCount ?? 1}</div>
-            <div><strong>Branches:</strong> {selectedTenant.branchCount ?? 1}</div>
+            <div><strong>Restaurants Count:</strong> {selectedTenant.restaurantCount ?? "Unavailable"}</div>
+            <div><strong>Branches Count:</strong> {selectedTenant.branchCount ?? "Unavailable"}</div>
+            {(() => {
+              const orgId = selectedTenant.organizationId ?? selectedTenant.id;
+              const orgBranches = branchesList.filter(
+                (b) => b.organizationId !== undefined && b.organizationId !== null && String(b.organizationId) === String(orgId)
+              );
+              const matchedSub =
+                orgId !== undefined && orgId !== null
+                  ? subscriptionsList.find(
+                      (s) => s.organizationId !== undefined && s.organizationId !== null && String(s.organizationId) === String(orgId)
+                    )
+                  : null;
+              return (
+                <>
+                  <div style={{ borderTop: "1px solid rgba(148,163,184,0.2)", paddingTop: 10, display: "grid", gap: 6 }}>
+                    <strong>Subscription</strong>
+                    {matchedSub ? (
+                      <div style={{ fontSize: 13, display: "grid", gap: 4 }}>
+                        <div><strong>Plan:</strong> {matchedSub.planName} · <SaStatusBadge status={matchedSub.status} /></div>
+                        <div><strong>Limits:</strong> {matchedSub.branchLimit} branch(es) · {matchedSub.userLimit} users · <strong>Expires:</strong> {matchedSub.expiresAt || "Unavailable"}</div>
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: 13, color: "#94a3b8" }}>Subscription record unavailable for this organizationId.</div>
+                    )}
+                  </div>
+                  <div style={{ borderTop: "1px solid rgba(148,163,184,0.2)", paddingTop: 10, display: "grid", gap: 8 }}>
+                    <strong>Organization → Restaurant → Branches</strong>
+                    {orgBranches.length === 0 ? (
+                      <div style={{ fontSize: 13, color: "#94a3b8" }}>
+                        {selectedTenant.branchName ? `Primary Branch: ${selectedTenant.branchName}` : "No branches linked by organizationId."}
+                      </div>
+                    ) : (
+                      orgBranches.map((b) => (
+                        <div key={b.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: 13 }}>
+                          <span>{b.restaurantName || selectedTenant.restaurantName} → <strong>{b.branchName}</strong> (<code>{b.branchCode}</code>)</span>
+                          {typeof onNavigateModule === "function" && (
+                            <button
+                              type="button"
+                              className="sa-btn sa-btn-secondary"
+                              onClick={() => {
+                                setSelectedTenant(null);
+                                onNavigateModule("branches", { branchId: b.id });
+                              }}
+                            >
+                              View Branch
+                            </button>
+                          )}
+                        </div>
+                      ))
+                    )}
+                    {typeof onNavigateModule === "function" && orgId && (
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 4 }}>
+                        <button
+                          type="button"
+                          className="sa-btn sa-btn-secondary"
+                          onClick={() => {
+                            setSelectedTenant(null);
+                            onNavigateModule("restaurants", { organizationId: orgId });
+                          }}
+                        >
+                          View Restaurants &amp; Brands
+                        </button>
+                        {matchedSub && (
+                          <button
+                            type="button"
+                            className="sa-btn sa-btn-secondary"
+                            onClick={() => {
+                              setSelectedTenant(null);
+                              onNavigateModule("subscriptions", { subscriptionId: matchedSub.id });
+                            }}
+                          >
+                            Manage Subscription
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="sa-btn sa-btn-secondary"
+                          onClick={() => {
+                            setSelectedTenant(null);
+                            onNavigateModule("billing", { organizationId: orgId });
+                          }}
+                        >
+                          View SaaS Billing
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
           </div>
         )}
       </SaModal>
@@ -238,6 +412,17 @@ export default function TenantsModule() {
                   onChange={(e) => setWizardForm((p) => ({ ...p, ownerEmail: e.target.value }))}
                 />
               </div>
+              <div className="sa-field sa-field-full">
+                <label className="sa-label" htmlFor="sa-ten-phone">Phone</label>
+                <input
+                  id="sa-ten-phone"
+                  type="tel"
+                  className="sa-input"
+                  value={wizardForm.phone}
+                  onChange={(e) => setWizardForm((p) => ({ ...p, phone: e.target.value }))}
+                  placeholder="e.g. +91 98765 43210"
+                />
+              </div>
               <div className="sa-field sa-field-full" style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
                 <button type="button" className="sa-btn sa-btn-primary" onClick={() => setWizardStep(2)}>
                   Next: Restaurant &amp; Branch
@@ -266,7 +451,7 @@ export default function TenantsModule() {
                   onChange={(e) => setWizardForm((p) => ({ ...p, branchName: e.target.value }))}
                 />
               </div>
-              <div className="sa-field sa-field-full">
+              <div className="sa-field">
                 <label className="sa-label" htmlFor="sa-ten-city">City *</label>
                 <input
                   id="sa-ten-city"
@@ -276,6 +461,18 @@ export default function TenantsModule() {
                   onChange={(e) => setWizardForm((p) => ({ ...p, city: e.target.value }))}
                 />
               </div>
+              {!editingTenant && (
+                <div className="sa-field">
+                  <label className="sa-label" htmlFor="sa-ten-gstin">GSTIN</label>
+                  <input
+                    id="sa-ten-gstin"
+                    className="sa-input"
+                    value={wizardForm.gstin}
+                    onChange={(e) => setWizardForm((p) => ({ ...p, gstin: e.target.value.toUpperCase() }))}
+                    placeholder="Optional 15-char GSTIN"
+                  />
+                </div>
+              )}
               <div className="sa-field sa-field-full" style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
                 <button type="button" className="sa-btn sa-btn-secondary" onClick={() => setWizardStep(1)}>
                   Back

@@ -1460,7 +1460,7 @@ export function App() {
     const roleToUse = targetRole || s?.rawRole || s?.role || "pos";
     const destination = resolvePostLoginRoute(roleToUse);
     setSession(s);
-    if (destination === "/super-admin") {
+    if (destination === "/super-admin" || targetRole === "superadmin") {
       handleAdminLogin(s);
       navigate("/super-admin/dashboard");
     } else if (destination === "/admin") {
@@ -5376,7 +5376,11 @@ export function App() {
           <ErrorBoundary>
             <Suspense fallback={<div style={{ padding: 32, textAlign: "center", color: "var(--text-muted)" }}>Loading page...</div>}>
               {isSuperAdminRoute ? (
-                <SuperAdminPortalPage session={adminSession || posSession || kotSession} onLogout={handleAdminLogout} />
+                <SuperAdminPortalPage
+                  session={adminSession || posSession || kotSession}
+                  onLogout={handleAdminLogout}
+                  onLoginSuccess={handleGlobalLogin}
+                />
               ) : isPricingRoute ? (
                 <PricingPage />
               ) : isDemoRoute ? (
