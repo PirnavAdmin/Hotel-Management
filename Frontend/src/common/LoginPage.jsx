@@ -268,10 +268,22 @@ export function LoginPage({
       badge: '⚙️ HOTEL PORTAL',
       badgeBg: 'rgba(99,102,241,0.15)', badgeBorder: 'rgba(99,102,241,0.4)',
       hint: 'Access: Menu, Tables, Staff, Reports'
+    },
+    superadmin: {
+      icon: <ShieldCheck size={24} color="#fff" />,
+      iconBg: 'linear-gradient(135deg,#0d9488,#0f766e)',
+      iconGlow: 'rgba(13,148,136,0.5)',
+      accent: '#0d9488', accentLight: '#2dd4bf',
+      btnBg: 'linear-gradient(135deg,#0d9488,#0f766e)',
+      btnShadow: '0 4px 18px rgba(13,148,136,.35)',
+      badge: '👑 SUPER ADMIN PORTAL',
+      badgeBg: 'rgba(13,148,136,0.15)', badgeBorder: 'rgba(13,148,136,0.4)',
+      hint: 'Access: SaaS Platform, Tenants, Subscriptions, Billing'
     }
   };
   const cfg = cfgMap[currentRole] || cfgMap.pos;
-  const loginTitle = currentRole === 'admin' ? 'Hotel Login'
+  const loginTitle = currentRole === 'superadmin' ? 'Super Admin Login'
+    : currentRole === 'admin' ? 'Hotel Login'
     : currentRole === 'kot' ? 'Kitchen Login' : 'Billing Login';
 
 
@@ -637,7 +649,8 @@ export function LoginPage({
         {[
           { id: 'pos', label: 'POS', icon: <MonitorCheck size={16}/>, accent: 'var(--accent-amber)', shadow: '0 4px 14px color-mix(in srgb, var(--accent-amber) 35%, transparent)' },
           { id: 'kot', label: 'Kitchen', icon: <ChefHat size={16}/>, accent: 'var(--accent-amber)', shadow: '0 4px 14px color-mix(in srgb, var(--accent-saffron) 35%, transparent)' },
-          { id: 'admin', label: 'Admin', icon: <Settings size={16}/>, accent: 'var(--accent-amber)', shadow: '0 4px 14px rgba(99,102,241,0.35)' }
+          { id: 'admin', label: 'Admin', icon: <Settings size={16}/>, accent: 'var(--accent-amber)', shadow: '0 4px 14px rgba(99,102,241,0.35)' },
+          { id: 'superadmin', label: 'Super Admin', icon: <ShieldCheck size={16}/>, accent: '#0d9488', shadow: '0 4px 14px rgba(13,148,136,0.35)' }
         ].map(t => {
           const isActive = mode !== 'register' && currentRole === t.id;
           return (

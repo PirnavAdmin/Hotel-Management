@@ -1460,7 +1460,7 @@ export function App() {
     const roleToUse = targetRole || s?.rawRole || s?.role || "pos";
     const destination = resolvePostLoginRoute(roleToUse);
     setSession(s);
-    if (destination === "/super-admin") {
+    if (destination === "/super-admin" || targetRole === "superadmin") {
       handleAdminLogin(s);
       navigate("/super-admin/dashboard");
     } else if (destination === "/admin") {

@@ -256,11 +256,12 @@ export async function loginUser(usernameOrEmail, password, expectedRole) {
   const targetExpected = expectedRole ? mapRole(expectedRole) : null;
   
   // Verify role if expectedRole is passed
-  if (targetExpected && actualRole !== targetExpected && actualRole !== 'admin') {
+  const isSuperOrAdmin = actualRole === 'admin' || actualRole === 'PlatformSuperAdmin';
+  if (targetExpected && actualRole !== targetExpected && !isSuperOrAdmin) {
     return {
       success: false,
-      error: targetExpected === 'admin'
-        ? 'This account does not have access to the hotel portal.'
+      error: targetExpected === 'admin' || targetExpected === 'PlatformSuperAdmin'
+        ? 'This account does not have access to the administration portal.'
         : `Unauthorized. Required role: ${expectedRole}`,
     };
   }
