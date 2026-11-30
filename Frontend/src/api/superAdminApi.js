@@ -1,5 +1,5 @@
 import { apiClient } from "./apiConfig";
-import { apiGetUsers, apiCreateUser, apiUpdateUser } from "./userApi";
+import { apiGetUsers, apiCreateUser, apiUpdateUser, apiUpdateUserPassword } from "./userApi";
 import { apiGetRoles, apiCreateRole } from "./roleApi";
 import { apiGetAuditLogs } from "./auditApi";
 
@@ -129,6 +129,11 @@ export async function apiSaveSuperAdminUser(userId, payload) {
   return wrapSuperAdminResponse(res, "/api/v1/users", userId ? "update user" : "create user");
 }
 
+export async function apiResetSuperAdminUserPassword(userId, newPassword) {
+  const res = await apiUpdateUserPassword(userId, newPassword);
+  return wrapSuperAdminResponse(res, `/api/v1/users/${encodeURIComponent(userId)}/password`, "reset user password");
+}
+
 // 5. Branch Management
 export async function apiGetBranches(params = {}) {
   const endpoint = `/api/v1/super-admin/branches${buildQuery(params)}`;
@@ -242,4 +247,20 @@ export async function apiSavePlatformSettings(payload) {
   const endpoint = "/api/v1/super-admin/settings";
   const res = await apiClient(endpoint, { method: "PUT", body: JSON.stringify(payload) });
   return wrapSuperAdminResponse(res, endpoint, "save platform settings");
+}
+
+// 12. Demo Requests
+export async function apiGetDemoRequests(params = {}) {
+  const endpoint = `/api/v1/super-admin/demo-requests${buildQuery(params)}`;
+  const res = await apiClient(endpoint);
+  return wrapSuperAdminResponse(res, "/api/v1/super-admin/demo-requests", "demo requests");
+}
+
+export async function apiUpdateDemoRequestStatus(demoRequestId, status) {
+  const endpoint = `/api/v1/super-admin/demo-requests/${encodeURIComponent(demoRequestId)}/status`;
+  const res = await apiClient(endpoint, {
+    method: "PATCH",
+    body: JSON.stringify({ status }),
+  });
+  return wrapSuperAdminResponse(res, endpoint, "update demo request status");
 }

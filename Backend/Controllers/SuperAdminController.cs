@@ -79,6 +79,11 @@ public class SuperAdminController : ControllerBase
         public string? Note { get; set; }
     }
 
+    public sealed class DemoRequestStatusDto
+    {
+        public string? Status { get; set; }
+    }
+
     public sealed class PlatformSettingsDto
     {
         public string? PlatformName { get; set; }
@@ -1445,5 +1450,63 @@ public class SuperAdminController : ControllerBase
                 enableSelfServiceQr = dto.EnableSelfServiceQr
             }
         });
+    }
+
+    // ============================================================
+    // 10. DEMO REQUESTS
+    // ============================================================
+
+    [HttpGet("demo-requests")]
+    public async Task<IActionResult> GetDemoRequests([FromQuery] string? status)
+    {
+        var query = _context.DemoRequests.AsNoTracking().AsQueryable();
+        if (!string.IsNullOrWhiteSpace(status) && !string.Equals(status, "all", StringComparison.OrdinalIgnoreCase))
+        {
+            string normalized = status.Trim();
+            query = query.Where(d => d.Status == normalized);
+        }
+
+        var items = await query
+            .OrderByDescending(d => d.CreatedAt)
+            .Select(d => new
+            {
+                id = d.DemoRequestId,
+                name = d.Name,
+                restaurantOrOrg = d.RestaurantOrOrg,
+                email = d.Email,
+                phone = d.Phone,
+                branchCount = d.BranchCount,
+                message = d.Message,
+                status = d.Status,
+                createdAt = d.CreatedAt,
+                updatedAt = d.UpdatedAt
+            })
+            .ToListAsync();
+
+        return Ok(new { success = true, data = items });
+    }
+
+    [HttpPatch("demo-requests/{id:long}/status")]
+    public async Task<IActionResult> UpdateDemoRequestStatus(long id, [FromBody] DemoRequestStatusDto? dto)
+    {
+        string nextStatus = (dto?.Status ?? string.Empty).Trim();
+        if (nextStatus is not ("New" or "Contacted" or "Scheduled" or "Closed"))
+        {
+            return BadRequest(new { success = false, message = "Status must be New, Contacted, Scheduled, or Closed." });
+        }
+
+        var entity = await _context.DemoRequests.FirstOrDefaultAsync(d => d.DemoRequestId == id);
+        if (entity == null)
+        {
+            return NotFound(new { success = false, message = "Demo request not found." });
+        }
+
+        entity.Status = nextStatus;
+        entity.UpdatedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync();
+        await RecordAuditAsync("UPDATE", "demo_requests", entity.DemoRequestId, $"Marked demo request {entity.RestaurantOrOrg} as {nextStatus}");
+        await _context.SaveChangesAsync();
+
+        return Ok(new { success = true, data = new { id = entity.DemoRequestId, status = entity.Status } });
     }
 }

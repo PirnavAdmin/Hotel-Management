@@ -8,26 +8,36 @@ import { isAllowedForRoute } from "../../utils/authSecurity";
 
 const DashboardModule = lazy(() => import("../superadmin/DashboardModule"));
 const TenantsModule = lazy(() => import("../superadmin/TenantsModule"));
+const RestaurantsModule = lazy(() => import("../superadmin/RestaurantsModule"));
 const RegistrationsModule = lazy(() => import("../superadmin/RegistrationsModule"));
+const DemoRequestsModule = lazy(() => import("../superadmin/DemoRequestsModule"));
 const UsersModule = lazy(() => import("../superadmin/UsersModule"));
 const BranchesModule = lazy(() => import("../superadmin/BranchesModule"));
 const RolesModule = lazy(() => import("../superadmin/RolesModule"));
 const SubscriptionsModule = lazy(() => import("../superadmin/SubscriptionsModule"));
 const BillingModule = lazy(() => import("../superadmin/BillingModule"));
 const AuditLogsModule = lazy(() => import("../superadmin/AuditLogsModule"));
+const SecurityModule = lazy(() => import("../superadmin/SecurityModule"));
+const NotificationsModule = lazy(() => import("../superadmin/NotificationsModule"));
+const SystemHealthModule = lazy(() => import("../superadmin/SystemHealthModule"));
 const SupportModule = lazy(() => import("../superadmin/SupportModule"));
 const SettingsModule = lazy(() => import("../superadmin/SettingsModule"));
 
 const NAV_ITEMS = [
   { id: "dashboard", label: "Platform Dashboard", path: "/super-admin/dashboard" },
   { id: "tenants", label: "Tenants", path: "/super-admin/tenants" },
+  { id: "restaurants", label: "Restaurants & Brands", path: "/super-admin/restaurants" },
   { id: "registrations", label: "Registrations", path: "/super-admin/registrations" },
+  { id: "demo-requests", label: "Demo Requests", path: "/super-admin/demo-requests" },
   { id: "users", label: "Admins & Users", path: "/super-admin/users" },
   { id: "branches", label: "Branches", path: "/super-admin/branches" },
   { id: "roles", label: "Roles & Permissions", path: "/super-admin/roles" },
   { id: "subscriptions", label: "Subscriptions", path: "/super-admin/subscriptions" },
   { id: "billing", label: "SaaS Billing", path: "/super-admin/billing" },
   { id: "audit-logs", label: "Audit Logs", path: "/super-admin/audit-logs" },
+  { id: "security", label: "Security & Access", path: "/super-admin/security" },
+  { id: "notifications", label: "Notifications & Alerts", path: "/super-admin/notifications" },
+  { id: "system-health", label: "System Health", path: "/super-admin/system-health" },
   { id: "support", label: "Support", path: "/super-admin/support" },
   { id: "settings", label: "Platform Settings", path: "/super-admin/settings" },
 ];
@@ -43,6 +53,7 @@ export default function SuperAdminPortalPage({ session, onLogout, onLoginSuccess
   const location = useLocation();
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [moduleFocus, setModuleFocus] = useState(null);
   const [loginUsername, setLoginUsername] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -63,34 +74,94 @@ export default function SuperAdminPortalPage({ session, onLogout, onLoginSuccess
 
   const go = (path) => {
     setSidebarOpen(false);
+    setModuleFocus(null);
     navigate(path);
   };
 
+  const handleNavigateModule = (moduleId, context = null) => {
+    const target = NAV_ITEMS.find((item) => item.id === moduleId);
+    if (!target) return;
+    setSidebarOpen(false);
+    setModuleFocus(context ? { moduleId, context } : null);
+    navigate(target.path);
+  };
+
   const renderModule = () => {
+    const clearFocus = () => setModuleFocus(null);
     switch (activeSection) {
       case "tenants":
-        return <TenantsModule />;
+        return (
+          <TenantsModule
+            focusContext={moduleFocus?.moduleId === "tenants" ? moduleFocus.context : null}
+            onClearFocus={clearFocus}
+            onNavigateModule={handleNavigateModule}
+          />
+        );
+      case "restaurants":
+        return (
+          <RestaurantsModule
+            focusContext={moduleFocus?.moduleId === "restaurants" ? moduleFocus.context : null}
+            onClearFocus={clearFocus}
+            onNavigateModule={handleNavigateModule}
+          />
+        );
       case "registrations":
-        return <RegistrationsModule />;
+        return (
+          <RegistrationsModule
+            focusContext={moduleFocus?.moduleId === "registrations" ? moduleFocus.context : null}
+            onClearFocus={clearFocus}
+            onNavigateModule={handleNavigateModule}
+          />
+        );
+      case "demo-requests":
+        return <DemoRequestsModule />;
       case "users":
-        return <UsersModule />;
+        return (
+          <UsersModule
+            focusContext={moduleFocus?.moduleId === "users" ? moduleFocus.context : null}
+            onClearFocus={clearFocus}
+          />
+        );
       case "branches":
-        return <BranchesModule />;
+        return (
+          <BranchesModule
+            focusContext={moduleFocus?.moduleId === "branches" ? moduleFocus.context : null}
+            onClearFocus={clearFocus}
+            onNavigateModule={handleNavigateModule}
+          />
+        );
       case "roles":
         return <RolesModule />;
       case "subscriptions":
-        return <SubscriptionsModule />;
+        return (
+          <SubscriptionsModule
+            focusContext={moduleFocus?.moduleId === "subscriptions" ? moduleFocus.context : null}
+            onClearFocus={clearFocus}
+            onNavigateModule={handleNavigateModule}
+          />
+        );
       case "billing":
-        return <BillingModule />;
+        return (
+          <BillingModule
+            focusContext={moduleFocus?.moduleId === "billing" ? moduleFocus.context : null}
+            onClearFocus={clearFocus}
+          />
+        );
       case "audit-logs":
         return <AuditLogsModule />;
+      case "security":
+        return <SecurityModule onNavigateModule={handleNavigateModule} />;
+      case "notifications":
+        return <NotificationsModule onNavigateModule={handleNavigateModule} />;
+      case "system-health":
+        return <SystemHealthModule onNavigateModule={handleNavigateModule} />;
       case "support":
         return <SupportModule />;
       case "settings":
         return <SettingsModule />;
       case "dashboard":
       default:
-        return <DashboardModule />;
+        return <DashboardModule onNavigateModule={handleNavigateModule} />;
     }
   };
 
