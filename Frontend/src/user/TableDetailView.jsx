@@ -1714,7 +1714,9 @@ import {
   X,
   Circle,
   Star,
+  ChevronLeft,
   ChevronDown,
+  ChevronRight,
   Filter,
   LogOut,
   LayoutGrid,
@@ -1871,7 +1873,15 @@ export function TableDetailView({
   const [orderMode, setOrderMode] = useState("kitchen");
   const [dietaryFilter, setDietaryFilter] = useState("all"); // all | veg | non-veg | special
   const [menuSortOrder, setMenuSortOrder] = useState("default"); // default | price-asc | price-desc | name-asc
+  const [menuPage, setMenuPage] = useState(1);
   const [searchQuery, setSearchQuery] = useState("");
+  const [discountInputDraft, setDiscountInputDraft] = useState("");
+  const isDiscountInputEditingRef = useRef(false);
+  const discountDraftTableRef = useRef(null);
+  const updateMenuFilters = (update) => {
+    setMenuPage(1);
+    update();
+  };
   const [editingNoteItemId, setEditingNoteItemId] = useState(null);
   const [tempNote, setTempNote] = useState("");
   const [selectedMenuItemModal, setSelectedMenuItemModal] = useState(null);
@@ -1923,7 +1933,7 @@ export function TableDetailView({
     const normalizedQuery = query.replace(/biriyani/g, "biryani");
     const normalizedSelectedCategory = String(selectedCategory || "all").trim().toLowerCase();
 
-    return (Array.isArray(activeMenuItems) ? activeMenuItems : []).filter((item) => {
+    const filteredItems = (Array.isArray(activeMenuItems) ? activeMenuItems : []).filter((item) => {
       const itemName = String(item?.name ?? item?.dishName ?? item?.dish_name ?? "");
       const itemDescription = String(item?.description ?? item?.shortDescription ?? item?.short_description ?? "");
       const itemCategory = String(item?.category ?? item?.categoryName ?? item?.category_name ?? item?.dishCategory ?? "");
@@ -1956,16 +1966,24 @@ export function TableDetailView({
     });
 
     if (menuSortOrder === "price-asc") {
-      return [...items].sort((a, b) => Number(a?.price ?? a?.finalPrice ?? 0) - Number(b?.price ?? b?.finalPrice ?? 0));
+      return [...filteredItems].sort((a, b) => Number(a?.price ?? a?.finalPrice ?? 0) - Number(b?.price ?? b?.finalPrice ?? 0));
     }
     if (menuSortOrder === "price-desc") {
-      return [...items].sort((a, b) => Number(b?.price ?? b?.finalPrice ?? 0) - Number(a?.price ?? a?.finalPrice ?? 0));
+      return [...filteredItems].sort((a, b) => Number(b?.price ?? b?.finalPrice ?? 0) - Number(a?.price ?? a?.finalPrice ?? 0));
     }
     if (menuSortOrder === "name-asc") {
-      return [...items].sort((a, b) => String(a?.name ?? a?.dishName ?? "").localeCompare(String(b?.name ?? b?.dishName ?? "")));
+      return [...filteredItems].sort((a, b) => String(a?.name ?? a?.dishName ?? "").localeCompare(String(b?.name ?? b?.dishName ?? "")));
     }
-    return items;
+    return filteredItems;
   }, [selectedCategory, dietaryFilter, searchQuery, activeMenuItems, menuSortOrder]);
+
+  const menuPageSize = 30;
+  const totalMenuPages = Math.ceil(filteredMenuItems.length / menuPageSize);
+  const currentMenuPage = Math.min(menuPage, Math.max(totalMenuPages, 1));
+  const paginatedMenuItems = filteredMenuItems.slice(
+    (currentMenuPage - 1) * menuPageSize,
+    currentMenuPage * menuPageSize,
+  );
 
   const emptyStateContent = activeMenuLoadError
     ? {
@@ -2042,6 +2060,36 @@ export function TableDetailView({
     : table?.discountAmount !== undefined && Number(table?.discountAmount) >= 0
       ? roundCurrency(Number(table.discountAmount))
       : roundCurrency((subtotal * currentDiscountPercent) / 100);
+  useEffect(() => {
+    const tableChanged = discountDraftTableRef.current !== targetTableId;
+    if (tableChanged) {
+      discountDraftTableRef.current = targetTableId;
+      isDiscountInputEditingRef.current = false;
+    }
+    if (tableChanged || !isDiscountInputEditingRef.current) {
+      setDiscountInputDraft(currentDiscountAmount > 0 ? String(currentDiscountAmount) : "");
+    }
+  }, [currentDiscountAmount, targetTableId]);
+
+  const updateManualDiscount = (value) => {
+    if (!/^\d*\.?\d*$/.test(value)) return;
+
+    if (value === "") {
+      setDiscountInputDraft("");
+      onUpdateDiscount(targetTableId, 0, true);
+      return;
+    }
+
+    setDiscountInputDraft(value);
+    if (value === "." || value.endsWith(".")) return;
+
+    const parsedValue = Number(value);
+    if (!Number.isFinite(parsedValue)) return;
+    const boundedValue = Math.min(subtotal, Math.max(0, parsedValue));
+    if (boundedValue !== parsedValue) setDiscountInputDraft(String(boundedValue));
+    onUpdateDiscount(targetTableId, boundedValue, true);
+  };
+
   const currentServiceCharge = Number(activeTable?.serviceCharge ?? table?.serviceCharge ?? 0);
   const discountAmount = currentDiscountAmount;
   const taxableAmount = roundCurrency(Math.max(0, subtotal - discountAmount));
@@ -3239,7 +3287,7 @@ export function TableDetailView({
                 <div key={category.id}>
                   <button
                     className="pos-category-btn"
-                    onClick={() => setSelectedCategory(category.id)}
+                    onClick={() => updateMenuFilters(() => setSelectedCategory(category.id))}
                     style={{
                       width: "100%",
                       display: "flex",
@@ -3351,12 +3399,12 @@ export function TableDetailView({
                     key={id}
                     type="button"
                     aria-pressed={isActive}
-                    onClick={() => {
+                    onClick={() => updateMenuFilters(() => {
                       setOrderMode(id);
                       setSelectedCategory("all");
                       setDietaryFilter("all");
                       setSearchQuery("");
-                    }}
+                    })}
                     style={{
                       display: "flex",
                       alignItems: "center",
@@ -3400,7 +3448,7 @@ export function TableDetailView({
                 type="text"
                 placeholder={orderMode === "bar" ? "Search..." : "Search menu..."}
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => updateMenuFilters(() => setSearchQuery(e.target.value))}
                 style={{
                   width: "100%",
                   height: "30px",
@@ -3415,7 +3463,7 @@ export function TableDetailView({
               />
               {searchQuery && (
                 <button
-                  onClick={() => setSearchQuery("")}
+                  onClick={() => updateMenuFilters(() => setSearchQuery(""))}
                   style={{
                     position: "absolute",
                     right: "7px",
@@ -3464,9 +3512,7 @@ export function TableDetailView({
                     key={filter.id}
                     type="button"
                     aria-pressed={isActive}
-                    onClick={() =>
-                      setDietaryFilter(isActive ? "all" : filter.id)
-                    }
+                    onClick={() => updateMenuFilters(() => setDietaryFilter(isActive ? "all" : filter.id))}
                     style={{
                       padding: "0.28rem 0.5rem",
                       borderRadius: "var(--radius-sm)",
@@ -3507,7 +3553,7 @@ export function TableDetailView({
             >
               <select
                 value={menuSortOrder}
-                onChange={(e) => setMenuSortOrder(e.target.value)}
+                onChange={(e) => updateMenuFilters(() => setMenuSortOrder(e.target.value))}
                 aria-label="Sort dishes"
                 title="Sort menu dishes"
                 style={{
@@ -3565,10 +3611,12 @@ export function TableDetailView({
               <button
                 type="button"
                 onClick={() => {
-                  setSearchQuery("");
-                  setSelectedCategory("all");
-                  setDietaryFilter("all");
-                  setMenuSortOrder("default");
+                  updateMenuFilters(() => {
+                    setSearchQuery("");
+                    setSelectedCategory("all");
+                    setDietaryFilter("all");
+                    setMenuSortOrder("default");
+                  });
                 }}
                 style={{
                   display: "inline-flex",
@@ -3718,9 +3766,11 @@ export function TableDetailView({
                   <button
                     className="primary-action-button"
                     onClick={() => {
-                      setSearchQuery("");
-                      setSelectedCategory("all");
-                      setDietaryFilter("all");
+                      updateMenuFilters(() => {
+                        setSearchQuery("");
+                        setSelectedCategory("all");
+                        setDietaryFilter("all");
+                      });
                     }}
                     style={{
                       marginTop: "1rem",
@@ -3748,7 +3798,7 @@ export function TableDetailView({
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredMenuItems.map((item) => {
+                      {paginatedMenuItems.map((item) => {
                         const isAvailable = item.isAvailable !== false;
                         const currentQty = getItemQuantityInCart(item);
                         const isVeg = item.dietaryType?.toUpperCase() === "VEG" || item.isVeg;
@@ -4073,9 +4123,11 @@ export function TableDetailView({
                   <button
                     className="primary-action-button"
                     onClick={() => {
-                      setSearchQuery("");
-                      setSelectedCategory("all");
-                      setDietaryFilter("all");
+                      updateMenuFilters(() => {
+                        setSearchQuery("");
+                        setSelectedCategory("all");
+                        setDietaryFilter("all");
+                      });
                     }}
                     style={{
                       marginTop: "1rem",
@@ -4091,7 +4143,7 @@ export function TableDetailView({
                   </button>
                 </div>
               ) : (
-                filteredMenuItems.map((item) => {
+                paginatedMenuItems.map((item) => {
                   const currentQty = getItemQuantityInCart(item);
                   return (
                     <MenuItemCard
@@ -4110,6 +4162,85 @@ export function TableDetailView({
                   );
                 })
               )}
+            </div>
+          )}
+          {!activeMenuLoading && filteredMenuItems.length > 0 && (
+            <div
+              aria-label="Menu pagination"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                flexWrap: "wrap",
+                gap: "0.5rem",
+                padding: "0.45rem 0.65rem",
+                borderTop: "1px solid var(--border-subtle)",
+                background: "var(--bg-secondary)",
+                flexShrink: 0,
+              }}
+            >
+              <span style={{ color: "var(--text-muted)", fontSize: "0.74rem", fontWeight: 600 }}>
+                Showing {(currentMenuPage - 1) * menuPageSize + 1}–{Math.min(currentMenuPage * menuPageSize, filteredMenuItems.length)} of {filteredMenuItems.length} {filteredMenuItems.length === 1 ? "dish" : "dishes"}
+                <span style={{ marginLeft: "0.4rem", color: "var(--text-dim)" }}>
+                  Page {currentMenuPage} of {totalMenuPages}
+                </span>
+              </span>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", flexWrap: "wrap", gap: "0.25rem" }}>
+                <button
+                  type="button"
+                  aria-label="Previous page"
+                  disabled={currentMenuPage <= 1}
+                  onClick={() => setMenuPage(Math.max(1, currentMenuPage - 1))}
+                  style={{
+                    display: "inline-flex", alignItems: "center", gap: "0.2rem", minHeight: "29px",
+                    padding: "0.2rem 0.45rem", borderRadius: "var(--radius-sm)",
+                    border: "1px solid var(--border-subtle)", background: "var(--bg-primary)",
+                    color: currentMenuPage <= 1 ? "var(--text-dim)" : "var(--text-main)",
+                    fontSize: "0.74rem", fontWeight: 650, cursor: currentMenuPage <= 1 ? "not-allowed" : "pointer",
+                    opacity: currentMenuPage <= 1 ? 0.55 : 1,
+                  }}
+                >
+                  <ChevronLeft size={14} /> Previous
+                </button>
+                {Array.from({ length: totalMenuPages }, (_, index) => index + 1).map((page) => {
+                  const isCurrentPage = page === currentMenuPage;
+                  return (
+                    <button
+                      key={page}
+                      type="button"
+                      aria-label={`Page ${page}`}
+                      aria-current={isCurrentPage ? "page" : undefined}
+                      onClick={() => setMenuPage(page)}
+                      style={{
+                        minWidth: "29px", minHeight: "29px", padding: "0.2rem 0.4rem",
+                        borderRadius: "var(--radius-sm)",
+                        border: `1px solid ${isCurrentPage ? "var(--accent-amber)" : "var(--border-subtle)"}`,
+                        background: isCurrentPage ? "var(--accent-amber)" : "var(--bg-primary)",
+                        color: isCurrentPage ? "#000000" : "var(--text-main)",
+                        fontSize: "0.74rem", fontWeight: isCurrentPage ? 800 : 600, cursor: "pointer",
+                      }}
+                    >
+                      {page}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  aria-label="Next page"
+                  disabled={currentMenuPage >= totalMenuPages}
+                  onClick={() => setMenuPage(Math.min(totalMenuPages, currentMenuPage + 1))}
+                  style={{
+                    display: "inline-flex", alignItems: "center", gap: "0.2rem", minHeight: "29px",
+                    padding: "0.2rem 0.45rem", borderRadius: "var(--radius-sm)",
+                    border: "1px solid var(--border-subtle)", background: "var(--bg-primary)",
+                    color: currentMenuPage >= totalMenuPages ? "var(--text-dim)" : "var(--text-main)",
+                    fontSize: "0.74rem", fontWeight: 650, cursor: currentMenuPage >= totalMenuPages ? "not-allowed" : "pointer",
+                    opacity: currentMenuPage >= totalMenuPages ? 0.55 : 1,
+                  }}
+                >
+                  Next <ChevronRight size={14} />
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -4499,7 +4630,12 @@ export function TableDetailView({
                     <button
                       key={inr}
                       type="button"
-                      onClick={() => onUpdateDiscount(targetTableId, inr, true)}
+                      onClick={() => {
+                        const boundedDiscount = Math.min(subtotal, inr);
+                        isDiscountInputEditingRef.current = false;
+                        setDiscountInputDraft(boundedDiscount > 0 ? String(boundedDiscount) : "");
+                        onUpdateDiscount(targetTableId, boundedDiscount, true);
+                      }}
                       style={{
                         background:
                           currentDiscountAmount === inr
@@ -4533,24 +4669,40 @@ export function TableDetailView({
                   >
                     <span style={{ fontSize: "0.64rem", color: "var(--accent-amber)", fontWeight: 800, marginRight: "2px" }}>₹</span>
                     <input
-                      type="number"
-                      min="0"
-                      max={subtotal}
-                      step="1"
+                      type="text"
+                      inputMode="decimal"
+                      pattern="[0-9]*\.?[0-9]*"
                       aria-label="Manual discount in INR"
                       title="Enter manual discount amount in Rupees"
                       placeholder="Amount"
-                      value={currentDiscountAmount > 0 ? currentDiscountAmount : ""}
+                      value={discountInputDraft}
+                      onFocus={() => {
+                        isDiscountInputEditingRef.current = true;
+                      }}
+                      onBeforeInput={(event) => {
+                        const insertedText = event.nativeEvent.data;
+                        if (insertedText == null) return;
+                        const input = event.currentTarget;
+                        const start = input.selectionStart ?? input.value.length;
+                        const end = input.selectionEnd ?? start;
+                        const nextValue = input.value.slice(0, start) + insertedText + input.value.slice(end);
+                        if (!/^\d*\.?\d*$/.test(nextValue)) event.preventDefault();
+                      }}
+                      onPaste={(event) => {
+                        const pastedText = event.clipboardData.getData("text").trim();
+                        if (!/^\d*\.?\d*$/.test(pastedText)) event.preventDefault();
+                      }}
+                      onBlur={() => {
+                        isDiscountInputEditingRef.current = false;
+                        const parsedValue = Number(discountInputDraft);
+                        const boundedValue = discountInputDraft && Number.isFinite(parsedValue)
+                          ? Math.min(subtotal, Math.max(0, parsedValue))
+                          : 0;
+                        setDiscountInputDraft(boundedValue > 0 ? String(boundedValue) : "");
+                        onUpdateDiscount(targetTableId, boundedValue, true);
+                      }}
                       onChange={(event) => {
-                        const value = event.target.value;
-                        if (value === "") {
-                          onUpdateDiscount(targetTableId, 0, true);
-                          return;
-                        }
-                        const val = Number(value);
-                        if (Number.isFinite(val)) {
-                          onUpdateDiscount(targetTableId, Math.max(0, Math.min(subtotal, val)), true);
-                        }
+                        updateManualDiscount(event.target.value);
                       }}
                       style={{
                         width: "50px",
