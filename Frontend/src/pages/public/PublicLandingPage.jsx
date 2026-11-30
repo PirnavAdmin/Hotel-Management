@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef } from "react";
 import { useLocation } from "react-router-dom";
 import "../../styles/publicSaas.css";
 import PublicNavbar from "../../components/public/PublicNavbar";
@@ -15,25 +15,16 @@ import { hasDemoFormActivity } from "../../utils/demoRequestSession";
 
 export default function PublicLandingPage() {
   const rootRef = useRef(null);
-  const [demoModalOpen, setDemoModalOpen] = useState(false);
-  const [autoDemoHandled, setAutoDemoHandled] = useState(false);
   const location = useLocation();
 
-  const closeDemoModal = useCallback(() => {
-    setDemoModalOpen(false);
-    setAutoDemoHandled(true);
-  }, []);
-
   useEffect(() => {
-    if (location.pathname !== "/" || autoDemoHandled || hasDemoFormActivity()) return undefined;
-
-    const timerId = window.setTimeout(() => {
-      setAutoDemoHandled(true);
-      setDemoModalOpen(true);
-    }, 60_000);
-
-    return () => window.clearTimeout(timerId);
-  }, [autoDemoHandled, location.pathname]);
+    if (!location.hash) return;
+    const id = location.hash.replace(/^#/, "");
+    const target = document.getElementById(id);
+    if (target) {
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [location.hash]);
 
   useEffect(() => {
     const root = rootRef.current;
