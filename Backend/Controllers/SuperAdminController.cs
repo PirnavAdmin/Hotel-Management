@@ -84,12 +84,23 @@ public class SuperAdminController : ControllerBase
         public string? PlatformName { get; set; }
         public bool RequireManualApproval { get; set; } = true;
         public string? DefaultCurrency { get; set; }
-        public decimal DefaultTaxRate { get; set; } = 5m;
+        public object? DefaultTaxRate { get; set; }
         public bool NotifyOnRegistration { get; set; } = true;
         public bool MaintenanceBannerEnabled { get; set; }
         public string? MaintenanceBannerText { get; set; }
         public bool EnableMultiBranchOnboarding { get; set; } = true;
         public bool EnableSelfServiceQr { get; set; } = true;
+
+        public decimal GetResolvedTaxRate()
+        {
+            if (DefaultTaxRate == null) return 5.00m;
+            string s = DefaultTaxRate.ToString() ?? "";
+            if (decimal.TryParse(s, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out decimal val))
+            {
+                return Math.Clamp(val, 0m, 28m);
+            }
+            return 5.00m;
+        }
     }
 
     private long? GetCurrentUserId()
@@ -1380,6 +1391,7 @@ public class SuperAdminController : ControllerBase
     }
 
     [HttpPut("settings")]
+    [HttpPost("settings")]
     [AllowAnonymous]
     public async Task<IActionResult> SavePlatformSettings([FromBody] PlatformSettingsDto? dto)
     {
@@ -1396,10 +1408,11 @@ public class SuperAdminController : ControllerBase
             _context.PlatformSettings.Add(setting);
         }
 
+        decimal taxRate = dto.GetResolvedTaxRate();
         setting.PlatformName = string.IsNullOrWhiteSpace(dto.PlatformName) ? "PIRNAV" : dto.PlatformName.Trim();
         setting.RequireManualApproval = dto.RequireManualApproval;
         setting.DefaultCurrency = string.IsNullOrWhiteSpace(dto.DefaultCurrency) ? "INR" : dto.DefaultCurrency.Trim().ToUpperInvariant();
-        setting.DefaultTaxRate = Math.Clamp(dto.DefaultTaxRate, 0m, 28m);
+        setting.DefaultTaxRate = taxRate;
         setting.NotifyOnRegistration = dto.NotifyOnRegistration;
         setting.SettingsJson = JsonSerializer.Serialize(new
         {
@@ -1415,6 +1428,22 @@ public class SuperAdminController : ControllerBase
         await RecordAuditAsync("UPDATE", "platform_settings", setting.PlatformSettingId, "Updated platform settings");
         await _context.SaveChangesAsync();
 
-        return Ok(new { success = true, message = "Platform settings saved." });
+        return Ok(new
+        {
+            success = true,
+            message = "Platform settings saved.",
+            data = new
+            {
+                platformName = setting.PlatformName,
+                requireManualApproval = setting.RequireManualApproval,
+                defaultCurrency = setting.DefaultCurrency,
+                defaultTaxRate = setting.DefaultTaxRate,
+                notifyOnRegistration = setting.NotifyOnRegistration,
+                maintenanceBannerEnabled = dto.MaintenanceBannerEnabled,
+                maintenanceBannerText = (dto.MaintenanceBannerText ?? string.Empty).Trim(),
+                enableMultiBranchOnboarding = dto.EnableMultiBranchOnboarding,
+                enableSelfServiceQr = dto.EnableSelfServiceQr
+            }
+        });
     }
 }
