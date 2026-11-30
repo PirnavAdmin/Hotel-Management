@@ -2305,6 +2305,11 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), globalSyncPlugin(backendTarget)],
     resolve: {
       dedupe: ["react", "react-dom", "react-router-dom"],
+      alias: {
+        react: path.resolve(FRONTEND_ROOT, "node_modules/react"),
+        "react-dom": path.resolve(FRONTEND_ROOT, "node_modules/react-dom"),
+        "react-router-dom": path.resolve(FRONTEND_ROOT, "node_modules/react-router-dom"),
+      },
     },
     optimizeDeps: {
       include: [
@@ -2312,6 +2317,7 @@ export default defineConfig(({ mode }) => {
         "react-dom",
         "react-dom/client",
         "react/jsx-runtime",
+        "react/jsx-dev-runtime",
         "react-router-dom",
         "lucide-react",
         "@microsoft/signalr",

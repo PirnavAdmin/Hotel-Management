@@ -157,9 +157,9 @@ export function WorkspaceSwitcher({ currentSession, onContextSwitched }) {
                 borderRadius: 8,
                 fontSize: 12,
                 lineHeight: 1.45,
-                background: "rgba(245,158,11,0.12)",
-                border: "1px solid rgba(245,158,11,0.38)",
-                color: "#fde68a",
+                background: "rgba(245,158,11,0.14)",
+                border: "1px solid rgba(217,119,6,0.38)",
+                color: "var(--text-main)",
               }}
             >
               <strong>{state.res.integrationPending ? "Integration Pending: " : "Error: "}</strong>

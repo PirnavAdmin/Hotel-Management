@@ -50,7 +50,7 @@ export function TenantWorkspaceOverview({ currentSession }) {
           Scope: {profile.scope}
         </div>
         {!hasPerms ? (
-          <div style={{ fontSize: 12, color: "#fde68a", background: "rgba(245,158,11,0.1)", padding: "8px 10px", borderRadius: 8 }}>
+          <div style={{ fontSize: 12, color: "var(--text-main)", background: "rgba(245,158,11,0.14)", border: "1px solid rgba(217,119,6,0.35)", padding: "8px 10px", borderRadius: 8, lineHeight: 1.45 }}>
             Granular backend permission claims are not yet emitted in the JWT; permission-gated
             SaaS widgets remain locked until backend claims are active.
           </div>
@@ -64,7 +64,8 @@ export function TenantWorkspaceOverview({ currentSession }) {
                     padding: "3px 8px",
                     borderRadius: 999,
                     background: "rgba(34,197,94,0.15)",
-                    color: "#86efac",
+                    border: "1px solid rgba(34,197,94,0.35)",
+                    color: "var(--text-main)",
                     fontWeight: 600,
                   }}
                 >
@@ -97,7 +98,7 @@ export function TenantWorkspaceOverview({ currentSession }) {
             <div><strong>Enabled Modules:</strong> {(subData.enabledModules || []).join(", ") || "—"}</div>
           </div>
         ) : (
-          <div style={{ fontSize: 12, color: "#fde68a", background: "rgba(245,158,11,0.1)", padding: "8px 10px", borderRadius: 8 }}>
+          <div style={{ fontSize: 12, color: "var(--text-main)", background: "rgba(245,158,11,0.14)", border: "1px solid rgba(217,119,6,0.35)", padding: "8px 10px", borderRadius: 8, lineHeight: 1.45 }}>
             <strong>{subState.res?.integrationPending ? "Integration Pending: " : "Unavailable: "}</strong>
             {subState.res?.error || "Subscription entitlement endpoint not connected."}
           </div>
