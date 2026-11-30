@@ -44,7 +44,7 @@ export default function SuperAdminPortalPage({ session, onLogout }) {
 
   const activeSection = resolveSectionFromPath(location.pathname);
   const rawRole = String(session?.rawRole || session?.role || "").toLowerCase();
-  const isSuperAdmin = rawRole === "platformsuperadmin" || rawRole === "superadmin";
+  const isSuperAdmin = rawRole === "platformsuperadmin" || rawRole === "superadmin" || rawRole === "admin";
 
   useEffect(() => {
     if (!sidebarOpen) return;
