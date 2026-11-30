@@ -1,11 +1,28 @@
 import React from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import PirnavBrandMark, { PIRNAV_BRAND } from "./PirnavBrandMark";
 
 const COPYRIGHT_YEAR = new Date().getFullYear();
 
 export default function PublicFooter() {
   const navigate = useNavigate();
+  const location = useLocation();
+
+  const goSection = (id) => {
+    if (location.pathname === "/") {
+      const el = document.getElementById(id);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+        return;
+      }
+    }
+    navigate(`/#${id}`);
+  };
+
+  const goPage = (path) => {
+    navigate(path);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   return (
     <footer className="saas-footer saas-reveal" data-reveal>
@@ -26,22 +43,22 @@ export default function PublicFooter() {
             <h3 className="saas-footer-heading">Platform</h3>
             <ul className="saas-footer-list">
               <li>
-                <button type="button" className="saas-nav-link" onClick={() => navigate("/#features")}>
+                <button type="button" className="saas-nav-link" onClick={() => goSection("features")}>
                   Dine-In &amp; Floor POS
                 </button>
               </li>
               <li>
-                <button type="button" className="saas-nav-link" onClick={() => navigate("/#showcase")}>
+                <button type="button" className="saas-nav-link" onClick={() => goSection("showcase")}>
                   Kitchen KOT Display
                 </button>
               </li>
               <li>
-                <button type="button" className="saas-nav-link" onClick={() => navigate("/menu")}>
+                <button type="button" className="saas-nav-link" onClick={() => goPage("/menu")}>
                   QR Self-Service Menu
                 </button>
               </li>
               <li>
-                <button type="button" className="saas-nav-link" onClick={() => navigate("/pricing")}>
+                <button type="button" className="saas-nav-link" onClick={() => goPage("/pricing")}>
                   Plans &amp; Pricing
                 </button>
               </li>
@@ -52,17 +69,17 @@ export default function PublicFooter() {
             <h3 className="saas-footer-heading">Get Started</h3>
             <ul className="saas-footer-list">
               <li>
-                <button type="button" className="saas-nav-link" onClick={() => navigate("/register-restaurant")}>
+                <button type="button" className="saas-nav-link" onClick={() => goPage("/register-restaurant")}>
                   Register Restaurant
                 </button>
               </li>
               <li>
-                <button type="button" className="saas-nav-link" onClick={() => navigate("/demo")}>
+                <button type="button" className="saas-nav-link" onClick={() => goPage("/demo")}>
                   Request Live Demo
                 </button>
               </li>
               <li>
-                <button type="button" className="saas-nav-link" onClick={() => navigate("/login")}>
+                <button type="button" className="saas-nav-link" onClick={() => goPage("/login")}>
                   Staff &amp; Admin Login
                 </button>
               </li>

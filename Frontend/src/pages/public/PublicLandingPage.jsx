@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from "react";
+import { useLocation } from "react-router-dom";
 import "../../styles/publicSaas.css";
 import PublicNavbar from "../../components/public/PublicNavbar";
 import HeroSection from "../../components/public/HeroSection";
@@ -12,6 +13,16 @@ import PublicFooter from "../../components/public/PublicFooter";
 
 export default function PublicLandingPage() {
   const rootRef = useRef(null);
+  const location = useLocation();
+
+  useEffect(() => {
+    if (!location.hash) return;
+    const id = location.hash.replace(/^#/, "");
+    const target = document.getElementById(id);
+    if (target) {
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [location.hash]);
 
   useEffect(() => {
     const root = rootRef.current;
