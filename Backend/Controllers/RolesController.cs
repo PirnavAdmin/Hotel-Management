@@ -130,7 +130,6 @@ public class RolesController : ControllerBase
     }
 
     [HttpPost]
-    [AllowAnonymous]
     public async Task<IActionResult> CreateRole([FromBody] CreateRoleRequest? request)
     {
         string roleName = (request?.RoleName ?? request?.Name ?? string.Empty).Trim();

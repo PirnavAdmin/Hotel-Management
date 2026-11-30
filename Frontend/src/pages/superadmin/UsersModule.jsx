@@ -174,6 +174,7 @@ export default function UsersModule() {
             <div><strong>Username:</strong> {selectedUser.username || selectedUser.Username}</div>
             <div><strong>Name:</strong> {selectedUser.fullName || selectedUser.name}</div>
             <div><strong>Email:</strong> {selectedUser.email || "—"}</div>
+            <div><strong>Phone:</strong> {selectedUser.phone || selectedUser.mobile || "—"}</div>
             <div><strong>Role:</strong> {selectedUser.role || "—"}</div>
             <div><strong>Restaurant Assignment:</strong> {selectedUser.restaurantName || "Pending multi-tenant schema"}</div>
             <div><strong>Branch Assignment:</strong> {selectedUser.branchName || "Pending multi-tenant schema"}</div>
@@ -212,6 +213,17 @@ export default function UsersModule() {
               required
               value={form.email}
               onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
+            />
+          </div>
+          <div className="sa-field">
+            <label className="sa-label" htmlFor="sa-usr-phone">Phone</label>
+            <input
+              id="sa-usr-phone"
+              type="tel"
+              className="sa-input"
+              value={form.phone}
+              onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))}
+              placeholder="e.g. +91 98765 43210"
             />
           </div>
           <div className="sa-field">

@@ -22,6 +22,7 @@ const EMPTY_WIZARD = {
   restaurantName: "",
   branchName: "",
   city: "",
+  gstin: "",
 };
 
 export default function TenantsModule() {
@@ -109,7 +110,13 @@ export default function TenantsModule() {
             className="sa-btn sa-btn-secondary"
             onClick={() => {
               setEditingTenant(r);
-              setWizardForm({ ...EMPTY_WIZARD, ...r });
+              setWizardForm({
+                ...EMPTY_WIZARD,
+                ...r,
+                ownerEmail: r.ownerEmail === "—" ? "" : r.ownerEmail || "",
+                phone: r.phone || "",
+                gstin: r.gstin || "",
+              });
               setWizardStep(1);
               setWizardOpen(true);
             }}
@@ -192,6 +199,8 @@ export default function TenantsModule() {
           <div style={{ display: "grid", gap: 10, fontSize: 14 }}>
             <div><strong>Organization:</strong> {selectedTenant.organizationName}</div>
             <div><strong>Owner:</strong> {selectedTenant.ownerName} ({selectedTenant.ownerEmail})</div>
+            <div><strong>Phone:</strong> {selectedTenant.phone || "—"}</div>
+            <div><strong>GSTIN:</strong> {selectedTenant.gstin || "—"}</div>
             <div><strong>Status:</strong> <SaStatusBadge status={selectedTenant.status} /></div>
             <div><strong>Restaurants:</strong> {selectedTenant.restaurantCount ?? 1}</div>
             <div><strong>Branches:</strong> {selectedTenant.branchCount ?? 1}</div>
@@ -238,6 +247,17 @@ export default function TenantsModule() {
                   onChange={(e) => setWizardForm((p) => ({ ...p, ownerEmail: e.target.value }))}
                 />
               </div>
+              <div className="sa-field sa-field-full">
+                <label className="sa-label" htmlFor="sa-ten-phone">Phone</label>
+                <input
+                  id="sa-ten-phone"
+                  type="tel"
+                  className="sa-input"
+                  value={wizardForm.phone}
+                  onChange={(e) => setWizardForm((p) => ({ ...p, phone: e.target.value }))}
+                  placeholder="e.g. +91 98765 43210"
+                />
+              </div>
               <div className="sa-field sa-field-full" style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
                 <button type="button" className="sa-btn sa-btn-primary" onClick={() => setWizardStep(2)}>
                   Next: Restaurant &amp; Branch
@@ -266,7 +286,7 @@ export default function TenantsModule() {
                   onChange={(e) => setWizardForm((p) => ({ ...p, branchName: e.target.value }))}
                 />
               </div>
-              <div className="sa-field sa-field-full">
+              <div className="sa-field">
                 <label className="sa-label" htmlFor="sa-ten-city">City *</label>
                 <input
                   id="sa-ten-city"
@@ -276,6 +296,18 @@ export default function TenantsModule() {
                   onChange={(e) => setWizardForm((p) => ({ ...p, city: e.target.value }))}
                 />
               </div>
+              {!editingTenant && (
+                <div className="sa-field">
+                  <label className="sa-label" htmlFor="sa-ten-gstin">GSTIN</label>
+                  <input
+                    id="sa-ten-gstin"
+                    className="sa-input"
+                    value={wizardForm.gstin}
+                    onChange={(e) => setWizardForm((p) => ({ ...p, gstin: e.target.value.toUpperCase() }))}
+                    placeholder="Optional 15-char GSTIN"
+                  />
+                </div>
+              )}
               <div className="sa-field sa-field-full" style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
                 <button type="button" className="sa-btn sa-btn-secondary" onClick={() => setWizardStep(1)}>
                   Back

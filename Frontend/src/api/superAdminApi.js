@@ -1,6 +1,6 @@
 import { apiClient } from "./apiConfig";
 import { apiGetUsers, apiCreateUser, apiUpdateUser } from "./userApi";
-import { apiGetRoles } from "./roleApi";
+import { apiGetRoles, apiCreateRole } from "./roleApi";
 import { apiGetAuditLogs } from "./auditApi";
 
 function wrapSuperAdminResponse(res, endpoint, label) {
@@ -163,6 +163,11 @@ export async function apiGetPlatformRoles() {
     };
   }
   return wrapSuperAdminResponse(res, "/api/v1/roles", "platform roles");
+}
+
+export async function apiCreatePlatformRole(payload) {
+  const res = await apiCreateRole(payload);
+  return wrapSuperAdminResponse(res, "/api/v1/roles", "create custom role");
 }
 
 export async function apiGetRolePermissions(roleKey) {

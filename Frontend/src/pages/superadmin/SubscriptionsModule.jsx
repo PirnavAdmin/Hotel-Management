@@ -86,7 +86,14 @@ export default function SubscriptionsModule() {
       key: "actions",
       label: "Actions",
       render: (r) => (
-        <button type="button" className="sa-btn sa-btn-secondary" onClick={() => setSelectedSub(r)}>
+        <button
+          type="button"
+          className="sa-btn sa-btn-secondary"
+          onClick={() => {
+            setSelectedSub(r);
+            setTargetPlan(r.planKey || r.planId || "growth-multi");
+          }}
+        >
           Upgrade / Downgrade
         </button>
       ),

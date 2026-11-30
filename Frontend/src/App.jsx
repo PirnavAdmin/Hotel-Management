@@ -5376,7 +5376,11 @@ export function App() {
           <ErrorBoundary>
             <Suspense fallback={<div style={{ padding: 32, textAlign: "center", color: "var(--text-muted)" }}>Loading page...</div>}>
               {isSuperAdminRoute ? (
-                <SuperAdminPortalPage session={adminSession || posSession || kotSession} onLogout={handleAdminLogout} />
+                <SuperAdminPortalPage
+                  session={adminSession || posSession || kotSession}
+                  onLogout={handleAdminLogout}
+                  onLoginSuccess={handleGlobalLogin}
+                />
               ) : isPricingRoute ? (
                 <PricingPage />
               ) : isDemoRoute ? (

@@ -1,5 +1,10 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { apiGetPlatformRoles, apiGetRolePermissions, apiSaveRolePermissions } from "../../api/superAdminApi";
+import {
+  apiCreatePlatformRole,
+  apiGetPlatformRoles,
+  apiGetRolePermissions,
+  apiSaveRolePermissions,
+} from "../../api/superAdminApi";
 import { SaModal, SaModuleHeader, SaStateBanner } from "../../components/superadmin/SuperAdminUI";
 
 const DEFAULT_ROLES = [
@@ -32,6 +37,7 @@ export default function RolesModule() {
   const [matrix, setMatrix] = useState({});
   const [customModalOpen, setCustomModalOpen] = useState(false);
   const [customRoleName, setCustomRoleName] = useState("");
+  const [customRoleDescription, setCustomRoleDescription] = useState("");
   const [saveBanner, setSaveBanner] = useState(null);
   const [busy, setBusy] = useState(false);
 
@@ -102,17 +108,33 @@ export default function RolesModule() {
     }
   };
 
-  const handleAddCustomRole = (e) => {
+  const handleAddCustomRole = async (e) => {
     e.preventDefault();
     const clean = customRoleName.trim();
-    if (clean.length < 2) return;
-    const key = clean.replace(/\s+/g, "");
-    if (!roles.some((r) => r.key.toLowerCase() === key.toLowerCase())) {
-      setRoles((prev) => [...prev, { key, label: clean }]);
+    if (clean.length < 2 || busy) return;
+    setBusy(true);
+    setSaveBanner(null);
+    try {
+      const res = await apiCreatePlatformRole({
+        roleName: clean,
+        description: customRoleDescription.trim() || `Custom role ${clean}`,
+      });
+      setSaveBanner(
+        res.success
+          ? { ...res, message: `Custom role "${res.data?.roleName || clean}" saved.` }
+          : res
+      );
+      if (res.success) {
+        const createdKey = res.data?.roleName || clean;
+        await load();
+        setSelectedRole(createdKey);
+        setCustomRoleName("");
+        setCustomRoleDescription("");
+        setCustomModalOpen(false);
+      }
+    } finally {
+      setBusy(false);
     }
-    setSelectedRole(key);
-    setCustomRoleName("");
-    setCustomModalOpen(false);
   };
 
   return (
@@ -137,7 +159,7 @@ export default function RolesModule() {
           className={`sa-banner ${saveBanner.success ? "sa-banner-success" : saveBanner.integrationPending ? "sa-banner-pending" : "sa-banner-error"}`}
           role="alert"
         >
-          {saveBanner.success ? "Permissions saved successfully." : saveBanner.error}
+          {saveBanner.success ? saveBanner.message || "Permissions saved successfully." : saveBanner.error}
         </div>
       )}
 
@@ -210,12 +232,22 @@ export default function RolesModule() {
               placeholder="e.g. Regional Auditor"
             />
           </div>
+          <div className="sa-field">
+            <label className="sa-label" htmlFor="sa-custom-role-desc">Description</label>
+            <input
+              id="sa-custom-role-desc"
+              className="sa-input"
+              value={customRoleDescription}
+              onChange={(e) => setCustomRoleDescription(e.target.value)}
+              placeholder="e.g. Read-only audit across assigned regions"
+            />
+          </div>
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
             <button type="button" className="sa-btn sa-btn-secondary" onClick={() => setCustomModalOpen(false)}>
               Cancel
             </button>
-            <button type="submit" className="sa-btn sa-btn-primary">
-              Add Role to Matrix
+            <button type="submit" className="sa-btn sa-btn-primary" disabled={busy}>
+              {busy ? "Creating..." : "Create Role"}
             </button>
           </div>
         </form>

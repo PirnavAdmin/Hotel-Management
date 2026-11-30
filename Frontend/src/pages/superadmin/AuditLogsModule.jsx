@@ -4,13 +4,22 @@ import { SaDataTable, SaModuleHeader, SaStateBanner } from "../../components/sup
 
 export default function AuditLogsModule() {
   const [actionFilter, setActionFilter] = useState("all");
+  const [tableFilter, setTableFilter] = useState("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [page, setPage] = useState(1);
   const [state, setState] = useState({ loading: true, res: null });
 
   const load = useCallback(async () => {
     setState((s) => ({ ...s, loading: true }));
-    const res = await apiGetPlatformAuditLogs({ action: actionFilter, pageSize: 50 });
+    const res = await apiGetPlatformAuditLogs({
+      action: actionFilter,
+      tableName: tableFilter,
+      search: searchQuery.trim() || undefined,
+      page,
+      pageSize: 50,
+    });
     setState({ loading: false, res });
-  }, [actionFilter]);
+  }, [actionFilter, tableFilter, searchQuery, page]);
 
   useEffect(() => {
     load();
@@ -26,6 +35,9 @@ export default function AuditLogsModule() {
         : Array.isArray(raw?.data)
           ? raw.data
           : [];
+
+  const totalCount = Number(raw?.totalCount ?? raw?.total ?? rows.length ?? 0);
+  const totalPages = Math.max(1, Math.ceil(totalCount / 50));
 
   const columns = [
     { key: "timestamp", label: "Timestamp", sortable: true, render: (r) => r.timestamp || r.createdAt || "—" },
@@ -58,22 +70,82 @@ export default function AuditLogsModule() {
       <SaDataTable
         columns={columns}
         rows={rows}
-        searchPlaceholder="Search actor, action, or entity..."
+        searchPlaceholder="Filter current page..."
         filters={
-          <select
-            className="sa-select"
-            value={actionFilter}
-            onChange={(e) => setActionFilter(e.target.value)}
-            aria-label="Filter audit logs by action"
-          >
-            <option value="all">All Actions</option>
-            <option value="CREATE">CREATE</option>
-            <option value="UPDATE">UPDATE</option>
-            <option value="DELETE">DELETE</option>
-            <option value="LOGIN">LOGIN</option>
-          </select>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <input
+              type="search"
+              className="sa-input"
+              style={{ width: 200 }}
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Server search..."
+              aria-label="Search audit logs on server"
+            />
+            <select
+              className="sa-select"
+              value={actionFilter}
+              onChange={(e) => {
+                setActionFilter(e.target.value);
+                setPage(1);
+              }}
+              aria-label="Filter audit logs by action"
+            >
+              <option value="all">All Actions</option>
+              <option value="CREATE">CREATE</option>
+              <option value="UPDATE">UPDATE</option>
+              <option value="DELETE">DELETE</option>
+              <option value="LOGIN">LOGIN</option>
+            </select>
+            <select
+              className="sa-select"
+              value={tableFilter}
+              onChange={(e) => {
+                setTableFilter(e.target.value);
+                setPage(1);
+              }}
+              aria-label="Filter audit logs by table"
+            >
+              <option value="all">All Tables</option>
+              <option value="organizations">organizations</option>
+              <option value="restaurant_registrations">restaurant_registrations</option>
+              <option value="branches">branches</option>
+              <option value="tenant_subscriptions">tenant_subscriptions</option>
+              <option value="role_permissions">role_permissions</option>
+              <option value="support_ticket_notes">support_ticket_notes</option>
+              <option value="platform_settings">platform_settings</option>
+              <option value="users">users</option>
+            </select>
+          </div>
         }
       />
+
+      {totalPages > 1 && (
+        <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 10, marginTop: 12 }}>
+          <button
+            type="button"
+            className="sa-btn sa-btn-secondary"
+            disabled={page <= 1 || state.loading}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+          >
+            Previous
+          </button>
+          <span style={{ fontSize: 13, color: "#94a3b8" }}>
+            Page {page} of {totalPages}
+          </span>
+          <button
+            type="button"
+            className="sa-btn sa-btn-secondary"
+            disabled={page >= totalPages || state.loading}
+            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+          >
+            Next
+          </button>
+        </div>
+      )}
     </div>
   );
 }

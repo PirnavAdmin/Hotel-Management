@@ -210,6 +210,17 @@ export default function BranchesModule() {
             />
           </div>
           <div className="sa-field sa-field-full">
+            <label className="sa-label" htmlFor="sa-br-phone">Phone</label>
+            <input
+              id="sa-br-phone"
+              type="tel"
+              className="sa-input"
+              value={form.phone}
+              onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))}
+              placeholder="e.g. +91 98765 43210"
+            />
+          </div>
+          <div className="sa-field sa-field-full">
             <label className="sa-label" htmlFor="sa-br-addr">Address *</label>
             <textarea
               id="sa-br-addr"
