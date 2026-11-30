@@ -17,11 +17,11 @@ export function SaStatusBadge({ status }) {
   const s = String(status || "Unknown").trim();
   const low = s.toLowerCase();
   const variant =
-    low === "active" || low === "approved" || low === "paid" || low === "resolved"
+    low === "active" || low === "approved" || low === "paid" || low === "resolved" || low === "completed"
       ? "sa-badge-active"
       : low === "pending" || low === "pendingapproval" || low === "trial" || low === "open"
         ? "sa-badge-pending"
-        : low === "suspended" || low === "rejected" || low === "overdue" || low === "inactive"
+        : low === "suspended" || low === "rejected" || low === "overdue" || low === "inactive" || low === "stopped"
           ? "sa-badge-danger"
           : "sa-badge-neutral";
   return <span className={`sa-badge ${variant}`}>{s}</span>;

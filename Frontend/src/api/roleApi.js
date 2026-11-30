@@ -15,3 +15,14 @@ export async function apiGetRoles() {
 export async function apiGetRoleById(roleId) {
   return await apiClient(`/api/v1/roles/${encodeURIComponent(roleId)}`);
 }
+
+/**
+ * Create a new custom role
+ * POST /api/v1/roles
+ */
+export async function apiCreateRole(roleData) {
+  return await apiClient('/api/v1/roles', {
+    method: 'POST',
+    body: JSON.stringify(roleData),
+  });
+}

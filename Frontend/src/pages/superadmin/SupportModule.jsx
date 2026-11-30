@@ -41,6 +41,19 @@ export default function SupportModule() {
       const res = await apiAddTicketNote(selected.id, note.trim());
       setNoteBanner(res);
       if (res.success) {
+        const addedNote = res.data || {
+          id: Date.now(),
+          note: note.trim(),
+          createdAt: new Date().toISOString(),
+        };
+        setSelected((prev) =>
+          prev
+            ? {
+                ...prev,
+                notes: [addedNote, ...(Array.isArray(prev.notes) ? prev.notes : [])],
+              }
+            : prev
+        );
         setNote("");
         load();
       }
@@ -112,6 +125,33 @@ export default function SupportModule() {
             <div><strong>Tenant:</strong> {selected.organizationName}</div>
             <div><strong>Priority:</strong> {selected.priority} · <SaStatusBadge status={selected.status} /></div>
             <div><strong>Description:</strong> {selected.description}</div>
+
+            {Array.isArray(selected.notes) && selected.notes.length > 0 && (
+              <div style={{ display: "grid", gap: 6 }}>
+                <strong>Internal Notes ({selected.notes.length})</strong>
+                <div style={{ display: "grid", gap: 6, maxHeight: 160, overflowY: "auto" }}>
+                  {selected.notes.map((n) => (
+                    <div
+                      key={n.id || `${n.createdAt}-${n.note}`}
+                      style={{
+                        padding: "8px 10px",
+                        borderRadius: 8,
+                        background: "rgba(15, 23, 42, 0.55)",
+                        border: "1px solid rgba(148, 163, 184, 0.2)",
+                        fontSize: 13,
+                      }}
+                    >
+                      <div>{n.note}</div>
+                      {n.createdAt && (
+                        <div style={{ fontSize: 11, color: "#94a3b8", marginTop: 4 }}>
+                          {new Date(n.createdAt).toLocaleString()}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {noteBanner && (
               <div className={`sa-banner ${noteBanner.success ? "sa-banner-success" : noteBanner.integrationPending ? "sa-banner-pending" : "sa-banner-error"}`}>

@@ -225,6 +225,47 @@ public static class DbInitializer
             context.SaveChanges();
         }
 
+        // Seed/ensure dedicated PlatformSuperAdmin account
+        var superAdminUser = context.Users.FirstOrDefault(u => u.UserName == "superadmin" && u.DeletedAt == null);
+        const string superAdminUsername = "superadmin";
+        const string superAdminPassword = "SuperAdmin@123";
+        const string superAdminEmail = "superadmin@pirnav.com";
+
+        if (superAdminUser == null)
+        {
+            superAdminUser = new User
+            {
+                RoleId = superAdminRole.RoleId,
+                BranchId = null,
+                FullName = "Platform Super Admin",
+                UserName = superAdminUsername,
+                Password = superAdminPassword,
+                ConfirmPassword = superAdminPassword,
+                PasswordHash = BCrypt.Net.BCrypt.HashPassword(superAdminPassword),
+                Email = superAdminEmail,
+                Phone = "9999999998",
+                PinCode = "9999",
+                IsActive = true,
+                CreatedAt = DateTime.UtcNow,
+                UpdatedAt = DateTime.UtcNow
+            };
+            context.Users.Add(superAdminUser);
+            context.SaveChanges();
+        }
+        else
+        {
+            superAdminUser.RoleId = superAdminRole.RoleId;
+            superAdminUser.FullName = "Platform Super Admin";
+            superAdminUser.UserName = superAdminUsername;
+            superAdminUser.Password = superAdminPassword;
+            superAdminUser.ConfirmPassword = superAdminPassword;
+            superAdminUser.PasswordHash = BCrypt.Net.BCrypt.HashPassword(superAdminPassword);
+            superAdminUser.Email = superAdminEmail;
+            superAdminUser.BranchId = null;
+            superAdminUser.IsActive = true;
+            context.SaveChanges();
+        }
+
         // Seed staff_persons, ingredients, salary_payments, and inventory_purchases
         try
         {

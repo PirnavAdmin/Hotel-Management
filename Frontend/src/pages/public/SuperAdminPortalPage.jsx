@@ -3,29 +3,41 @@ import { useLocation, useNavigate } from "react-router-dom";
 import "../../styles/superAdmin.css";
 import { ErrorBoundary } from "../../common/ErrorBoundary";
 import PirnavBrandMark, { PIRNAV_BRAND } from "../../components/public/PirnavBrandMark";
+import { loginUser, logoutUser } from "../../utils/auth";
+import { isAllowedForRoute } from "../../utils/authSecurity";
 
 const DashboardModule = lazy(() => import("../superadmin/DashboardModule"));
 const TenantsModule = lazy(() => import("../superadmin/TenantsModule"));
+const RestaurantsModule = lazy(() => import("../superadmin/RestaurantsModule"));
 const RegistrationsModule = lazy(() => import("../superadmin/RegistrationsModule"));
+const DemoRequestsModule = lazy(() => import("../superadmin/DemoRequestsModule"));
 const UsersModule = lazy(() => import("../superadmin/UsersModule"));
 const BranchesModule = lazy(() => import("../superadmin/BranchesModule"));
 const RolesModule = lazy(() => import("../superadmin/RolesModule"));
 const SubscriptionsModule = lazy(() => import("../superadmin/SubscriptionsModule"));
 const BillingModule = lazy(() => import("../superadmin/BillingModule"));
 const AuditLogsModule = lazy(() => import("../superadmin/AuditLogsModule"));
+const SecurityModule = lazy(() => import("../superadmin/SecurityModule"));
+const NotificationsModule = lazy(() => import("../superadmin/NotificationsModule"));
+const SystemHealthModule = lazy(() => import("../superadmin/SystemHealthModule"));
 const SupportModule = lazy(() => import("../superadmin/SupportModule"));
 const SettingsModule = lazy(() => import("../superadmin/SettingsModule"));
 
 const NAV_ITEMS = [
   { id: "dashboard", label: "Platform Dashboard", path: "/super-admin/dashboard" },
   { id: "tenants", label: "Tenants", path: "/super-admin/tenants" },
+  { id: "restaurants", label: "Restaurants & Brands", path: "/super-admin/restaurants" },
   { id: "registrations", label: "Registrations", path: "/super-admin/registrations" },
+  { id: "demo-requests", label: "Demo Requests", path: "/super-admin/demo-requests" },
   { id: "users", label: "Admins & Users", path: "/super-admin/users" },
   { id: "branches", label: "Branches", path: "/super-admin/branches" },
   { id: "roles", label: "Roles & Permissions", path: "/super-admin/roles" },
   { id: "subscriptions", label: "Subscriptions", path: "/super-admin/subscriptions" },
   { id: "billing", label: "SaaS Billing", path: "/super-admin/billing" },
   { id: "audit-logs", label: "Audit Logs", path: "/super-admin/audit-logs" },
+  { id: "security", label: "Security & Access", path: "/super-admin/security" },
+  { id: "notifications", label: "Notifications & Alerts", path: "/super-admin/notifications" },
+  { id: "system-health", label: "System Health", path: "/super-admin/system-health" },
   { id: "support", label: "Support", path: "/super-admin/support" },
   { id: "settings", label: "Platform Settings", path: "/super-admin/settings" },
 ];
@@ -37,14 +49,19 @@ function resolveSectionFromPath(pathname) {
   return NAV_ITEMS.some((n) => n.id === seg) ? seg : "dashboard";
 }
 
-export default function SuperAdminPortalPage({ session, onLogout }) {
+export default function SuperAdminPortalPage({ session, onLogout, onLoginSuccess }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [moduleFocus, setModuleFocus] = useState(null);
+  const [loginUsername, setLoginUsername] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [loginError, setLoginError] = useState("");
+  const [loginBusy, setLoginBusy] = useState(false);
 
   const activeSection = resolveSectionFromPath(location.pathname);
-  const rawRole = String(session?.rawRole || session?.role || "").toLowerCase();
-  const isSuperAdmin = rawRole === "platformsuperadmin" || rawRole === "superadmin" || rawRole === "admin";
+  const isSuperAdmin = isAllowedForRoute(session, "/super-admin");
 
   useEffect(() => {
     if (!sidebarOpen) return;
@@ -57,36 +74,237 @@ export default function SuperAdminPortalPage({ session, onLogout }) {
 
   const go = (path) => {
     setSidebarOpen(false);
+    setModuleFocus(null);
     navigate(path);
   };
 
+  const handleNavigateModule = (moduleId, context = null) => {
+    const target = NAV_ITEMS.find((item) => item.id === moduleId);
+    if (!target) return;
+    setSidebarOpen(false);
+    setModuleFocus(context ? { moduleId, context } : null);
+    navigate(target.path);
+  };
+
   const renderModule = () => {
+    const clearFocus = () => setModuleFocus(null);
     switch (activeSection) {
       case "tenants":
-        return <TenantsModule />;
+        return (
+          <TenantsModule
+            focusContext={moduleFocus?.moduleId === "tenants" ? moduleFocus.context : null}
+            onClearFocus={clearFocus}
+            onNavigateModule={handleNavigateModule}
+          />
+        );
+      case "restaurants":
+        return (
+          <RestaurantsModule
+            focusContext={moduleFocus?.moduleId === "restaurants" ? moduleFocus.context : null}
+            onClearFocus={clearFocus}
+            onNavigateModule={handleNavigateModule}
+          />
+        );
       case "registrations":
-        return <RegistrationsModule />;
+        return (
+          <RegistrationsModule
+            focusContext={moduleFocus?.moduleId === "registrations" ? moduleFocus.context : null}
+            onClearFocus={clearFocus}
+            onNavigateModule={handleNavigateModule}
+          />
+        );
+      case "demo-requests":
+        return <DemoRequestsModule />;
       case "users":
-        return <UsersModule />;
+        return (
+          <UsersModule
+            focusContext={moduleFocus?.moduleId === "users" ? moduleFocus.context : null}
+            onClearFocus={clearFocus}
+          />
+        );
       case "branches":
-        return <BranchesModule />;
+        return (
+          <BranchesModule
+            focusContext={moduleFocus?.moduleId === "branches" ? moduleFocus.context : null}
+            onClearFocus={clearFocus}
+            onNavigateModule={handleNavigateModule}
+          />
+        );
       case "roles":
         return <RolesModule />;
       case "subscriptions":
-        return <SubscriptionsModule />;
+        return (
+          <SubscriptionsModule
+            focusContext={moduleFocus?.moduleId === "subscriptions" ? moduleFocus.context : null}
+            onClearFocus={clearFocus}
+            onNavigateModule={handleNavigateModule}
+          />
+        );
       case "billing":
-        return <BillingModule />;
+        return (
+          <BillingModule
+            focusContext={moduleFocus?.moduleId === "billing" ? moduleFocus.context : null}
+            onClearFocus={clearFocus}
+          />
+        );
       case "audit-logs":
         return <AuditLogsModule />;
+      case "security":
+        return <SecurityModule onNavigateModule={handleNavigateModule} />;
+      case "notifications":
+        return <NotificationsModule onNavigateModule={handleNavigateModule} />;
+      case "system-health":
+        return <SystemHealthModule onNavigateModule={handleNavigateModule} />;
       case "support":
         return <SupportModule />;
       case "settings":
         return <SettingsModule />;
       case "dashboard":
       default:
-        return <DashboardModule />;
+        return <DashboardModule onNavigateModule={handleNavigateModule} />;
     }
   };
+
+  const handleSuperAdminLogin = async (e) => {
+    e.preventDefault();
+    if (loginBusy) return;
+    const cleanUser = loginUsername.trim();
+    if (!cleanUser || !loginPassword) {
+      setLoginError("Please enter your Super Admin username/email and password.");
+      return;
+    }
+    setLoginBusy(true);
+    setLoginError("");
+    try {
+      const res = await loginUser(cleanUser, loginPassword, "PlatformSuperAdmin");
+      if (!res.success) {
+        setLoginError(res.error || "Invalid Super Admin credentials.");
+        return;
+      }
+      if (!isAllowedForRoute(res.session, "/super-admin")) {
+        logoutUser();
+        setLoginError("Access denied. This account does not have PlatformSuperAdmin privileges.");
+        return;
+      }
+      setLoginPassword("");
+      onLoginSuccess?.(res.session, res.session?.rawRole || "PlatformSuperAdmin");
+    } finally {
+      setLoginBusy(false);
+    }
+  };
+
+  if (!session || !isSuperAdmin) {
+    return (
+      <div
+        className="sa-shell"
+        style={{
+          minHeight: "100vh",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: 24,
+        }}
+      >
+        <section
+          className="sa-card"
+          style={{
+            maxWidth: 440,
+            width: "100%",
+            display: "grid",
+            gap: 18,
+            padding: 32,
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 10 }}>
+            <PirnavBrandMark badgeClassName="sa-brand-badge" />
+            <strong style={{ fontSize: 18, whiteSpace: "nowrap" }}>{PIRNAV_BRAND.name} Super Admin</strong>
+          </div>
+
+          <div style={{ textAlign: "center", display: "grid", gap: 6 }}>
+            <h1 style={{ margin: 0, fontSize: 20, fontWeight: 800 }}>
+              {!session ? "Super Admin Sign In" : "Access Denied"}
+            </h1>
+            <p style={{ margin: 0, fontSize: 13.5, color: "#94a3b8", lineHeight: 1.55 }}>
+              {!session
+                ? "Sign in with your PlatformSuperAdmin credentials to access the SaaS Control Panel."
+                : `Your current role (${session?.rawRole || session?.role || "Staff"}) does not have PlatformSuperAdmin privileges.`}
+            </p>
+          </div>
+
+          {!session ? (
+            <form onSubmit={handleSuperAdminLogin} style={{ display: "grid", gap: 14 }}>
+              {loginError && (
+                <div className="sa-banner sa-banner-error" role="alert" style={{ marginBottom: 0 }}>
+                  {loginError}
+                </div>
+              )}
+
+              <div className="sa-field">
+                <label className="sa-label" htmlFor="sa-login-username">
+                  Super Admin Username or Email
+                </label>
+                <input
+                  id="sa-login-username"
+                  className="sa-input"
+                  type="text"
+                  autoComplete="username"
+                  required
+                  value={loginUsername}
+                  onChange={(e) => setLoginUsername(e.target.value)}
+                  placeholder="superadmin"
+                />
+              </div>
+
+              <div className="sa-field">
+                <label className="sa-label" htmlFor="sa-login-password">
+                  Password
+                </label>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <input
+                    id="sa-login-password"
+                    className="sa-input"
+                    style={{ flex: 1 }}
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="current-password"
+                    required
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    placeholder="Enter Super Admin password"
+                  />
+                  <button
+                    type="button"
+                    className="sa-btn sa-btn-secondary"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                  >
+                    {showPassword ? "Hide" : "Show"}
+                  </button>
+                </div>
+              </div>
+
+              <button type="submit" className="sa-btn sa-btn-primary" disabled={loginBusy} style={{ width: "100%" }}>
+                {loginBusy ? "Signing In..." : "Sign In to Super Admin"}
+              </button>
+
+              <button type="button" className="sa-btn sa-btn-secondary" onClick={() => go("/")} style={{ width: "100%" }}>
+                Public SaaS Home
+              </button>
+            </form>
+          ) : (
+            <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap", marginTop: 4 }}>
+              {onLogout && (
+                <button type="button" className="sa-btn sa-btn-danger" onClick={onLogout}>
+                  Sign Out &amp; Switch Account
+                </button>
+              )}
+              <button type="button" className="sa-btn sa-btn-secondary" onClick={() => go("/")}>
+                Public SaaS Home
+              </button>
+            </div>
+          )}
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div className="sa-shell">
