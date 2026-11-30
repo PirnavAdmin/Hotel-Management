@@ -1941,12 +1941,12 @@ export function KitchenKOTView({
                   <span
                     style={{
                       background:
-                        statusFilter === tab.id ? "#000000" : tab.badgeBg,
+                        statusFilter === tab.id ? "rgba(255, 255, 255, 0.22)" : tab.badgeBg,
                       color:
-                        statusFilter === tab.id ? "var(--accent-amber-light)" : tab.badgeColor,
+                        statusFilter === tab.id ? "#ffffff" : tab.badgeColor,
                       border:
                         statusFilter === tab.id
-                          ? "1px solid rgba(0,0,0,0.5)"
+                          ? "1px solid rgba(255, 255, 255, 0.38)"
                           : `1px solid ${tab.badgeBorder}`,
                       padding: "2px 7px",
                       borderRadius: "8px",
