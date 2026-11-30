@@ -43,8 +43,7 @@ export default function PublicNavbar() {
           onClick={() => goToRoute("/")}
           aria-label={`${PIRNAV_BRAND.name} SaaS Home`}
         >
-          <PirnavBrandMark />
-          <span>{PIRNAV_BRAND.name}</span>
+          <PirnavBrandMark officialLogo />
         </button>
 
         <nav className="saas-nav-links" aria-label="Primary navigation">

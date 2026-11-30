@@ -30,8 +30,7 @@ export default function PublicFooter() {
         <div className="saas-footer-grid">
           <div>
             <div className="saas-brand saas-brand-on-dark" style={{ marginBottom: 10 }}>
-              <PirnavBrandMark />
-              <span>{PIRNAV_BRAND.name}</span>
+              <PirnavBrandMark officialLogo />
             </div>
             <p className="saas-footer-text">
               Unified restaurant operations platform by {PIRNAV_BRAND.company}, built for

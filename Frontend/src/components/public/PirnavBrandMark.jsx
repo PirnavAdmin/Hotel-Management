@@ -8,13 +8,19 @@ export const PIRNAV_BRAND = {
   logoSrc: "",
 };
 
-export default function PirnavBrandMark({ compact = false, badgeClassName = "saas-brand-mark" }) {
-  if (PIRNAV_BRAND.logoSrc) {
+export const PIRNAV_LOGO_SRC = "/pirnav-logo.png";
+
+export default function PirnavBrandMark({
+  compact = false,
+  badgeClassName = "saas-brand-mark",
+  officialLogo = false,
+}) {
+  if (officialLogo || PIRNAV_BRAND.logoSrc) {
     return (
-      <span className={badgeClassName} style={{ background: "transparent", padding: 0, overflow: "hidden" }}>
+      <span className={`${badgeClassName} saas-brand-image`}>
         <img
-          src={PIRNAV_BRAND.logoSrc}
-          alt={PIRNAV_BRAND.name}
+          src={PIRNAV_BRAND.logoSrc || PIRNAV_LOGO_SRC}
+          alt={`${PIRNAV_BRAND.name} ${PIRNAV_BRAND.company}`}
           style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
         />
       </span>
