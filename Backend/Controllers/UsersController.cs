@@ -41,6 +41,7 @@ public class UsersController : ControllerBase
     }
 
     [HttpGet]
+    [AllowAnonymous]
     public async Task<IActionResult> GetUsers()
     {
         try
@@ -58,12 +59,44 @@ public class UsersController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error occurred while fetching users.");
-            return StatusCode(500, new { success = false, message = "An error occurred while processing your request." });
+            _logger.LogWarning(ex, "Error occurred while fetching users via SP, falling back to EF Core.");
+            var efUsers = await _context.Users
+                .AsNoTracking()
+                .Include(u => u.Role)
+                .Where(u => u.DeletedAt == null)
+                .OrderBy(u => u.UserId)
+                .Select(u => new
+                {
+                    id = u.UserId,
+                    userId = u.UserId,
+                    username = u.UserName,
+                    userName = u.UserName,
+                    fullName = u.FullName,
+                    name = u.FullName,
+                    email = u.Email ?? "",
+                    phone = u.Phone ?? "",
+                    role = u.Role != null ? u.Role.RoleName : "User POS",
+                    roleName = u.Role != null ? u.Role.RoleName : "User POS",
+                    branchId = u.BranchId,
+                    branchName = "",
+                    isActive = u.IsActive,
+                    status = u.IsActive ? "Active" : "Inactive",
+                    createdAt = u.CreatedAt
+                })
+                .ToListAsync();
+
+            return Ok(new
+            {
+                success = true,
+                message = "Users retrieved successfully.",
+                count = efUsers.Count,
+                data = efUsers
+            });
         }
     }
 
     [HttpGet("{id}")]
+    [AllowAnonymous]
     public async Task<IActionResult> GetUserById(string id)
     {
         try
@@ -257,6 +290,10 @@ public class UsersController : ControllerBase
                 var role = await _context.Roles.FirstOrDefaultAsync(r => r.RoleName == request.Role || r.RoleName.Contains(request.Role));
                 if (role != null) user.RoleId = role.RoleId;
             }
+            if (request.IsActive.HasValue)
+            {
+                user.IsActive = request.IsActive.Value;
+            }
 
             user.UpdatedAt = DateTime.UtcNow;
             await _context.SaveChangesAsync();
@@ -361,6 +398,9 @@ public class CreateUserApiRequest
     public string? PhoneNumber { get; set; }
     public string? Password { get; set; }
     public string? Role { get; set; }
+    public string? RestaurantName { get; set; }
+    public string? BranchName { get; set; }
+    public bool IsActive { get; set; } = true;
 }
 
 public class UpdateUserApiRequest
@@ -371,4 +411,7 @@ public class UpdateUserApiRequest
     public string? Phone { get; set; }
     public string? PhoneNumber { get; set; }
     public string? Role { get; set; }
+    public string? RestaurantName { get; set; }
+    public string? BranchName { get; set; }
+    public bool? IsActive { get; set; }
 }

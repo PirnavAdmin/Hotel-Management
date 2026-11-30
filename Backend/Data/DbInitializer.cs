@@ -2649,6 +2649,183 @@ public static class DbInitializer
                 }
             }
             context.SaveChanges();
+
+            // Ensure branch codes are populated
+            var branchesWithoutCode = context.Branches.Where(b => string.IsNullOrEmpty(b.BranchCode)).ToList();
+            foreach (var b in branchesWithoutCode)
+            {
+                b.BranchCode = b.BranchId switch
+                {
+                    1 => "blr-bhanu-bistro",
+                    2 => "hyd-hitech-city",
+                    3 => "mum-bandra-west",
+                    _ => $"branch-{b.BranchId}"
+                };
+            }
+            if (branchesWithoutCode.Count > 0) context.SaveChanges();
+
+            // Seed tenant subscription if empty
+            if (!context.TenantSubscriptions.Any())
+            {
+                var defaultOrg = context.Organizations.FirstOrDefault();
+                if (defaultOrg != null)
+                {
+                    context.TenantSubscriptions.Add(new TenantSubscription
+                    {
+                        OrganizationId = defaultOrg.OrganizationId,
+                        PlanKey = "growth-multi",
+                        PlanName = "Growth Multi-Branch",
+                        Status = "Active",
+                        TrialStatus = "Converted",
+                        BranchLimit = 5,
+                        UserLimit = 60,
+                        MonthlyPriceInr = 4999.00m,
+                        CurrentPeriodStart = DateTime.UtcNow.AddMonths(-1),
+                        CurrentPeriodEnd = DateTime.UtcNow.AddMonths(1),
+                        CreatedAt = DateTime.UtcNow,
+                        UpdatedAt = DateTime.UtcNow
+                    });
+                    context.SaveChanges();
+                }
+            }
+
+            // Seed SaaS billing invoices if empty
+            if (!context.SaasBillingInvoices.Any())
+            {
+                var defaultOrg = context.Organizations.FirstOrDefault();
+                if (defaultOrg != null)
+                {
+                    context.SaasBillingInvoices.AddRange(
+                        new SaasBillingInvoice
+                        {
+                            OrganizationId = defaultOrg.OrganizationId,
+                            InvoiceNumber = "SAAS-2026-0001",
+                            PlanName = "Growth Multi-Branch",
+                            Amount = 4999.00m,
+                            DueDate = DateTime.UtcNow.AddDays(-15),
+                            Status = "Paid",
+                            PaymentReference = "UPI-9823412354",
+                            CreatedAt = DateTime.UtcNow.AddDays(-30),
+                            UpdatedAt = DateTime.UtcNow.AddDays(-15)
+                        },
+                        new SaasBillingInvoice
+                        {
+                            OrganizationId = defaultOrg.OrganizationId,
+                            InvoiceNumber = "SAAS-2026-0002",
+                            PlanName = "Growth Multi-Branch",
+                            Amount = 4999.00m,
+                            DueDate = DateTime.UtcNow.AddDays(15),
+                            Status = "Pending",
+                            PaymentReference = null,
+                            CreatedAt = DateTime.UtcNow,
+                            UpdatedAt = DateTime.UtcNow
+                        }
+                    );
+                    context.SaveChanges();
+                }
+            }
+
+            // Seed restaurant onboarding registrations if empty
+            if (!context.RestaurantRegistrations.Any())
+            {
+                context.RestaurantRegistrations.AddRange(
+                    new RestaurantRegistration
+                    {
+                        OrganizationName = "Symphony Hospitality Group",
+                        RestaurantName = "Spice Symphony",
+                        BranchName = "Spice Symphony - Indiranagar",
+                        OwnerName = "Rajesh Kumar",
+                        Email = "rajesh@symphony.com",
+                        Phone = "9876501234",
+                        PasswordHash = BCrypt.Net.BCrypt.HashPassword("Symphony@2026"),
+                        City = "Bengaluru",
+                        Address = "100ft Road, HAL 2nd Stage, Indiranagar",
+                        Gstin = "29ABCDE1234F1Z5",
+                        Status = "PendingApproval",
+                        CreatedAt = DateTime.UtcNow.AddHours(-6),
+                        UpdatedAt = DateTime.UtcNow.AddHours(-6)
+                    },
+                    new RestaurantRegistration
+                    {
+                        OrganizationName = "Darbar Foods Private Limited",
+                        RestaurantName = "Biryani Darbar",
+                        BranchName = "Biryani Darbar - Koramangala",
+                        OwnerName = "Imran Khan",
+                        Email = "imran@darbar.com",
+                        Phone = "9876505678",
+                        PasswordHash = BCrypt.Net.BCrypt.HashPassword("Darbar@2026"),
+                        City = "Bengaluru",
+                        Address = "80ft Road, 4th Block Koramangala",
+                        Gstin = "29FGHIJ5678K1Z2",
+                        Status = "PendingApproval",
+                        CreatedAt = DateTime.UtcNow.AddHours(-18),
+                        UpdatedAt = DateTime.UtcNow.AddHours(-18)
+                    },
+                    new RestaurantRegistration
+                    {
+                        OrganizationName = "PIRNAV Default Organization",
+                        RestaurantName = "The Rustic Spin",
+                        BranchName = "Bhanu Bistro",
+                        OwnerName = "Vineetha",
+                        Email = "vineethavinni70@gmail.com",
+                        Phone = "6304727678",
+                        PasswordHash = BCrypt.Net.BCrypt.HashPassword("Admin@123"),
+                        City = "Bengaluru",
+                        Address = "HSR Layout Sector 2",
+                        Gstin = "29AAACH7409R1ZZ",
+                        Status = "Approved",
+                        ProvisionedOrganizationId = 1,
+                        ProvisionedRestaurantId = 1,
+                        ProvisionedBranchId = 1,
+                        ReviewedAt = DateTime.UtcNow.AddDays(-10),
+                        CreatedAt = DateTime.UtcNow.AddDays(-15),
+                        UpdatedAt = DateTime.UtcNow.AddDays(-10)
+                    }
+                );
+                context.SaveChanges();
+            }
+
+            // Seed support tickets if empty
+            if (!context.SupportTickets.Any())
+            {
+                var defaultOrg = context.Organizations.FirstOrDefault();
+                if (defaultOrg != null)
+                {
+                    var ticket1 = new SupportTicket
+                    {
+                        OrganizationId = defaultOrg.OrganizationId,
+                        TicketNumber = "TICK-1001",
+                        Subject = "Custom Subdomain Setup (menu.therusticspin.in)",
+                        Priority = "Medium",
+                        Status = "Open",
+                        Description = "Need guidance routing the restaurant QR digital menu to our branded domain menu.therusticspin.in.",
+                        CreatedAt = DateTime.UtcNow.AddDays(-2),
+                        UpdatedAt = DateTime.UtcNow.AddDays(-2)
+                    };
+                    var ticket2 = new SupportTicket
+                    {
+                        OrganizationId = defaultOrg.OrganizationId,
+                        TicketNumber = "TICK-1002",
+                        Subject = "KOT Thermal Printer 58mm Compact View",
+                        Priority = "High",
+                        Status = "In Progress",
+                        Description = "Kitchen order ticket text needs formatting optimization for 58mm compact thermal receipt printers.",
+                        CreatedAt = DateTime.UtcNow.AddDays(-1),
+                        UpdatedAt = DateTime.UtcNow.AddDays(-1)
+                    };
+                    context.SupportTickets.AddRange(ticket1, ticket2);
+                    context.SaveChanges();
+
+                    context.SupportTicketNotes.Add(new SupportTicketNote
+                    {
+                        SupportTicketId = ticket1.SupportTicketId,
+                        AuthorUserId = 7,
+                        Note = "Support representative contacted customer regarding DNS CNAME records.",
+                        CreatedAt = DateTime.UtcNow.AddDays(-1)
+                    });
+                    context.SaveChanges();
+                }
+            }
         }
         catch { }
     }
