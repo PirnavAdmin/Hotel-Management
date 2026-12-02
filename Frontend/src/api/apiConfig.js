@@ -24,7 +24,21 @@ export const API_BASE_URL = getResolvedApiBase();
 export const RESERVATION_API_BASE_URL = API_BASE_URL;
 export const API_HTTP_BASE = API_BASE_URL;
 export const API_SYNC_BASE = API_BASE_URL;
-export const apiUrl = (path) => `${API_HTTP_BASE}${path.startsWith("/") ? path : `/${path}`}`;
+
+const LOCAL_DEV_BACKEND = "http://localhost:5018";
+let runtimeApiBaseOverride = null;
+
+function isLocalBrowserHost() {
+  if (typeof window === "undefined") return false;
+  const host = String(window.location.hostname || "").toLowerCase();
+  return host === "localhost" || host === "127.0.0.1";
+}
+
+export function getActiveApiBase() {
+  return runtimeApiBaseOverride ?? API_HTTP_BASE;
+}
+
+export const apiUrl = (path) => `${getActiveApiBase()}${path.startsWith("/") ? path : `/${path}`}`;
 
 const DEFAULT_HEADERS = {
   "Content-Type": "application/json",
@@ -32,12 +46,13 @@ const DEFAULT_HEADERS = {
 
 const inFlightGetRequests = new Map();
 
-async function performApiRequest(endpoint, options = {}) {
+async function performApiRequest(endpoint, options = {}, allowLocalFallback = true) {
   const { remoteOnly = false, baseUrl, skipDefaultAuth = false, timeoutMs = 15000, ...requestOptions } = options;
   const requestBase = String(baseUrl || "").trim().replace(/\/$/, "");
+  const normalizedEndpoint = endpoint.startsWith("/") ? endpoint : `/${endpoint}`;
   const url = requestBase
-    ? `${requestBase}${endpoint.startsWith("/") ? endpoint : `/${endpoint}`}`
-    : apiUrl(endpoint);
+    ? `${requestBase}${normalizedEndpoint}`
+    : apiUrl(normalizedEndpoint);
 
   const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
   let timeoutId = null;
@@ -65,6 +80,17 @@ async function performApiRequest(endpoint, options = {}) {
 
     let res;
     res = await fetch(url, config);
+
+    if (
+      allowLocalFallback &&
+      !requestBase &&
+      isLocalBrowserHost() &&
+      getActiveApiBase() !== LOCAL_DEV_BACKEND &&
+      [502, 503, 504, 530].includes(res.status)
+    ) {
+      runtimeApiBaseOverride = LOCAL_DEV_BACKEND;
+      return performApiRequest(endpoint, options, false);
+    }
 
     if (res.status === 401) {
       if (typeof window !== "undefined" && token) {
@@ -165,6 +191,17 @@ async function performApiRequest(endpoint, options = {}) {
     const isFailedToFetch = String(err.message || "").toLowerCase().includes("failed to fetch") ||
                             String(err.message || "").toLowerCase().includes("networkerror") ||
                             String(err.message || "").toLowerCase().includes("econnrefused");
+
+    if (
+      allowLocalFallback &&
+      !requestBase &&
+      isLocalBrowserHost() &&
+      getActiveApiBase() !== LOCAL_DEV_BACKEND &&
+      (isFailedToFetch || isTimeout)
+    ) {
+      runtimeApiBaseOverride = LOCAL_DEV_BACKEND;
+      return performApiRequest(endpoint, options, false);
+    }
     let displayMsg = err.message || "Network error occurred";
     if (isTimeout) {
       displayMsg = "API request timed out (15s). The backend server took too long to respond.";

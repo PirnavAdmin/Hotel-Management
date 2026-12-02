@@ -75,8 +75,8 @@ export function isAllowedForRoute(session, route) {
     .toLowerCase()
     .replace(/[\s_-]+/g, "");
 
-  if (route === "/super-admin" || String(route || "").startsWith("/super-admin/")) {
-    return rawRole === "platformsuperadmin" || rawRole === "superadmin";
+  if (rawRole === "platformsuperadmin" || rawRole === "superadmin") {
+    return true;
   }
   if (route === "/admin") {
     return role === "admin" || ["restaurantowner", "restaurantadmin", "branchmanager"].includes(rawRole);

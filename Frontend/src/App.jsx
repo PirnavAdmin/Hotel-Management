@@ -5335,7 +5335,7 @@ export function App() {
       {/* Top Header shown only on User POS (Dining Floor & Billing) when logged in */}
       {isUserRoute &&
         posSession &&
-        (posSession.role === "pos" || posSession.role === "admin") && (
+        (posSession.role === "pos" || posSession.role === "admin" || posSession.role === "PlatformSuperAdmin") && (
           <Header
             restaurantName={restaurantSettings.restaurantName}
             restaurantLogo={restaurantSettings.logo}
@@ -5435,7 +5435,7 @@ export function App() {
         {/* 1. DEDICATED KITCHEN KOT VIEW (ROUTE: /kot) - KITCHEN & BAR BOT WORKSPACE */}
         {isKotRoute &&
           (kotSession &&
-          (kotSession.role === "kot" || kotSession.role === "admin") ? (
+          (kotSession.role === "kot" || kotSession.role === "admin" || kotSession.role === "PlatformSuperAdmin") ? (
             <ErrorBoundary>
               <Suspense fallback={<div style={{ padding: "1.5rem" }}><SkeletonTable rows={6} columns={5} /></div>}>
                 <KitchenKOTView
@@ -5473,7 +5473,7 @@ export function App() {
         {/* 2. DEDICATED ADMIN PORTAL VIEW (ROUTE: /admin) */}
         {isAdminRoute &&
           (adminSession &&
-          (adminSession.role === "admin" || adminSession.role === "manager") ? (
+          (adminSession.role === "admin" || adminSession.role === "manager" || adminSession.role === "PlatformSuperAdmin") ? (
             <Suspense fallback={<div style={{ padding: "1.5rem" }}><SkeletonTable rows={6} columns={5} /></div>}>
               <AdminPortal
               isFullPage={true}
@@ -5529,7 +5529,7 @@ export function App() {
         {/* 3. DEDICATED USER POS VIEW (ROUTE: / or /user) */}
         {isUserRoute &&
           (posSession &&
-          (posSession.role === "pos" || posSession.role === "admin") ? (
+          (posSession.role === "pos" || posSession.role === "admin" || posSession.role === "PlatformSuperAdmin") ? (
             <>
               {activeView === "tables" && (
                 <div style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column", width: "100%" }}>

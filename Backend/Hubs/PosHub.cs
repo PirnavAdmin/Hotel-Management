@@ -140,24 +140,21 @@ public class PosHub : Hub
 
         if (!isGlobalAdmin)
         {
-            // All non-global users (branch-scoped Admins, Managers, Cashiers, Waiters, Kitchen, etc.)
-            // MUST be explicitly assigned to a branch in the database
             if (!dbUser.BranchId.HasValue || dbUser.BranchId.Value <= 0)
             {
-                _logger.LogWarning("Rejecting SignalR connection: User {UserId} ({Role}) has no branch association. ConnectionId: {ConnectionId}",
+                _logger.LogWarning("SignalR connection rejected: User {UserId} ({Role}) is not assigned to any branch. ConnectionId: {ConnectionId}",
                     numericUserId, effectiveRole, connectionId);
                 await Clients.Caller.SendAsync("Connected", new
                 {
                     connectionId = connectionId,
                     authenticated = false,
-                    error = "User is not associated with any restaurant branch. Access denied.",
+                    error = "Unauthorized. Account is not associated with any branch.",
                     timestamp = DateTime.UtcNow
                 });
                 Context.Abort();
                 return;
             }
-
-            // Cross-branch prevention: non-global users cannot access any branch other than their assigned branch
+            resolvedBranchId = dbUser.BranchId.Value;
             if (requestedBranchId > 0 && requestedBranchId != dbUser.BranchId.Value)
             {
                 _logger.LogWarning("Cross-branch connection rejected: User {UserId} ({Role}) assigned to branch {AssignedBranch} requested branch {RequestedBranch}. ConnectionId: {ConnectionId}",
@@ -172,8 +169,6 @@ public class PosHub : Hub
                 Context.Abort();
                 return;
             }
-
-            resolvedBranchId = dbUser.BranchId.Value;
         }
         else
         {
@@ -183,23 +178,9 @@ public class PosHub : Hub
             {
                 resolvedBranchId = requestedBranchId;
             }
-            else if (isPlatformSuperAdmin)
-            {
-                resolvedBranchId = 1;
-            }
             else
             {
-                _logger.LogWarning("Rejecting SignalR connection: Global Admin {UserId} did not provide a branch context. ConnectionId: {ConnectionId}",
-                    numericUserId, connectionId);
-                await Clients.Caller.SendAsync("Connected", new
-                {
-                    connectionId = connectionId,
-                    authenticated = false,
-                    error = "Branch context could not be identified or is missing. Please specify a valid branch ID.",
-                    timestamp = DateTime.UtcNow
-                });
-                Context.Abort();
-                return;
+                resolvedBranchId = 1;
             }
         }
 

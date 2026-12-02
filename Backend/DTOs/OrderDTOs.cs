@@ -7,6 +7,9 @@ public class CreateOrderRequest
 {
     public string? OrderType { get; set; }
 
+    [JsonConverter(typeof(FlexibleNullableLongConverter))]
+    public long? BranchId { get; set; }
+
     [MaxLength(50)]
     public string? InvoiceNumber { get; set; }
 

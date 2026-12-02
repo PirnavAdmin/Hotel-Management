@@ -1,5 +1,5 @@
 import { HubConnectionBuilder, LogLevel } from "@microsoft/signalr";
-import { API_BASE_URL } from "../api/apiConfig";
+import { getActiveApiBase } from "../api/apiConfig";
 
 const hubEventNames = [
   "OrderUpdated",
@@ -95,11 +95,19 @@ let pendingStop = null;
 const getEventUrl = () => {
   const token = activeToken || (typeof localStorage !== "undefined" ? localStorage.getItem("avsr_jwt_token") || localStorage.getItem("token") : "");
   const query = token ? `?access_token=${encodeURIComponent(token)}` : "";
-  return `${API_BASE_URL}/api/events${query}`;
+  return `${getActiveApiBase()}/api/events${query}`;
 };
 
 const getHubUrl = () => {
-  return `${API_BASE_URL}/hubs/pos`;
+  let branchId = 1;
+  try {
+    const rawSession = typeof localStorage !== "undefined" ? localStorage.getItem("avsr_auth_session_v1") : null;
+    if (rawSession) {
+      const parsed = JSON.parse(rawSession);
+      branchId = parsed?.branchId || parsed?.restaurantId || 1;
+    }
+  } catch {}
+  return `${getActiveApiBase()}/hubs/pos?branchId=${encodeURIComponent(branchId)}`;
 };
 
 function notifyStatus() {

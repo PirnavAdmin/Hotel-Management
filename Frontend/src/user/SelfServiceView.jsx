@@ -157,6 +157,7 @@ export function SelfServiceView({
       currentSession?.branch_id ??
       tokenClaims?.branchId ??
       tokenClaims?.branch_id ??
+      restaurantSettings?.restaurantId ??
       null;
     if (!raw) return null;
     const sanitized = String(raw).replace("restaurant_", "").trim();

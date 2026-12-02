@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Data.Common;
 using System.Linq;
 using System.Security.Claims;
 using System.Text.Json;
@@ -15,11 +16,12 @@ namespace HMS.Controllers;
 
 [ApiController]
 [Route("api/v1/super-admin")]
-[Authorize(Roles = "PlatformSuperAdmin,SuperAdmin")]
+[Authorize(Roles = "PlatformSuperAdmin")]
 [Tags("SuperAdmin")]
 public class SuperAdminController : ControllerBase
 {
     private readonly AppDbContext _context;
+    private readonly SpService? _spService;
 
     private static readonly Dictionary<string, (string PlanName, int BranchLimit, int UserLimit, decimal MonthlyPriceInr)> PlanCatalog =
         new(StringComparer.OrdinalIgnoreCase)
@@ -29,9 +31,66 @@ public class SuperAdminController : ControllerBase
             ["enterprise"] = ("Enterprise Chain", 9999, 9999, 0m),
         };
 
-    public SuperAdminController(AppDbContext context)
+    public SuperAdminController(AppDbContext context, SpService? spService = null)
     {
         _context = context;
+        _spService = spService;
+    }
+
+    private bool UseStoredProcedures => _context.Database.IsRelational() && _spService != null;
+
+    private static string ReadString(DbDataReader reader, string col, string fallback = "")
+    {
+        int ordinal = reader.GetOrdinal(col);
+        return reader.IsDBNull(ordinal) ? fallback : Convert.ToString(reader.GetValue(ordinal)) ?? fallback;
+    }
+
+    private static string? ReadNullableString(DbDataReader reader, string col)
+    {
+        int ordinal = reader.GetOrdinal(col);
+        return reader.IsDBNull(ordinal) ? null : Convert.ToString(reader.GetValue(ordinal));
+    }
+
+    private static int ReadInt32(DbDataReader reader, string col, int fallback = 0)
+    {
+        int ordinal = reader.GetOrdinal(col);
+        return reader.IsDBNull(ordinal) ? fallback : Convert.ToInt32(reader.GetValue(ordinal));
+    }
+
+    private static long ReadInt64(DbDataReader reader, string col, long fallback = 0)
+    {
+        int ordinal = reader.GetOrdinal(col);
+        return reader.IsDBNull(ordinal) ? fallback : Convert.ToInt64(reader.GetValue(ordinal));
+    }
+
+    private static long? ReadNullableInt64(DbDataReader reader, string col)
+    {
+        int ordinal = reader.GetOrdinal(col);
+        return reader.IsDBNull(ordinal) ? null : Convert.ToInt64(reader.GetValue(ordinal));
+    }
+
+    private static decimal ReadDecimal(DbDataReader reader, string col, decimal fallback = 0m)
+    {
+        int ordinal = reader.GetOrdinal(col);
+        return reader.IsDBNull(ordinal) ? fallback : Convert.ToDecimal(reader.GetValue(ordinal));
+    }
+
+    private static bool ReadBool(DbDataReader reader, string col, bool fallback = false)
+    {
+        int ordinal = reader.GetOrdinal(col);
+        return reader.IsDBNull(ordinal) ? fallback : Convert.ToBoolean(reader.GetValue(ordinal));
+    }
+
+    private static DateTime ReadDateTime(DbDataReader reader, string col)
+    {
+        int ordinal = reader.GetOrdinal(col);
+        return reader.IsDBNull(ordinal) ? DateTime.UtcNow : Convert.ToDateTime(reader.GetValue(ordinal));
+    }
+
+    private static DateTime? ReadNullableDateTime(DbDataReader reader, string col)
+    {
+        int ordinal = reader.GetOrdinal(col);
+        return reader.IsDBNull(ordinal) ? null : Convert.ToDateTime(reader.GetValue(ordinal));
     }
 
     public sealed class TenantUpsertDto
@@ -189,8 +248,23 @@ public class SuperAdminController : ControllerBase
         try
         {
             long? uid = GetCurrentUserId();
-            await _context.Database.ExecuteSqlInterpolatedAsync(
-                $"INSERT INTO audit_logs (user_id, action, table_name, record_id, new_value, created_at) VALUES ({uid}, {action}, {tableName}, {recordId}, {summary}, {DateTime.UtcNow})");
+            if (_spService != null)
+            {
+                await _spService.ExecuteNonQueryAsync("sp_saas_LogAudit", new Dictionary<string, object?>
+                {
+                    ["user_id"] = uid,
+                    ["action"] = action,
+                    ["table_name"] = tableName,
+                    ["record_id"] = recordId,
+                    ["summary"] = summary
+                });
+            }
+            else
+            {
+                string jsonPayload = JsonSerializer.Serialize(new { summary });
+                await _context.Database.ExecuteSqlInterpolatedAsync(
+                    $"INSERT INTO audit_logs (user_id, action, table_name, record_id, new_value, created_at) VALUES ({uid}, {action}, {tableName}, {recordId}, {jsonPayload}, {DateTime.UtcNow})");
+            }
         }
         catch
         {
@@ -206,6 +280,80 @@ public class SuperAdminController : ControllerBase
 
     public async Task<IActionResult> GetDashboardSummary()
     {
+        if (UseStoredProcedures)
+        {
+            int spTotalTenants = 0, spSuspendedTenants = 0, spActiveRestaurants = 0, spTotalBranches = 0;
+            int spPendingRegs = 0, spApprovedRegs = 0, spRejectedRegs = 0, spActiveSubCount = 0;
+            decimal spMrr = 4999m;
+            var spRecentActivities = new List<object>();
+
+            await _spService!.ExecuteQueryMultipleAsync(
+                "sp_saas_GetDashboardSummary",
+                null,
+                reader =>
+                {
+                    if (reader.Read())
+                    {
+                        spTotalTenants = ReadInt32(reader, "total_tenants");
+                        spSuspendedTenants = ReadInt32(reader, "suspended_tenants");
+                        spActiveRestaurants = ReadInt32(reader, "active_restaurants");
+                        spTotalBranches = ReadInt32(reader, "total_branches");
+                        spPendingRegs = ReadInt32(reader, "pending_registrations");
+                        spApprovedRegs = ReadInt32(reader, "approved_registrations");
+                        spRejectedRegs = ReadInt32(reader, "rejected_registrations");
+                        spActiveSubCount = ReadInt32(reader, "active_subscriptions");
+                        decimal activeMrr = ReadDecimal(reader, "active_mrr");
+                        decimal totalMrr = ReadDecimal(reader, "total_mrr");
+                        spMrr = activeMrr > 0 ? activeMrr : (totalMrr > 0 ? totalMrr : 4999m);
+                    }
+                },
+                reader =>
+                {
+                    while (reader.Read())
+                    {
+                        spRecentActivities.Add(new
+                        {
+                            id = ReadInt64(reader, "id"),
+                            action = ReadString(reader, "action", "REGISTRATION"),
+                            description = ReadString(reader, "description"),
+                            status = ReadString(reader, "status"),
+                            createdAt = ReadDateTime(reader, "created_at")
+                        });
+                    }
+                });
+
+            var spMrrSeries = new[]
+            {
+                new { label = "Jul", amount = Math.Round(spMrr * 0.5m, 0), value = Math.Round(spMrr * 0.5m, 0) },
+                new { label = "Aug", amount = Math.Round(spMrr * 0.65m, 0), value = Math.Round(spMrr * 0.65m, 0) },
+                new { label = "Sep", amount = Math.Round(spMrr * 0.8m, 0), value = Math.Round(spMrr * 0.8m, 0) },
+                new { label = "Oct", amount = Math.Round(spMrr * 0.9m, 0), value = Math.Round(spMrr * 0.9m, 0) },
+                new { label = "Nov", amount = spMrr, value = spMrr }
+            };
+
+            return Ok(new
+            {
+                success = true,
+                data = new
+                {
+                    totalTenants = spTotalTenants,
+                    activeRestaurants = spActiveRestaurants,
+                    pendingRegistrations = spPendingRegs,
+                    suspendedTenants = spSuspendedTenants,
+                    totalBranches = spTotalBranches,
+                    activeSubscriptions = Math.Max(spActiveSubCount, 1),
+                    monthlyRecurringRevenue = spMrr,
+                    mrrSeries = spMrrSeries,
+                    approvalStats = new
+                    {
+                        pending = spPendingRegs,
+                        approved = spApprovedRegs,
+                        rejected = spRejectedRegs
+                    },
+                    recentActivities = spRecentActivities
+                }
+            });
+        }
         int totalTenants = await _context.Organizations.CountAsync(o => o.DeletedAt == null);
         int suspendedTenants = await _context.Organizations.CountAsync(o => o.DeletedAt == null && o.Status == "Suspended");
         int activeRestaurants = await _context.Restaurants.CountAsync(r => r.DeletedAt == null && r.Status == "Active");
@@ -285,6 +433,35 @@ public class SuperAdminController : ControllerBase
 
     public async Task<IActionResult> GetTenants([FromQuery] string? status)
     {
+        if (UseStoredProcedures)
+        {
+            var spItems = await _spService!.ExecuteQueryAsync("sp_saas_GetTenants", reader =>
+            {
+                long orgId = ReadInt64(reader, "organization_id");
+                string? ownerEmail = ReadNullableString(reader, "owner_email");
+                return new
+                {
+                    id = orgId,
+                    organizationId = orgId,
+                    organizationName = ReadString(reader, "organization_name"),
+                    slug = ReadString(reader, "slug"),
+                    gstin = ReadNullableString(reader, "gstin"),
+                    ownerName = ownerEmail ?? "Owner",
+                    ownerEmail = ownerEmail ?? "—",
+                    phone = ReadString(reader, "phone"),
+                    restaurantName = ReadString(reader, "restaurant_name"),
+                    branchName = ReadString(reader, "branch_name"),
+                    city = ReadString(reader, "city"),
+                    restaurantCount = ReadInt32(reader, "restaurant_count"),
+                    branchCount = ReadInt32(reader, "branch_count"),
+                    status = ReadString(reader, "status", "Active"),
+                    createdAt = ReadDateTime(reader, "created_at")
+                };
+            }, new Dictionary<string, object?> { ["status"] = status });
+
+            return Ok(new { success = true, data = spItems });
+        }
+
         var query = _context.Organizations
             .AsNoTracking()
             .Where(o => o.DeletedAt == null);
@@ -346,6 +523,41 @@ public class SuperAdminController : ControllerBase
         if (gstin != null && await _context.Organizations.AnyAsync(o => o.DeletedAt == null && o.Gstin == gstin))
         {
             return Conflict(new { success = false, message = "An organization with this GSTIN already exists." });
+        }
+
+        if (UseStoredProcedures)
+        {
+            string orgSlug = await EnsureUniqueOrgSlugAsync(orgName);
+            string restCode = await EnsureUniqueRestaurantCodeAsync(restName);
+            string branchCode = await EnsureUniqueBranchCodeAsync(branchName);
+            var created = await _spService!.ExecuteQueryAsync("sp_saas_CreateTenant", reader => new
+            {
+                id = ReadInt64(reader, "organization_id"),
+                organizationName = ReadString(reader, "organization_name"),
+                ownerEmail = ReadNullableString(reader, "owner_email"),
+                restaurantName = ReadString(reader, "restaurant_name"),
+                branchName = ReadString(reader, "branch_name"),
+                status = ReadString(reader, "status", "Active")
+            }, new Dictionary<string, object?>
+            {
+                ["org_name"] = orgName,
+                ["org_slug"] = orgSlug,
+                ["owner_email"] = ownerEmail,
+                ["gstin"] = gstin,
+                ["rest_name"] = restName,
+                ["rest_code"] = restCode,
+                ["branch_name"] = branchName,
+                ["branch_code"] = branchCode,
+                ["city"] = dto.City?.Trim(),
+                ["phone"] = dto.Phone?.Trim(),
+                ["actor_user_id"] = GetCurrentUserId()
+            });
+
+            return StatusCode(201, new
+            {
+                success = true,
+                data = created.FirstOrDefault()
+            });
         }
 
         DateTime now = DateTime.UtcNow;
@@ -492,6 +704,30 @@ public class SuperAdminController : ControllerBase
             return BadRequest(new { success = false, message = "Status must be Active, Suspended, or Pending." });
         }
 
+        if (UseStoredProcedures)
+        {
+            var resultRows = await _spService!.ExecuteQueryAsync("sp_saas_SetTenantStatus", reader => new
+            {
+                Found = ReadInt32(reader, "found") == 1,
+                Id = ReadInt64(reader, "organization_id"),
+                Status = ReadString(reader, "status")
+            }, new Dictionary<string, object?>
+            {
+                ["organization_id"] = id,
+                ["status"] = targetStatus,
+                ["reason"] = dto?.Reason ?? string.Empty,
+                ["actor_user_id"] = GetCurrentUserId()
+            });
+
+            var row = resultRows.FirstOrDefault();
+            if (row == null || !row.Found)
+            {
+                return NotFound(new { success = false, message = "Tenant organization not found." });
+            }
+
+            return Ok(new { success = true, data = new { id = row.Id, status = row.Status } });
+        }
+
         var org = await _context.Organizations
             .Include(o => o.Restaurants)
             .ThenInclude(r => r.Branches)
@@ -536,6 +772,33 @@ public class SuperAdminController : ControllerBase
 
     public async Task<IActionResult> GetRegistrations([FromQuery] string? status)
     {
+        if (UseStoredProcedures)
+        {
+            var spItems = await _spService!.ExecuteQueryAsync("sp_saas_GetRegistrations", reader => new
+            {
+                id = ReadInt64(reader, "restaurant_registration_id"),
+                organizationName = ReadString(reader, "organization_name"),
+                restaurantName = ReadString(reader, "restaurant_name"),
+                branchName = ReadString(reader, "branch_name"),
+                ownerName = ReadString(reader, "owner_name"),
+                email = ReadString(reader, "email"),
+                phone = ReadString(reader, "phone"),
+                city = ReadString(reader, "city"),
+                address = ReadString(reader, "address"),
+                gstin = ReadNullableString(reader, "gstin"),
+                status = ReadString(reader, "status"),
+                rejectionReason = ReadNullableString(reader, "rejection_reason"),
+                reviewedByUserId = ReadNullableInt64(reader, "reviewed_by_user_id"),
+                reviewedAt = ReadNullableDateTime(reader, "reviewed_at"),
+                provisionedOrganizationId = ReadNullableInt64(reader, "provisioned_organization_id"),
+                provisionedRestaurantId = ReadNullableInt64(reader, "provisioned_restaurant_id"),
+                provisionedBranchId = ReadNullableInt64(reader, "provisioned_branch_id"),
+                createdAt = ReadDateTime(reader, "created_at")
+            }, new Dictionary<string, object?> { ["status"] = status });
+
+            return Ok(new { success = true, data = spItems });
+        }
+
         var query = _context.RestaurantRegistrations.AsNoTracking();
 
         if (!string.IsNullOrWhiteSpace(status) && !string.Equals(status, "all", StringComparison.OrdinalIgnoreCase))
@@ -829,6 +1092,33 @@ public class SuperAdminController : ControllerBase
 
     public async Task<IActionResult> GetBranches([FromQuery] string? status)
     {
+        if (UseStoredProcedures)
+        {
+            var spItems = await _spService!.ExecuteQueryAsync("sp_saas_GetBranches", reader =>
+            {
+                long branchId = ReadInt64(reader, "branch_id");
+                string branchName = ReadString(reader, "branch_name");
+                bool isActive = ReadBool(reader, "is_active");
+                return new
+                {
+                    id = branchId,
+                    branchId,
+                    branchName,
+                    branchCode = ReadNullableString(reader, "branch_code") ?? Slugify(branchName, $"branch-{branchId}"),
+                    restaurantId = ReadNullableInt64(reader, "restaurant_id"),
+                    restaurantName = ReadString(reader, "restaurant_name", "Unassigned"),
+                    organizationId = ReadNullableInt64(reader, "organization_id"),
+                    city = ReadString(reader, "city"),
+                    address = ReadString(reader, "address"),
+                    phone = ReadString(reader, "phone"),
+                    isActive,
+                    status = isActive ? "Active" : "Inactive"
+                };
+            }, new Dictionary<string, object?> { ["status"] = status });
+
+            return Ok(new { success = true, data = spItems });
+        }
+
         var query = _context.Branches
             .AsNoTracking()
             .Include(b => b.Restaurant)
@@ -1018,6 +1308,51 @@ public class SuperAdminController : ControllerBase
             return BadRequest(new { success = false, message = "Role key is required." });
         }
 
+        if (UseStoredProcedures)
+        {
+            string resolvedRoleKey = cleanKey;
+            var spPermissions = new Dictionary<string, Dictionary<string, bool>>(StringComparer.OrdinalIgnoreCase);
+
+            await _spService!.ExecuteQueryMultipleAsync(
+                "sp_saas_GetRolePermissions",
+                new Dictionary<string, object?> { ["role_key"] = cleanKey },
+                reader =>
+                {
+                    if (reader.Read())
+                    {
+                        resolvedRoleKey = ReadString(reader, "role_key", cleanKey);
+                    }
+                },
+                reader =>
+                {
+                    while (reader.Read())
+                    {
+                        string permName = ReadString(reader, "permission_name");
+                        bool isGranted = ReadBool(reader, "is_granted");
+                        int dot = permName.LastIndexOf('.');
+                        if (dot <= 0 || dot >= permName.Length - 1) continue;
+                        string mod = permName[..dot];
+                        string act = permName[(dot + 1)..].ToLowerInvariant();
+                        if (!spPermissions.TryGetValue(mod, out var actMap))
+                        {
+                            actMap = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+                            spPermissions[mod] = actMap;
+                        }
+                        actMap[act] = isGranted;
+                    }
+                });
+
+            return Ok(new
+            {
+                success = true,
+                data = new
+                {
+                    roleKey = resolvedRoleKey,
+                    permissions = spPermissions
+                }
+            });
+        }
+
         var role = await _context.Roles
             .AsNoTracking()
             .FirstOrDefaultAsync(r => r.DeletedAt == null && r.RoleName.ToLower() == cleanKey.ToLower());
@@ -1066,6 +1401,42 @@ public class SuperAdminController : ControllerBase
         if (string.IsNullOrWhiteSpace(cleanKey) || matrix == null)
         {
             return BadRequest(new { success = false, message = "Role key and permissions matrix are required." });
+        }
+
+        if (UseStoredProcedures)
+        {
+            long spRoleId = 0;
+            string spRoleKey = cleanKey;
+            long? spActorId = GetCurrentUserId();
+
+            foreach (var (moduleName, actions) in matrix)
+            {
+                if (actions == null) continue;
+                foreach (var (actionName, isGranted) in actions)
+                {
+                    string permKey = $"{moduleName}.{actionName}";
+                    var rows = await _spService!.ExecuteQueryAsync("sp_saas_UpsertRolePermission", reader => new
+                    {
+                        RoleId = ReadInt64(reader, "role_id"),
+                        RoleKey = ReadString(reader, "role_key", cleanKey)
+                    }, new Dictionary<string, object?>
+                    {
+                        ["role_key"] = cleanKey,
+                        ["permission_name"] = permKey,
+                        ["module"] = moduleName,
+                        ["is_granted"] = isGranted ? 1 : 0,
+                        ["actor_user_id"] = spActorId
+                    });
+                    if (rows.Count > 0)
+                    {
+                        spRoleId = rows[0].RoleId;
+                        spRoleKey = rows[0].RoleKey;
+                    }
+                }
+            }
+
+            await RecordAuditAsync("UPDATE", "role_permissions", spRoleId > 0 ? spRoleId : null, $"Updated permissions for role {spRoleKey}");
+            return Ok(new { success = true, data = new { roleId = spRoleId, roleKey = spRoleKey } });
         }
 
         var role = await _context.Roles.FirstOrDefaultAsync(r =>
@@ -1135,6 +1506,25 @@ public class SuperAdminController : ControllerBase
 
     public async Task<IActionResult> GetSubscriptions()
     {
+        if (UseStoredProcedures)
+        {
+            var spItems = await _spService!.ExecuteQueryAsync("sp_saas_GetSubscriptions", reader => new
+            {
+                id = ReadInt64(reader, "id"),
+                organizationId = ReadInt64(reader, "organization_id"),
+                organizationName = ReadString(reader, "organization_name"),
+                planKey = ReadString(reader, "plan_key"),
+                planName = ReadString(reader, "plan_name"),
+                status = ReadString(reader, "status"),
+                trialStatus = ReadString(reader, "trial_status"),
+                expiresAt = ReadString(reader, "expires_at"),
+                branchLimit = ReadInt32(reader, "branch_limit"),
+                userLimit = ReadInt32(reader, "user_limit"),
+                monthlyPriceInr = ReadDecimal(reader, "monthly_price_inr")
+            });
+            return Ok(new { success = true, data = spItems });
+        }
+
         var subs = await _context.TenantSubscriptions
             .AsNoTracking()
             .Include(s => s.Organization)
@@ -1218,6 +1608,55 @@ public class SuperAdminController : ControllerBase
 
     public async Task<IActionResult> GetBillingInvoices([FromQuery] string? status)
     {
+        if (UseStoredProcedures)
+        {
+            decimal totalBilled = 0m;
+            int paidCount = 0, pendingCount = 0, overdueCount = 0;
+            var spItems = new List<object>();
+
+            await _spService!.ExecuteQueryMultipleAsync(
+                "sp_saas_GetBillingInvoices",
+                new Dictionary<string, object?> { ["status"] = status },
+                reader =>
+                {
+                    if (reader.Read())
+                    {
+                        totalBilled = ReadDecimal(reader, "total_billed");
+                        paidCount = ReadInt32(reader, "paid_count");
+                        pendingCount = ReadInt32(reader, "pending_count");
+                        overdueCount = ReadInt32(reader, "overdue_count");
+                    }
+                },
+                reader =>
+                {
+                    while (reader.Read())
+                    {
+                        spItems.Add(new
+                        {
+                            id = ReadInt64(reader, "id"),
+                            invoiceNumber = ReadString(reader, "invoice_number"),
+                            organizationId = ReadInt64(reader, "organization_id"),
+                            organizationName = ReadString(reader, "organization_name"),
+                            planName = ReadString(reader, "plan_name"),
+                            amount = ReadDecimal(reader, "amount"),
+                            dueDate = ReadString(reader, "due_date"),
+                            status = ReadString(reader, "status"),
+                            paymentReference = ReadNullableString(reader, "payment_reference")
+                        });
+                    }
+                });
+
+            return Ok(new
+            {
+                success = true,
+                data = new
+                {
+                    summary = new { totalBilled, paidCount, pendingCount, overdueCount },
+                    items = spItems
+                }
+            });
+        }
+
         var all = await _context.SaasBillingInvoices
             .AsNoTracking()
             .Include(i => i.Organization)
@@ -1268,6 +1707,66 @@ public class SuperAdminController : ControllerBase
 
     public async Task<IActionResult> GetSupportTickets([FromQuery] string? priority)
     {
+        if (UseStoredProcedures)
+        {
+            var ticketRows = new List<(long Id, string TicketNumber, string Subject, long OrganizationId, string OrganizationName, string Priority, string Status, string? Description)>();
+            var notesByTicket = new Dictionary<long, List<object>>();
+
+            await _spService!.ExecuteQueryMultipleAsync(
+                "sp_saas_GetSupportTickets",
+                new Dictionary<string, object?> { ["priority"] = priority },
+                reader =>
+                {
+                    while (reader.Read())
+                    {
+                        ticketRows.Add((
+                            ReadInt64(reader, "id"),
+                            ReadString(reader, "ticket_number"),
+                            ReadString(reader, "subject"),
+                            ReadInt64(reader, "organization_id"),
+                            ReadString(reader, "organization_name"),
+                            ReadString(reader, "priority"),
+                            ReadString(reader, "status"),
+                            ReadNullableString(reader, "description")
+                        ));
+                    }
+                },
+                reader =>
+                {
+                    while (reader.Read())
+                    {
+                        long ticketId = ReadInt64(reader, "support_ticket_id");
+                        if (!notesByTicket.TryGetValue(ticketId, out var list))
+                        {
+                            list = new List<object>();
+                            notesByTicket[ticketId] = list;
+                        }
+                        list.Add(new
+                        {
+                            id = ReadInt64(reader, "id"),
+                            note = ReadString(reader, "note"),
+                            authorUserId = ReadNullableInt64(reader, "author_user_id"),
+                            createdAt = ReadDateTime(reader, "created_at")
+                        });
+                    }
+                });
+
+            var spItems = ticketRows.Select(t => new
+            {
+                id = t.Id,
+                ticketNumber = t.TicketNumber,
+                subject = t.Subject,
+                organizationId = t.OrganizationId,
+                organizationName = t.OrganizationName,
+                priority = t.Priority,
+                status = t.Status,
+                description = t.Description,
+                notes = notesByTicket.TryGetValue(t.Id, out var ticketNotes) ? ticketNotes : new List<object>()
+            });
+
+            return Ok(new { success = true, data = spItems });
+        }
+
         var query = _context.SupportTickets
             .AsNoTracking()
             .Include(t => t.Organization)
@@ -1355,6 +1854,71 @@ public class SuperAdminController : ControllerBase
 
     public async Task<IActionResult> GetPlatformSettings()
     {
+        if (UseStoredProcedures)
+        {
+            string platformName = "PIRNAV";
+            bool requireManualApproval = true;
+            string defaultCurrency = "INR";
+            decimal defaultTaxRate = 5.00m;
+            bool notifyOnRegistration = true;
+            string? settingsJson = null;
+
+            var spRows = await _spService!.ExecuteQueryAsync("sp_saas_GetPlatformSettings", reader => new
+            {
+                PlatformName = ReadString(reader, "platform_name", "PIRNAV"),
+                RequireManualApproval = ReadBool(reader, "require_manual_approval", true),
+                DefaultCurrency = ReadString(reader, "default_currency", "INR"),
+                DefaultTaxRate = ReadDecimal(reader, "default_tax_rate", 5.00m),
+                NotifyOnRegistration = ReadBool(reader, "notify_on_registration", true),
+                SettingsJson = ReadNullableString(reader, "settings_json")
+            });
+
+            if (spRows.Count > 0)
+            {
+                platformName = spRows[0].PlatformName;
+                requireManualApproval = spRows[0].RequireManualApproval;
+                defaultCurrency = spRows[0].DefaultCurrency;
+                defaultTaxRate = spRows[0].DefaultTaxRate;
+                notifyOnRegistration = spRows[0].NotifyOnRegistration;
+                settingsJson = spRows[0].SettingsJson;
+            }
+
+            bool spMaintEnabled = false;
+            string spMaintText = string.Empty;
+            bool spMultiBranch = true;
+            bool spSelfQr = true;
+
+            if (!string.IsNullOrWhiteSpace(settingsJson))
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(settingsJson);
+                    if (doc.RootElement.TryGetProperty("maintenanceBannerEnabled", out var p1)) spMaintEnabled = p1.GetBoolean();
+                    if (doc.RootElement.TryGetProperty("maintenanceBannerText", out var p2)) spMaintText = p2.GetString() ?? string.Empty;
+                    if (doc.RootElement.TryGetProperty("enableMultiBranchOnboarding", out var p3)) spMultiBranch = p3.GetBoolean();
+                    if (doc.RootElement.TryGetProperty("enableSelfServiceQr", out var p4)) spSelfQr = p4.GetBoolean();
+                }
+                catch { }
+            }
+
+            return Ok(new
+            {
+                success = true,
+                data = new
+                {
+                    platformName,
+                    requireManualApproval,
+                    defaultCurrency,
+                    defaultTaxRate,
+                    notifyOnRegistration,
+                    maintenanceBannerEnabled = spMaintEnabled,
+                    maintenanceBannerText = spMaintText,
+                    enableMultiBranchOnboarding = spMultiBranch,
+                    enableSelfServiceQr = spSelfQr
+                }
+            });
+        }
+
         var setting = await _context.PlatformSettings
             .AsNoTracking()
             .FirstOrDefaultAsync(s => s.SettingKey == "default");
@@ -1403,6 +1967,49 @@ public class SuperAdminController : ControllerBase
         if (dto == null)
         {
             return BadRequest(new { success = false, message = "Settings payload is required." });
+        }
+
+        if (UseStoredProcedures)
+        {
+            decimal spTaxRate = dto.GetResolvedTaxRate();
+            string spPlatformName = string.IsNullOrWhiteSpace(dto.PlatformName) ? "PIRNAV" : dto.PlatformName.Trim();
+            string spCurrency = string.IsNullOrWhiteSpace(dto.DefaultCurrency) ? "INR" : dto.DefaultCurrency.Trim().ToUpperInvariant();
+            string spSettingsJson = JsonSerializer.Serialize(new
+            {
+                maintenanceBannerEnabled = dto.MaintenanceBannerEnabled,
+                maintenanceBannerText = (dto.MaintenanceBannerText ?? string.Empty).Trim(),
+                enableMultiBranchOnboarding = dto.EnableMultiBranchOnboarding,
+                enableSelfServiceQr = dto.EnableSelfServiceQr
+            });
+
+            await _spService!.ExecuteNonQueryAsync("sp_saas_SavePlatformSettings", new Dictionary<string, object?>
+            {
+                ["platform_name"] = spPlatformName,
+                ["require_manual_approval"] = dto.RequireManualApproval ? 1 : 0,
+                ["default_currency"] = spCurrency,
+                ["default_tax_rate"] = spTaxRate,
+                ["notify_on_registration"] = dto.NotifyOnRegistration ? 1 : 0,
+                ["settings_json"] = spSettingsJson,
+                ["actor_user_id"] = GetCurrentUserId()
+            });
+
+            return Ok(new
+            {
+                success = true,
+                message = "Platform settings saved.",
+                data = new
+                {
+                    platformName = spPlatformName,
+                    requireManualApproval = dto.RequireManualApproval,
+                    defaultCurrency = spCurrency,
+                    defaultTaxRate = spTaxRate,
+                    notifyOnRegistration = dto.NotifyOnRegistration,
+                    maintenanceBannerEnabled = dto.MaintenanceBannerEnabled,
+                    maintenanceBannerText = (dto.MaintenanceBannerText ?? string.Empty).Trim(),
+                    enableMultiBranchOnboarding = dto.EnableMultiBranchOnboarding,
+                    enableSelfServiceQr = dto.EnableSelfServiceQr
+                }
+            });
         }
 
         DateTime now = DateTime.UtcNow;
@@ -1459,6 +2066,25 @@ public class SuperAdminController : ControllerBase
     [HttpGet("demo-requests")]
     public async Task<IActionResult> GetDemoRequests([FromQuery] string? status)
     {
+        if (UseStoredProcedures)
+        {
+            var spItems = await _spService!.ExecuteQueryAsync("sp_saas_GetDemoRequests", reader => new
+            {
+                id = ReadInt64(reader, "id"),
+                name = ReadString(reader, "name"),
+                restaurantOrOrg = ReadString(reader, "restaurant_or_org"),
+                email = ReadString(reader, "email"),
+                phone = ReadString(reader, "phone"),
+                branchCount = ReadInt32(reader, "branch_count", 1),
+                message = ReadNullableString(reader, "message"),
+                status = ReadString(reader, "status", "New"),
+                createdAt = ReadDateTime(reader, "created_at"),
+                updatedAt = ReadDateTime(reader, "updated_at")
+            }, new Dictionary<string, object?> { ["status"] = status });
+
+            return Ok(new { success = true, data = spItems });
+        }
+
         var query = _context.DemoRequests.AsNoTracking().AsQueryable();
         if (!string.IsNullOrWhiteSpace(status) && !string.Equals(status, "all", StringComparison.OrdinalIgnoreCase))
         {

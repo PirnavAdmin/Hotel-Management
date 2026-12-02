@@ -339,7 +339,7 @@ public class OrdersController : ControllerBase
                 }).ToList() ?? new List<SelfServiceOrderItemInput>()
             };
 
-            return await CreateSelfServiceOrderInternalAsync(ssRequest, null);
+            return await CreateSelfServiceOrderInternalAsync(ssRequest, request.BranchId);
         }
 
         // 3. Takeaway Order Handling (direct takeaway checkout without locking a dining table)
@@ -920,8 +920,9 @@ public class OrdersController : ControllerBase
 
         var roleName = User.FindFirstValue("roleName") ?? User.FindFirstValue(ClaimTypes.Role) ?? "";
         var normRole = roleName.Trim().ToLowerInvariant();
-        bool isStaffOrAdmin = normRole is "admin" or "superadmin" or "super admin" or "manager" or "branch manager" or "cashier" or "pos cashier" or "user pos";
-        if (!isStaffOrAdmin && long.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+        bool isStaffOrAdmin = normRole is "admin" or "superadmin" or "super admin" or "platformsuperadmin" or "restaurantowner" or "manager" or "branch manager" or "cashier" or "pos cashier" or "user pos";
+        var actorIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("customerId");
+        if (!isStaffOrAdmin && long.TryParse(actorIdClaim, out var userId))
         {
             if (order.CreatedBy.HasValue && order.CreatedBy.Value != userId)
             {
@@ -1123,7 +1124,7 @@ public class OrdersController : ControllerBase
         });
     }
 
-    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Admin,Super Admin,SuperAdmin,Manager,Branch Manager,Cashier,POS Cashier")]
+    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Admin,Super Admin,SuperAdmin,PlatformSuperAdmin,RestaurantOwner,Manager,Branch Manager,Cashier,POS Cashier")]
     [HttpPost("self-service/{id:long}/confirm-payment")]
     public async Task<IActionResult> ConfirmSelfServicePayment(
         long id,
@@ -1233,24 +1234,57 @@ public class OrdersController : ControllerBase
         }
 
         // 1. Resolve user from Claims and Database
+        var tokenScope = User.FindFirstValue("tokenScope");
         var userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        var roleNameFromClaims = User.FindFirstValue("roleName") ?? User.FindFirstValue(ClaimTypes.Role) ?? "User";
+        bool isCustomerSession = string.Equals(tokenScope, CustomerAuthService.CustomerAuthScope, StringComparison.OrdinalIgnoreCase) ||
+                                 string.Equals(roleNameFromClaims.Trim(), "customer", StringComparison.OrdinalIgnoreCase);
+
         User? dbUser = null;
-        if (long.TryParse(userIdClaim, out var numericUserId))
+        if (!isCustomerSession && long.TryParse(userIdClaim, out var numericUserId))
         {
             dbUser = await _context.Users.AsNoTracking().Include(u => u.Role).FirstOrDefaultAsync(u => u.UserId == numericUserId);
         }
 
-        var roleName = dbUser?.Role?.RoleName ?? User.FindFirstValue("roleName") ?? User.FindFirstValue(ClaimTypes.Role) ?? "User";
+        var roleName = dbUser?.Role?.RoleName ?? roleNameFromClaims;
         var normalizedRole = roleName.Trim().ToLowerInvariant();
 
         // A genuine global admin has no assigned branch (or <= 0)
-        long? userDbBranch = dbUser?.BranchId ?? GetUserBranchId();
-        bool isGlobalAdmin = (normalizedRole == "admin" || normalizedRole == "superadmin" || normalizedRole == "super admin") &&
+        long? userDbBranch = isCustomerSession ? GetUserBranchId() : (dbUser?.BranchId ?? GetUserBranchId());
+        bool isGlobalAdmin = (normalizedRole == "admin" ||
+                              normalizedRole == "superadmin" ||
+                              normalizedRole == "super admin" ||
+                              normalizedRole == "platformsuperadmin" ||
+                              normalizedRole == "restaurantowner") &&
                              (!userDbBranch.HasValue || userDbBranch.Value <= 0);
 
         long targetBranchId = 0;
 
-        if (isGlobalAdmin)
+        if (isCustomerSession)
+        {
+            // Customers do not have a staff users.branch_id row; honor explicit branchId or resolve active primary branch
+            if (requestedBranchId.HasValue && requestedBranchId.Value > 0)
+            {
+                targetBranchId = requestedBranchId.Value;
+            }
+            else if (userDbBranch.HasValue && userDbBranch.Value > 0)
+            {
+                targetBranchId = userDbBranch.Value;
+            }
+            else
+            {
+                targetBranchId = await _context.Branches.AsNoTracking()
+                    .Where(b => b.IsActive && b.DeletedAt == null)
+                    .OrderBy(b => b.BranchId)
+                    .Select(b => b.BranchId)
+                    .FirstOrDefaultAsync();
+                if (targetBranchId <= 0)
+                {
+                    return (false, null, 403, "No active restaurant branch is available for self service ordering.");
+                }
+            }
+        }
+        else if (isGlobalAdmin)
         {
             // Global Admin must explicitly select an active branch; never silently default to Branch 1
             if (requestedBranchId.HasValue && requestedBranchId.Value > 0)
