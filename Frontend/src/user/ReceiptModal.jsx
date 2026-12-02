@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useDialogAccessibility } from '../utils/useDialogAccessibility';
 import { 
   Printer, 
@@ -156,8 +156,26 @@ function amountToWords(amount) {
 
 export function ReceiptModal({ table, onClose, onPrint, restaurantSettings = {} }) {
   const [printFormat, setPrintFormat] = useState('thermal'); // 'thermal' (80mm) or 'a4' (Full Page)
+  const [isClosing, setIsClosing] = useState(false);
   const dialogRef = useRef(null);
-  useDialogAccessibility({ isOpen: Boolean(table), onClose, dialogRef });
+  const closeTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+    };
+  }, []);
+
+  const handleAnimatedClose = useCallback(() => {
+    if (isClosing) return;
+    setIsClosing(true);
+    closeTimerRef.current = setTimeout(() => {
+      setIsClosing(false);
+      onClose?.();
+    }, 1200);
+  }, [isClosing, onClose]);
+
+  useDialogAccessibility({ isOpen: Boolean(table), onClose: handleAnimatedClose, dialogRef });
 
   if (!table) return null;
 
@@ -372,7 +390,7 @@ export function ReceiptModal({ table, onClose, onPrint, restaurantSettings = {} 
   return (
     <div 
       className="receipt-modal-overlay"
-      onClick={onClose}
+      onClick={handleAnimatedClose}
       style={{
         position: 'fixed',
         inset: 0,
@@ -383,6 +401,8 @@ export function ReceiptModal({ table, onClose, onPrint, restaurantSettings = {} 
         justifyContent: 'center',
         zIndex: 2500,
         padding: '0.75rem',
+        opacity: isClosing ? 0 : 1,
+        transition: 'opacity 1.1s ease',
         animation: 'fadeIn 0.15s ease'
       }}
     >
@@ -405,7 +425,9 @@ export function ReceiptModal({ table, onClose, onPrint, restaurantSettings = {} 
           display: 'flex',
           flexDirection: 'column',
           maxHeight: '94vh',
-          transition: 'max-width 0.2s ease'
+          transform: isClosing ? 'translateY(-115%) scale(0.97)' : 'translateY(0) scale(1)',
+          opacity: isClosing ? 0 : 1,
+          transition: 'max-width 0.2s ease, transform 1.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 1.1s ease'
         }}
       >
         {/* Receipt Controls Bar (hidden during print) */}
@@ -476,7 +498,7 @@ export function ReceiptModal({ table, onClose, onPrint, restaurantSettings = {} 
 
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleAnimatedClose}
             aria-label="Close receipt"
             style={{
               background: 'rgba(255, 255, 255, 0.1)',
@@ -1176,7 +1198,7 @@ export function ReceiptModal({ table, onClose, onPrint, restaurantSettings = {} 
         }}>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleAnimatedClose}
             aria-label="Close receipt"
             style={{
               flex: 1,
