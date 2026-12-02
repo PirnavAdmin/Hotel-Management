@@ -1,16 +1,21 @@
 using System;
 using System.Collections.Generic;
 using System.Data.Common;
+using System.Diagnostics;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Security.Claims;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using HMS.Data;
 using HMS.Models;
+using HMS.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 
 namespace HMS.Controllers;
 
@@ -22,6 +27,9 @@ public class SuperAdminController : ControllerBase
 {
     private readonly AppDbContext _context;
     private readonly SpService? _spService;
+    private readonly IConfiguration? _configuration;
+    private readonly IHostEnvironment? _hostEnvironment;
+    private readonly IRealtimeSyncService? _realtimeSync;
 
     private static readonly Dictionary<string, (string PlanName, int BranchLimit, int UserLimit, decimal MonthlyPriceInr)> PlanCatalog =
         new(StringComparer.OrdinalIgnoreCase)
@@ -31,10 +39,18 @@ public class SuperAdminController : ControllerBase
             ["enterprise"] = ("Enterprise Chain", 9999, 9999, 0m),
         };
 
-    public SuperAdminController(AppDbContext context, SpService? spService = null)
+    public SuperAdminController(
+        AppDbContext context,
+        SpService? spService = null,
+        IConfiguration? configuration = null,
+        IHostEnvironment? hostEnvironment = null,
+        IRealtimeSyncService? realtimeSync = null)
     {
         _context = context;
         _spService = spService;
+        _configuration = configuration;
+        _hostEnvironment = hostEnvironment;
+        _realtimeSync = realtimeSync;
     }
 
     private bool UseStoredProcedures => _context.Database.IsRelational() && _spService != null;
@@ -877,157 +893,171 @@ public class SuperAdminController : ControllerBase
         }
 
         bool useTxn = _context.Database.IsRelational();
-        await using var tx = useTxn ? await _context.Database.BeginTransactionAsync() : null;
+        var strategy = _context.Database.CreateExecutionStrategy();
 
-        try
+        return await strategy.ExecuteAsync<IActionResult>(async () =>
         {
-            DateTime now = DateTime.UtcNow;
-
-            var ownerRole = await _context.Roles.FirstOrDefaultAsync(r => r.RoleName == "RestaurantOwner" && r.DeletedAt == null);
-            if (ownerRole == null)
+            if (useTxn)
             {
-                ownerRole = new Role
+                _context.ChangeTracker.Clear();
+            }
+
+            await using var tx = useTxn ? await _context.Database.BeginTransactionAsync() : null;
+
+            try
+            {
+                var trackedReg = useTxn
+                    ? await _context.RestaurantRegistrations.FirstAsync(r => r.RestaurantRegistrationId == id)
+                    : registration;
+
+                DateTime now = DateTime.UtcNow;
+
+                var ownerRole = await _context.Roles.FirstOrDefaultAsync(r => r.RoleName == "RestaurantOwner" && r.DeletedAt == null);
+                if (ownerRole == null)
                 {
-                    RoleName = "RestaurantOwner",
-                    Description = "Primary owner of a registered restaurant organization",
+                    ownerRole = new Role
+                    {
+                        RoleName = "RestaurantOwner",
+                        Description = "Primary owner of a registered restaurant organization",
+                        IsActive = true,
+                        CreatedAt = now,
+                        UpdatedAt = now
+                    };
+                    _context.Roles.Add(ownerRole);
+                    await _context.SaveChangesAsync();
+                }
+
+                var org = new Organization
+                {
+                    Name = trackedReg.OrganizationName,
+                    Slug = await EnsureUniqueOrgSlugAsync(trackedReg.OrganizationName),
+                    Gstin = trackedReg.Gstin,
+                    OwnerEmail = email,
+                    Status = "Active",
+                    CreatedAt = now,
+                    UpdatedAt = now
+                };
+                _context.Organizations.Add(org);
+                await _context.SaveChangesAsync();
+
+                var restaurant = new Restaurant
+                {
+                    OrganizationId = org.OrganizationId,
+                    Name = trackedReg.RestaurantName,
+                    Code = await EnsureUniqueRestaurantCodeAsync(trackedReg.RestaurantName),
+                    Status = "Active",
+                    CreatedAt = now,
+                    UpdatedAt = now
+                };
+                _context.Restaurants.Add(restaurant);
+                await _context.SaveChangesAsync();
+
+                var branch = new Branch
+                {
+                    RestaurantId = restaurant.RestaurantId,
+                    BranchName = trackedReg.BranchName,
+                    BranchCode = await EnsureUniqueBranchCodeAsync(trackedReg.BranchName),
+                    City = trackedReg.City,
+                    Address = trackedReg.Address,
+                    Phone = trackedReg.Phone,
+                    Email = email,
                     IsActive = true,
                     CreatedAt = now,
                     UpdatedAt = now
                 };
-                _context.Roles.Add(ownerRole);
+                _context.Branches.Add(branch);
                 await _context.SaveChangesAsync();
-            }
 
-            var org = new Organization
-            {
-                Name = registration.OrganizationName,
-                Slug = await EnsureUniqueOrgSlugAsync(registration.OrganizationName),
-                Gstin = registration.Gstin,
-                OwnerEmail = email,
-                Status = "Active",
-                CreatedAt = now,
-                UpdatedAt = now
-            };
-            _context.Organizations.Add(org);
-            await _context.SaveChangesAsync();
-
-            var restaurant = new Restaurant
-            {
-                OrganizationId = org.OrganizationId,
-                Name = registration.RestaurantName,
-                Code = await EnsureUniqueRestaurantCodeAsync(registration.RestaurantName),
-                Status = "Active",
-                CreatedAt = now,
-                UpdatedAt = now
-            };
-            _context.Restaurants.Add(restaurant);
-            await _context.SaveChangesAsync();
-
-            var branch = new Branch
-            {
-                RestaurantId = restaurant.RestaurantId,
-                BranchName = registration.BranchName,
-                BranchCode = await EnsureUniqueBranchCodeAsync(registration.BranchName),
-                City = registration.City,
-                Address = registration.Address,
-                Phone = registration.Phone,
-                Email = email,
-                IsActive = true,
-                CreatedAt = now,
-                UpdatedAt = now
-            };
-            _context.Branches.Add(branch);
-            await _context.SaveChangesAsync();
-
-            var ownerUser = new User
-            {
-                RoleId = ownerRole.RoleId,
-                BranchId = branch.BranchId,
-                FullName = registration.OwnerName,
-                UserName = await EnsureUniqueUsernameAsync(email, registration.OwnerName),
-                Email = email,
-                Phone = registration.Phone,
-                PasswordHash = registration.PasswordHash,
-                IsActive = true,
-                CreatedAt = now,
-                UpdatedAt = now
-            };
-            _context.Users.Add(ownerUser);
-            await _context.SaveChangesAsync();
-
-            _context.UserWorkspaceAccesses.Add(new UserWorkspaceAccess
-            {
-                UserId = ownerUser.UserId,
-                OrganizationId = org.OrganizationId,
-                RestaurantId = restaurant.RestaurantId,
-                BranchId = branch.BranchId,
-                ScopeRole = "RestaurantOwner",
-                IsDefault = true,
-                IsActive = true,
-                CreatedAt = now,
-                UpdatedAt = now
-            });
-
-            _context.TenantSubscriptions.Add(new TenantSubscription
-            {
-                OrganizationId = org.OrganizationId,
-                PlanKey = "single-outlet",
-                PlanName = "Single Outlet",
-                Status = "Trial",
-                TrialStatus = "ActiveTrial",
-                BranchLimit = 1,
-                UserLimit = 15,
-                MonthlyPriceInr = 2499m,
-                CurrentPeriodStart = now,
-                CurrentPeriodEnd = now.AddDays(14),
-                CreatedAt = now,
-                UpdatedAt = now
-            });
-
-            registration.Status = "Approved";
-            registration.ReviewedByUserId = GetCurrentUserId();
-            registration.ReviewedAt = now;
-            registration.ProvisionedOrganizationId = org.OrganizationId;
-            registration.ProvisionedRestaurantId = restaurant.RestaurantId;
-            registration.ProvisionedBranchId = branch.BranchId;
-            registration.UpdatedAt = now;
-
-            await _context.SaveChangesAsync();
-        await RecordAuditAsync("APPROVE", "restaurant_registrations", registration.RestaurantRegistrationId,
-                $"Approved {registration.RestaurantName} -> Org={org.OrganizationId}, Rest={restaurant.RestaurantId}, Branch={branch.BranchId}");
-
-            await _context.SaveChangesAsync();
-
-            if (tx != null)
-            {
-                await tx.CommitAsync();
-            }
-
-            return Ok(new
-            {
-                success = true,
-                message = "Restaurant registration approved and tenant workspace provisioned.",
-                data = new
+                var ownerUser = new User
                 {
-                    registrationId = registration.RestaurantRegistrationId,
-                    status = registration.Status,
-                    organizationId = org.OrganizationId,
-                    restaurantId = restaurant.RestaurantId,
-                    branchId = branch.BranchId,
-                    ownerUserId = ownerUser.UserId,
-                    reviewedByUserId = registration.ReviewedByUserId,
-                    reviewedAt = registration.ReviewedAt
+                    RoleId = ownerRole.RoleId,
+                    BranchId = branch.BranchId,
+                    FullName = trackedReg.OwnerName,
+                    UserName = await EnsureUniqueUsernameAsync(email, trackedReg.OwnerName),
+                    Email = email,
+                    Phone = trackedReg.Phone,
+                    PasswordHash = trackedReg.PasswordHash,
+                    IsActive = true,
+                    CreatedAt = now,
+                    UpdatedAt = now
+                };
+                _context.Users.Add(ownerUser);
+                await _context.SaveChangesAsync();
+
+                _context.UserWorkspaceAccesses.Add(new UserWorkspaceAccess
+                {
+                    UserId = ownerUser.UserId,
+                    OrganizationId = org.OrganizationId,
+                    RestaurantId = restaurant.RestaurantId,
+                    BranchId = branch.BranchId,
+                    ScopeRole = "RestaurantOwner",
+                    IsDefault = true,
+                    IsActive = true,
+                    CreatedAt = now,
+                    UpdatedAt = now
+                });
+
+                _context.TenantSubscriptions.Add(new TenantSubscription
+                {
+                    OrganizationId = org.OrganizationId,
+                    PlanKey = "single-outlet",
+                    PlanName = "Single Outlet",
+                    Status = "Trial",
+                    TrialStatus = "ActiveTrial",
+                    BranchLimit = 1,
+                    UserLimit = 15,
+                    MonthlyPriceInr = 2499m,
+                    CurrentPeriodStart = now,
+                    CurrentPeriodEnd = now.AddDays(14),
+                    CreatedAt = now,
+                    UpdatedAt = now
+                });
+
+                trackedReg.Status = "Approved";
+                trackedReg.ReviewedByUserId = GetCurrentUserId();
+                trackedReg.ReviewedAt = now;
+                trackedReg.ProvisionedOrganizationId = org.OrganizationId;
+                trackedReg.ProvisionedRestaurantId = restaurant.RestaurantId;
+                trackedReg.ProvisionedBranchId = branch.BranchId;
+                trackedReg.UpdatedAt = now;
+
+                await _context.SaveChangesAsync();
+                await RecordAuditAsync("APPROVE", "restaurant_registrations", trackedReg.RestaurantRegistrationId,
+                    $"Approved {trackedReg.RestaurantName} -> Org={org.OrganizationId}, Rest={restaurant.RestaurantId}, Branch={branch.BranchId}");
+
+                await _context.SaveChangesAsync();
+
+                if (tx != null)
+                {
+                    await tx.CommitAsync();
                 }
-            });
-        }
-        catch
-        {
-            if (tx != null)
-            {
-                await tx.RollbackAsync();
+
+                return Ok(new
+                {
+                    success = true,
+                    message = "Restaurant registration approved and tenant workspace provisioned.",
+                    data = new
+                    {
+                        registrationId = trackedReg.RestaurantRegistrationId,
+                        status = trackedReg.Status,
+                        organizationId = org.OrganizationId,
+                        restaurantId = restaurant.RestaurantId,
+                        branchId = branch.BranchId,
+                        ownerUserId = ownerUser.UserId,
+                        reviewedByUserId = trackedReg.ReviewedByUserId,
+                        reviewedAt = trackedReg.ReviewedAt
+                    }
+                });
             }
-            throw;
-        }
+            catch
+            {
+                if (tx != null)
+                {
+                    await tx.RollbackAsync();
+                }
+                throw;
+            }
+        });
     }
 
     [HttpPost("registrations/{id:long}/reject")]
@@ -2134,5 +2164,224 @@ public class SuperAdminController : ControllerBase
         await _context.SaveChangesAsync();
 
         return Ok(new { success = true, data = new { id = entity.DemoRequestId, status = entity.Status } });
+    }
+
+    // ============================================================
+    // 11. PLATFORM SYSTEM HEALTH & TELEMETRY
+    // ============================================================
+
+    [HttpGet("system-health")]
+    public async Task<IActionResult> GetSystemHealth()
+    {
+        var sw = Stopwatch.StartNew();
+        bool dbConnected = false;
+        string dbProvider = UseStoredProcedures ? "MySQL" : "InMemory";
+        string dbName = UseStoredProcedures ? "hoteldb" : "InMemoryTestDb";
+        string dbVersion = "";
+        int tableCount = 0;
+        int storedProcedureCount = 0;
+        int activeUsers = 0;
+        int totalTenants = 0;
+        int totalRestaurants = 0;
+        int activeBranches = 0;
+        int subscriptionRecords = 0;
+        int billingInvoiceRecords = 0;
+        int registrationRecords = 0;
+        int auditLogs24h = 0;
+        string? dbError = null;
+
+        try
+        {
+            if (UseStoredProcedures)
+            {
+                var rows = await _spService!.ExecuteQueryAsync("sp_saas_GetSystemHealth", reader => new
+                {
+                    DatabaseName = ReadString(reader, "database_name", "hoteldb"),
+                    MysqlVersion = ReadString(reader, "mysql_version"),
+                    TableCount = ReadInt32(reader, "table_count"),
+                    StoredProcedureCount = ReadInt32(reader, "stored_procedure_count"),
+                    ActiveUsers = ReadInt32(reader, "active_users"),
+                    TotalTenants = ReadInt32(reader, "total_tenants"),
+                    TotalRestaurants = ReadInt32(reader, "total_restaurants"),
+                    ActiveBranches = ReadInt32(reader, "active_branches"),
+                    SubscriptionRecords = ReadInt32(reader, "subscription_records"),
+                    BillingInvoiceRecords = ReadInt32(reader, "billing_invoice_records"),
+                    RegistrationRecords = ReadInt32(reader, "registration_records"),
+                    AuditLogs24h = ReadInt32(reader, "audit_logs_24h"),
+                });
+
+                if (rows.Count > 0)
+                {
+                    var row = rows[0];
+                    dbConnected = true;
+                    dbName = row.DatabaseName;
+                    dbVersion = row.MysqlVersion;
+                    tableCount = row.TableCount;
+                    storedProcedureCount = row.StoredProcedureCount;
+                    activeUsers = row.ActiveUsers;
+                    totalTenants = row.TotalTenants;
+                    totalRestaurants = row.TotalRestaurants;
+                    activeBranches = row.ActiveBranches;
+                    subscriptionRecords = row.SubscriptionRecords;
+                    billingInvoiceRecords = row.BillingInvoiceRecords;
+                    registrationRecords = row.RegistrationRecords;
+                    auditLogs24h = row.AuditLogs24h;
+                }
+            }
+            else
+            {
+                dbConnected = true;
+                activeUsers = await _context.Users.CountAsync(u => u.DeletedAt == null && u.IsActive);
+                totalTenants = await _context.Organizations.CountAsync(o => o.DeletedAt == null);
+                totalRestaurants = await _context.Restaurants.CountAsync(r => r.DeletedAt == null);
+                activeBranches = await _context.Branches.CountAsync(b => b.DeletedAt == null && b.IsActive);
+                subscriptionRecords = await _context.TenantSubscriptions.CountAsync();
+                billingInvoiceRecords = await _context.SaasBillingInvoices.CountAsync();
+                registrationRecords = await _context.RestaurantRegistrations.CountAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            dbConnected = false;
+            dbError = ex.Message;
+        }
+        sw.Stop();
+
+        string? smtpHost = Environment.GetEnvironmentVariable("SMTP_HOST") ?? _configuration?["SmtpSettings:Host"];
+        string? smtpUser = Environment.GetEnvironmentVariable("SMTP_USERNAME") ?? _configuration?["SmtpSettings:Username"];
+        bool smtpConfigured = !string.IsNullOrWhiteSpace(smtpHost) && !string.IsNullOrWhiteSpace(smtpUser);
+        bool jwtConfigured = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("JWT_SECRET_KEY") ?? _configuration?["Jwt:Key"]);
+
+        var services = new object[]
+        {
+            new {
+                key = "auth",
+                name = "Authentication Service",
+                status = dbConnected && jwtConfigured ? "Operational" : "Degraded",
+                monitored = true,
+                detail = dbConnected && jwtConfigured ? $"{activeUsers} active accounts; JWT & RBAC active." : "JWT or database dependency degraded."
+            },
+            new {
+                key = "tenants",
+                name = "Tenant Management",
+                status = dbConnected ? "Operational" : "Unavailable",
+                monitored = true,
+                detail = dbConnected ? $"{totalTenants} organization(s) accessible via sp_saas_GetTenants." : "Database unavailable."
+            },
+            new {
+                key = "restaurants",
+                name = "Restaurant Management",
+                status = dbConnected ? "Operational" : "Unavailable",
+                monitored = true,
+                detail = dbConnected ? $"{totalRestaurants} restaurant brand(s) active." : "Database unavailable."
+            },
+            new {
+                key = "branches",
+                name = "Branch Management",
+                status = dbConnected ? "Operational" : "Unavailable",
+                monitored = true,
+                detail = dbConnected ? $"{activeBranches} active branch(es) ready." : "Database unavailable."
+            },
+            new {
+                key = "subscriptions",
+                name = "Subscriptions",
+                status = dbConnected ? "Operational" : "Unavailable",
+                monitored = true,
+                detail = dbConnected ? $"{subscriptionRecords} tenant subscription record(s)." : "Database unavailable."
+            },
+            new {
+                key = "billing",
+                name = "SaaS Billing",
+                status = dbConnected ? "Operational" : "Unavailable",
+                monitored = true,
+                detail = dbConnected ? $"{billingInvoiceRecords} SaaS billing invoice(s) tracked." : "Database unavailable."
+            },
+            new {
+                key = "registrations",
+                name = "Registration Onboarding",
+                status = dbConnected ? "Operational" : "Unavailable",
+                monitored = true,
+                detail = dbConnected ? $"{registrationRecords} registration record(s) in queue/archive." : "Database unavailable."
+            },
+            new {
+                key = "notifications",
+                name = "Notification Services",
+                status = smtpConfigured ? "Operational" : "Degraded",
+                monitored = true,
+                detail = smtpConfigured ? $"SMTP configured ({smtpHost})." : "SMTP credentials not configured."
+            },
+            new {
+                key = "backgroundJobs",
+                name = "Background Jobs",
+                status = "Operational",
+                monitored = true,
+                detail = _realtimeSync != null ? "SignalR PosHub & SSE real-time dispatch active." : "In-process API runtime active."
+            }
+        };
+
+        var proc = Process.GetCurrentProcess();
+        DateTime startedAtUtc = proc.StartTime.ToUniversalTime();
+        double uptimeSeconds = Math.Max(0, Math.Round((DateTime.UtcNow - startedAtUtc).TotalSeconds, 0));
+        double workingSetMb = Math.Round(proc.WorkingSet64 / (1024d * 1024d), 2);
+        double gcHeapMb = Math.Round(GC.GetTotalMemory(false) / (1024d * 1024d), 2);
+
+        return Ok(new
+        {
+            success = true,
+            data = new
+            {
+                overallStatus = dbConnected ? "Operational" : "Degraded",
+                apiVersion = "v1",
+                environment = _hostEnvironment?.EnvironmentName ?? "Production",
+                checkedAtUtc = DateTime.UtcNow,
+                database = new
+                {
+                    connected = dbConnected,
+                    provider = dbProvider,
+                    databaseName = dbName,
+                    serverVersion = dbVersion,
+                    latencyMs = sw.ElapsedMilliseconds,
+                    tableCount,
+                    storedProcedureCount,
+                    error = dbError
+                },
+                services,
+                telemetry = new
+                {
+                    uptimeSeconds,
+                    startedAtUtc,
+                    workingSetMb,
+                    gcHeapMb,
+                    threadCount = proc.Threads.Count,
+                    dotnetVersion = RuntimeInformation.FrameworkDescription,
+                    recentAuditLogCount24h = auditLogs24h,
+                    cpuUsagePercent = (double?)null,
+                    errorRatePercent = (double?)null
+                },
+                capabilities = new
+                {
+                    supported = new[]
+                    {
+                        "overallStatus",
+                        "database.connected",
+                        "database.latencyMs",
+                        "database.tableCount",
+                        "database.storedProcedureCount",
+                        "services",
+                        "telemetry.uptimeSeconds",
+                        "telemetry.workingSetMb",
+                        "telemetry.gcHeapMb",
+                        "telemetry.threadCount",
+                        "telemetry.recentAuditLogCount24h"
+                    },
+                    unsupported = new[]
+                    {
+                        "telemetry.cpuUsagePercent",
+                        "telemetry.errorRatePercent",
+                        "continuousBackgroundPolling"
+                    }
+                }
+            }
+        });
     }
 }

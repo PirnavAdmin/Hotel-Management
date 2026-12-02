@@ -493,4 +493,37 @@ BEGIN
     ORDER BY created_at DESC;
 END //
 
+-- 14. JWT Granular Permissions Resolver
+DROP PROCEDURE IF EXISTS sp_saas_GetUserJwtPermissions //
+CREATE PROCEDURE sp_saas_GetUserJwtPermissions(
+    IN p_role_id BIGINT
+)
+BEGIN
+    SELECT DISTINCT p.permission_name
+    FROM role_permissions rp
+    INNER JOIN permissions p ON p.permission_id = rp.permission_id
+    WHERE rp.role_id = p_role_id
+      AND p.is_active = 1
+    ORDER BY p.permission_name ASC;
+END //
+
+-- 15. Platform System Health Probe
+DROP PROCEDURE IF EXISTS sp_saas_GetSystemHealth //
+CREATE PROCEDURE sp_saas_GetSystemHealth()
+BEGIN
+    SELECT
+        DATABASE() AS database_name,
+        VERSION() AS mysql_version,
+        (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE') AS table_count,
+        (SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema = DATABASE() AND routine_type = 'PROCEDURE') AS stored_procedure_count,
+        (SELECT COUNT(*) FROM users WHERE deleted_at IS NULL AND is_active = 1) AS active_users,
+        (SELECT COUNT(*) FROM organizations WHERE deleted_at IS NULL) AS total_tenants,
+        (SELECT COUNT(*) FROM restaurants WHERE deleted_at IS NULL) AS total_restaurants,
+        (SELECT COUNT(*) FROM branches WHERE deleted_at IS NULL AND is_active = 1) AS active_branches,
+        (SELECT COUNT(*) FROM tenant_subscriptions) AS subscription_records,
+        (SELECT COUNT(*) FROM saas_billing_invoices) AS billing_invoice_records,
+        (SELECT COUNT(*) FROM restaurant_registrations) AS registration_records,
+        (SELECT COUNT(*) FROM audit_logs WHERE created_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 24 HOUR)) AS audit_logs_24h;
+END //
+
 DELIMITER ;

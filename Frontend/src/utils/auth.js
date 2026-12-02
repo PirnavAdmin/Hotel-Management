@@ -276,12 +276,19 @@ export async function loginUser(usernameOrEmail, password, expectedRole) {
 
   const sessionName = user?.name || user?.FullName || user?.fullName || jwt?.name || trimmedInput;
 
+  const jwtPermissions = Array.isArray(jwt?.permissions)
+    ? jwt.permissions
+    : (typeof jwt?.permissions === 'string' && jwt.permissions.trim()
+      ? jwt.permissions.split(',').map((p) => p.trim()).filter(Boolean)
+      : []);
+
   const session = {
     userId: user?.id || user?.userId || user?.Id || user?.UserId || jwt?.nameid || jwt?.sub || '1',
     username: user?.username || user?.Username || jwt?.unique_name || jwt?.name || trimmedInput,
     name: sessionName,
     role: actualRole,
     rawRole: rawRole ? String(rawRole) : actualRole,
+    permissions: Array.isArray(user?.permissions) ? user.permissions : jwtPermissions,
     email: resolvedEmail,
     loginEmail: resolvedEmail,
     loginIdentifier: trimmedInput,

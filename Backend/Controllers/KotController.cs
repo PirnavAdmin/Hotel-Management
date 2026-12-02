@@ -24,7 +24,7 @@ public class KotController : ControllerBase
     private readonly IRealtimeSyncService _realtimeSync;
     private readonly AppDbContext _db;
 
-    private const string KotStaffRoles = "Admin,Super Admin,SuperAdmin,Manager,Branch Manager,Cashier,POS Cashier,User POS,Waiter,Waitstaff,Kitchen,Kitchen KOT,Head Chef,Sous Chef,Chef";
+    private const string KotStaffRoles = "Admin,Super Admin,SuperAdmin,PlatformSuperAdmin,RestaurantOwner,RestaurantAdmin,Manager,Branch Manager,Cashier,POS Cashier,User POS,Waiter,Waitstaff,Kitchen,Kitchen KOT,Head Chef,Sous Chef,Chef";
 
     public KotController(
         KotService kotService,
@@ -45,8 +45,12 @@ public class KotController : ControllerBase
         var role = User.FindFirstValue("roleName") ?? User.FindFirstValue(ClaimTypes.Role) ?? User.FindFirstValue("role");
         return User.IsInRole("SuperAdmin") ||
                User.IsInRole("Super Admin") ||
+               User.IsInRole("PlatformSuperAdmin") ||
+               User.IsInRole("RestaurantOwner") ||
                string.Equals(role, "SuperAdmin", StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(role, "Super Admin", StringComparison.OrdinalIgnoreCase);
+               string.Equals(role, "Super Admin", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(role, "PlatformSuperAdmin", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(role, "RestaurantOwner", StringComparison.OrdinalIgnoreCase);
     }
 
     private long? GetUserBranchId()

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { apiGetSuperAdminDashboard } from "../../api/superAdminApi";
+import { apiGetSuperAdminDashboard, apiGetSystemHealth } from "../../api/superAdminApi";
 import { SaModuleHeader, SaStateBanner, SaStatusBadge } from "../../components/superadmin/SuperAdminUI";
 
 function formatCount(val) {
@@ -8,12 +8,15 @@ function formatCount(val) {
 }
 
 export default function DashboardModule({ onNavigateModule }) {
-  const [state, setState] = useState({ loading: true, res: null });
+  const [state, setState] = useState({ loading: true, res: null, healthRes: null });
 
   const load = useCallback(async () => {
     setState((s) => ({ ...s, loading: true }));
-    const res = await apiGetSuperAdminDashboard();
-    setState({ loading: false, res });
+    const [res, healthRes] = await Promise.all([
+      apiGetSuperAdminDashboard(),
+      apiGetSystemHealth(),
+    ]);
+    setState({ loading: false, res, healthRes });
   }, []);
 
   useEffect(() => {
@@ -214,8 +217,32 @@ export default function DashboardModule({ onNavigateModule }) {
                 }
               />
             </span>
-            <span>Database: <SaStatusBadge status="Unavailable" /></span>
-            <span>Services: <SaStatusBadge status="Not Monitored" /></span>
+            <span>
+              Database:{" "}
+              <SaStatusBadge
+                status={
+                  state.loading
+                    ? "Pending"
+                    : state.healthRes?.data?.database?.connected
+                      ? "Active"
+                      : "Inactive"
+                }
+              />
+            </span>
+            <span>
+              Services:{" "}
+              <SaStatusBadge
+                status={
+                  state.loading
+                    ? "Pending"
+                    : state.healthRes?.data?.overallStatus === "Operational"
+                      ? "Active"
+                      : state.healthRes?.success
+                        ? "Pending"
+                        : "Inactive"
+                }
+              />
+            </span>
           </div>
           {typeof onNavigateModule === "function" && (
             <button

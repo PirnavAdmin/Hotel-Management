@@ -610,12 +610,24 @@ public class AuthService
                     }
                 }
 
-                permissions = _dbContext.RolePermissions
-                    .AsNoTracking()
-                    .Where(rp => rp.RoleId == user.RoleId && rp.IsGranted)
-                    .Select(rp => rp.PermissionKey)
-                    .Distinct()
-                    .ToList();
+                if (_dbContext.Database.IsRelational())
+                {
+                    permissions = _spService.ExecuteQueryAsync(
+                        "sp_saas_GetUserJwtPermissions",
+                        r => r.GetString(0),
+                        new Dictionary<string, object?> { { "p_role_id", user.RoleId } })
+                        .GetAwaiter()
+                        .GetResult();
+                }
+                else
+                {
+                    permissions = _dbContext.RolePermissions
+                        .AsNoTracking()
+                        .Where(rp => rp.RoleId == user.RoleId && rp.IsGranted)
+                        .Select(rp => rp.PermissionKey)
+                        .Distinct()
+                        .ToList();
+                }
             }
             catch { }
         }
