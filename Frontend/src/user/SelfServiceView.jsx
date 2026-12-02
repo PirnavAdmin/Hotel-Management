@@ -59,23 +59,31 @@ export function SelfServiceView({
       if (token) tokenClaims = parseJwt(token);
     } catch {}
 
-    const rawRestId =
-      restaurantSettings?.restaurantId ??
-      restaurantSettings?.RestaurantId ??
-      currentSession?.restaurantId ??
-      currentSession?.restaurant_id ??
-      tokenClaims?.restaurantId ??
-      tokenClaims?.restaurant_id ??
-      "";
+    const firstNonEmpty = (...vals) => {
+      for (const v of vals) {
+        const s = v === undefined || v === null ? "" : String(v).trim();
+        if (s) return s;
+      }
+      return "";
+    };
 
-    const rawBranchId =
-      restaurantSettings?.branchId ??
-      restaurantSettings?.BranchId ??
-      currentSession?.branchId ??
-      currentSession?.branch_id ??
-      tokenClaims?.branchId ??
-      tokenClaims?.branch_id ??
-      "";
+    const rawRestId = firstNonEmpty(
+      restaurantSettings?.restaurantId,
+      restaurantSettings?.RestaurantId,
+      currentSession?.restaurantId,
+      currentSession?.restaurant_id,
+      tokenClaims?.restaurantId,
+      tokenClaims?.restaurant_id
+    );
+
+    const rawBranchId = firstNonEmpty(
+      restaurantSettings?.branchId,
+      restaurantSettings?.BranchId,
+      currentSession?.branchId,
+      currentSession?.branch_id,
+      tokenClaims?.branchId,
+      tokenClaims?.branch_id
+    );
 
     const cleanRest = String(rawRestId || "").trim().replace(/[^a-zA-Z0-9_-]/g, "_");
     const cleanBranch = String(rawBranchId || "").trim().replace(/[^a-zA-Z0-9_-]/g, "_");
@@ -150,24 +158,35 @@ export function SelfServiceView({
       const token = localStorage.getItem("avsr_jwt_token") || localStorage.getItem("token");
       if (token) tokenClaims = parseJwt(token);
     } catch {}
-    const raw =
-      restaurantSettings?.branchId ??
-      restaurantSettings?.BranchId ??
-      currentSession?.branchId ??
-      currentSession?.branch_id ??
-      tokenClaims?.branchId ??
-      tokenClaims?.branch_id ??
-      restaurantSettings?.restaurantId ??
-      null;
-    if (!raw) return null;
-    const sanitized = String(raw).replace("restaurant_", "").trim();
-    const num = Number(sanitized);
-    return Number.isFinite(num) && num > 0 ? num : null;
+
+    const candidates = [
+      restaurantSettings?.branchId,
+      restaurantSettings?.BranchId,
+      currentSession?.branchId,
+      currentSession?.branch_id,
+      tokenClaims?.branchId,
+      tokenClaims?.branch_id,
+      restaurantSettings?.restaurantId,
+      restaurantSettings?.RestaurantId,
+      tokenClaims?.restaurantId,
+      tokenClaims?.restaurant_id,
+    ];
+
+    for (const candidate of candidates) {
+      if (candidate === undefined || candidate === null) continue;
+      const sanitized = String(candidate).replace(/restaurant_/gi, "").trim();
+      if (!sanitized) continue;
+      const num = Number(sanitized);
+      if (Number.isFinite(num) && num > 0) return num;
+    }
+
+    return currentSession || tokenClaims ? 1 : null;
   }, [
     restaurantSettings?.branchId,
     restaurantSettings?.BranchId,
-    currentSession?.branchId,
-    currentSession?.branch_id,
+    restaurantSettings?.restaurantId,
+    restaurantSettings?.RestaurantId,
+    currentSession,
   ]);
 
   // When branch or restaurant context switches, immediately load the active branch's cart

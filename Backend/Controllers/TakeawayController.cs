@@ -396,7 +396,7 @@ public class TakeawayController : ControllerBase
     /// cancels Kitchen KOT &amp; Bar BOT tickets, preserves financial history, and records an audit log.
     /// Restricted to Admin, Super Admin, Branch Manager, POS Cashier, and User POS roles.
     /// </summary>
-    [Authorize(Roles = "Admin,Super Admin,Branch Manager,POS Cashier,User POS")]
+    [Authorize(Roles = "Admin,Super Admin,SuperAdmin,PlatformSuperAdmin,RestaurantOwner,RestaurantAdmin,Branch Manager,POS Cashier,User POS")]
     [HttpPost("orders/{orderId:long}/cancel")]
     public async Task<IActionResult> CancelOrder(
         long orderId,

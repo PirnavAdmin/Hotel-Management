@@ -264,3 +264,10 @@ export async function apiUpdateDemoRequestStatus(demoRequestId, status) {
   });
   return wrapSuperAdminResponse(res, endpoint, "update demo request status");
 }
+
+// 13. Platform System Health & Telemetry
+export async function apiGetSystemHealth() {
+  const endpoint = "/api/v1/super-admin/system-health";
+  const res = await apiClient(endpoint);
+  return wrapSuperAdminResponse(res, endpoint, "platform system health");
+}

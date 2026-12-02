@@ -1461,9 +1461,11 @@ public class OrdersController : ControllerBase
         decimal discountPercent = 0m;
         decimal discountAmount = 0m;
         var roleName = User.FindFirstValue("roleName") ?? User.FindFirstValue(ClaimTypes.Role) ?? "";
-        bool canApplyStaffDiscount = User.IsInRole("Admin") || User.IsInRole("SuperAdmin") || User.IsInRole("Manager") ||
+        bool canApplyStaffDiscount = User.IsInRole("Admin") || User.IsInRole("SuperAdmin") || User.IsInRole("PlatformSuperAdmin") || User.IsInRole("RestaurantOwner") || User.IsInRole("Manager") ||
                                      string.Equals(roleName, "Admin", StringComparison.OrdinalIgnoreCase) ||
                                      string.Equals(roleName, "SuperAdmin", StringComparison.OrdinalIgnoreCase) ||
+                                     string.Equals(roleName, "PlatformSuperAdmin", StringComparison.OrdinalIgnoreCase) ||
+                                     string.Equals(roleName, "RestaurantOwner", StringComparison.OrdinalIgnoreCase) ||
                                      string.Equals(roleName, "Manager", StringComparison.OrdinalIgnoreCase);
 
         if ((request.RequestedDiscountPercent.HasValue && request.RequestedDiscountPercent.Value > 0) ||

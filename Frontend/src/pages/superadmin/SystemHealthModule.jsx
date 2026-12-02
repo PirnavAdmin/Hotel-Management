@@ -1,21 +1,33 @@
-import React, { useCallback, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { API_BASE_URL, apiClient } from "../../api/apiConfig";
+import { apiGetSystemHealth } from "../../api/superAdminApi";
 import {
   SaModuleHeader,
   SaStatusBadge,
 } from "../../components/superadmin/SuperAdminUI";
 
-const SERVICE_INVENTORY = [
-  { name: "Authentication Service", status: "Not Monitored", note: "Not monitored by the current backend API." },
-  { name: "Tenant Management", status: "Not Monitored", note: "Not monitored by the current backend API." },
-  { name: "Restaurant Management", status: "Not Monitored", note: "Not monitored by the current backend API." },
-  { name: "Branch Management", status: "Not Monitored", note: "Not monitored by the current backend API." },
-  { name: "Subscriptions", status: "Not Monitored", note: "Not monitored by the current backend API." },
-  { name: "SaaS Billing", status: "Not Monitored", note: "Not monitored by the current backend API." },
-  { name: "Registration Onboarding", status: "Not Monitored", note: "Not monitored by the current backend API." },
-  { name: "Notification Services", status: "Not Monitored", note: "Not monitored by the current backend API." },
-  { name: "Background Jobs", status: "Not Monitored", note: "Not monitored by the current backend API." },
+const DEFAULT_SERVICE_INVENTORY = [
+  { key: "auth", name: "Authentication Service", status: "Pending", detail: "Awaiting live health check..." },
+  { key: "tenants", name: "Tenant Management", status: "Pending", detail: "Awaiting live health check..." },
+  { key: "restaurants", name: "Restaurant Management", status: "Pending", detail: "Awaiting live health check..." },
+  { key: "branches", name: "Branch Management", status: "Pending", detail: "Awaiting live health check..." },
+  { key: "subscriptions", name: "Subscriptions", status: "Pending", detail: "Awaiting live health check..." },
+  { key: "billing", name: "SaaS Billing", status: "Pending", detail: "Awaiting live health check..." },
+  { key: "registrations", name: "Registration Onboarding", status: "Pending", detail: "Awaiting live health check..." },
+  { key: "notifications", name: "Notification Services", status: "Pending", detail: "Awaiting live health check..." },
+  { key: "backgroundJobs", name: "Background Jobs", status: "Pending", detail: "Awaiting live health check..." },
 ];
+
+function formatUptime(totalSeconds) {
+  const sec = Number(totalSeconds);
+  if (!Number.isFinite(sec) || sec < 0) return "Unavailable";
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = Math.floor(sec % 60);
+  if (h > 0) return `${h}h ${m}m ${s}s`;
+  if (m > 0) return `${m}m ${s}s`;
+  return `${s}s`;
+}
 
 function classifyEndpointResult(res, elapsedMs) {
   if (res?.success) {
@@ -70,7 +82,10 @@ export default function SystemHealthModule({ onNavigateModule }) {
   const [lastCheckedAt, setLastCheckedAt] = useState(null);
   const [lastSuccessAt, setLastSuccessAt] = useState(null);
   const [rootPing, setRootPing] = useState(null);
+  const [platformHealth, setPlatformHealth] = useState(null);
+  const [platformHealthError, setPlatformHealthError] = useState("");
   const [endpointChecks, setEndpointChecks] = useState([
+    { id: "health", label: "Platform System Health API", endpoint: "/api/v1/super-admin/system-health", result: null },
     { id: "dashboard", label: "Platform Dashboard API", endpoint: "/api/v1/super-admin/dashboard/summary", result: null },
     { id: "settings", label: "Platform Settings API", endpoint: "/api/v1/super-admin/settings", result: null },
     { id: "roles", label: "Roles Registry API", endpoint: "/api/v1/roles", result: null },
@@ -111,31 +126,45 @@ export default function SystemHealthModule({ onNavigateModule }) {
         };
       }
 
+      const healthResPromise = apiGetSystemHealth();
+
       const targets = [
+        { id: "health", label: "Platform System Health API", endpoint: "/api/v1/super-admin/system-health" },
         { id: "dashboard", label: "Platform Dashboard API", endpoint: "/api/v1/super-admin/dashboard/summary" },
         { id: "settings", label: "Platform Settings API", endpoint: "/api/v1/super-admin/settings" },
         { id: "roles", label: "Roles Registry API", endpoint: "/api/v1/roles" },
       ];
 
-      const results = await Promise.all(
-        targets.map(async (t) => {
-          const t0 = performance.now();
-          const res = await apiClient(t.endpoint);
-          const elapsed = Math.round(performance.now() - t0);
-          return {
-            ...t,
-            result: {
-              ...classifyEndpointResult(res, elapsed),
-              error: res?.success ? "" : sanitizeErrorMessage(res?.error),
-            },
-          };
-        })
-      );
+      const [healthRes, results] = await Promise.all([
+        healthResPromise,
+        Promise.all(
+          targets.map(async (t) => {
+            const t0 = performance.now();
+            const res = await apiClient(t.endpoint);
+            const elapsed = Math.round(performance.now() - t0);
+            return {
+              ...t,
+              result: {
+                ...classifyEndpointResult(res, elapsed),
+                error: res?.success ? "" : sanitizeErrorMessage(res?.error),
+              },
+            };
+          })
+        ),
+      ]);
+
+      if (healthRes?.success && healthRes.data) {
+        setPlatformHealth(healthRes.data);
+        setPlatformHealthError("");
+      } else {
+        setPlatformHealth(null);
+        setPlatformHealthError(healthRes?.error || "Unable to fetch platform system health.");
+      }
 
       setRootPing(nextRootPing);
       setEndpointChecks(results);
       setLastCheckedAt(checkedTime);
-      if (nextRootPing?.statusLabel === "Operational" || results.some((r) => r.result?.statusLabel === "Operational")) {
+      if (nextRootPing?.statusLabel === "Operational" || healthRes?.success || results.some((r) => r.result?.statusLabel === "Operational")) {
         setLastSuccessAt(checkedTime);
       }
     } finally {
@@ -144,11 +173,22 @@ export default function SystemHealthModule({ onNavigateModule }) {
     }
   }, []);
 
+  useEffect(() => {
+    runHealthChecks();
+  }, [runHealthChecks]);
+
+  const db = platformHealth?.database || null;
+  const telemetry = platformHealth?.telemetry || null;
+  const services = Array.isArray(platformHealth?.services) && platformHealth.services.length > 0
+    ? platformHealth.services
+    : DEFAULT_SERVICE_INVENTORY;
+  const overallServicesBadge = platformHealth?.overallStatus === "Operational" ? "Active" : platformHealth ? "Pending" : "Neutral";
+
   return (
     <div style={{ display: "grid", gap: 18 }}>
       <SaModuleHeader
         title="System Health & Monitoring"
-        subtitle="Frontend-measured endpoint availability checks and explicit backend monitoring capability status."
+        subtitle="Live Platform Health API diagnostics, MySQL stored procedure connectivity, service health, and runtime telemetry."
         actions={
           <button
             type="button"
@@ -161,46 +201,62 @@ export default function SystemHealthModule({ onNavigateModule }) {
         }
       />
 
-      <div className="sa-banner sa-banner-pending" role="status" style={{ marginBottom: 0 }}>
-        <strong>Manual Endpoint Checks Only:</strong> Continuous background polling, database probes, CPU/memory, uptime percentages, and application error telemetry are not exposed by the backend API.
-      </div>
+      {platformHealthError ? (
+        <div className="sa-banner sa-banner-pending" role="status" style={{ marginBottom: 0 }}>
+          <strong>Platform Health API Notice:</strong> {platformHealthError}
+        </div>
+      ) : (
+        <div className="sa-banner sa-banner-success" role="status" style={{ marginBottom: 0 }}>
+          <strong>Live Backend Health Connected:</strong> Reporting real API status, MySQL <code>{db?.databaseName || "hoteldb"}</code> connectivity, process uptime/memory telemetry, and 9 service probes. (Host CPU% and error-rate tracking remain unsupported.)
+        </div>
+      )}
 
       <div className="sa-kpi-grid" style={{ marginBottom: 0 }}>
         <div className="sa-card">
           <div className="sa-kpi-label">Backend Root API</div>
           <div className="sa-kpi-value" style={{ fontSize: 18 }}>
-            {rootPing ? rootPing.statusLabel : "Unknown"}
+            {platformHealth?.overallStatus || (rootPing ? rootPing.statusLabel : "Checking...")}
           </div>
           <div style={{ fontSize: 11.5, color: "#94a3b8", marginTop: 4 }}>
             {rootPing
               ? `${rootPing.version ? `Version ${rootPing.version} · ` : ""}${rootPing.latencyMs !== null ? `${rootPing.latencyMs} ms` : rootPing.detail}`
-              : "Never checked (click Refresh Health)"}
+              : platformHealth
+                ? `${platformHealth.environment} · API ${platformHealth.apiVersion}`
+                : "Running initial probe..."}
           </div>
         </div>
 
         <div className="sa-card">
           <div className="sa-kpi-label">Database Connectivity</div>
-          <div className="sa-kpi-value" style={{ fontSize: 18, color: "#94a3b8" }}>Unavailable</div>
-          <div style={{ fontSize: 11.5, color: "#64748b", marginTop: 4 }}>
-            Database connectivity monitoring is unavailable through the current API.
+          <div className="sa-kpi-value" style={{ fontSize: 18, color: db?.connected ? "#22c55e" : "#f59e0b" }}>
+            {db ? (db.connected ? "Connected" : "Disconnected") : "Checking..."}
+          </div>
+          <div style={{ fontSize: 11.5, color: "#94a3b8", marginTop: 4 }}>
+            {db
+              ? `${db.provider} (${db.databaseName}${db.serverVersion ? ` ${db.serverVersion}` : ""}) · ${db.latencyMs} ms · ${db.tableCount} tables · ${db.storedProcedureCount} SPs`
+              : "Querying sp_saas_GetSystemHealth..."}
           </div>
         </div>
 
         <div className="sa-card">
-          <div className="sa-kpi-label">Application Errors</div>
-          <div className="sa-kpi-value" style={{ fontSize: 18, color: "#94a3b8" }}>Unavailable</div>
-          <div style={{ fontSize: 11.5, color: "#64748b", marginTop: 4 }}>
-            Backend error telemetry API not available.
+          <div className="sa-kpi-label">Uptime &amp; Memory</div>
+          <div className="sa-kpi-value" style={{ fontSize: 18 }}>
+            {telemetry ? formatUptime(telemetry.uptimeSeconds) : "Checking..."}
+          </div>
+          <div style={{ fontSize: 11.5, color: "#94a3b8", marginTop: 4 }}>
+            {telemetry
+              ? `${telemetry.workingSetMb} MB RAM · ${telemetry.gcHeapMb} MB GC · ${telemetry.threadCount} threads · ${telemetry.recentAuditLogCount24h} audits (24h)`
+              : "Loading process telemetry..."}
           </div>
         </div>
 
         <div className="sa-card">
           <div className="sa-kpi-label">Last Health Check</div>
           <div className="sa-kpi-value" style={{ fontSize: 15 }}>
-            {lastCheckedAt ? new Date(lastCheckedAt).toLocaleTimeString() : "Never checked"}
+            {lastCheckedAt ? new Date(lastCheckedAt).toLocaleTimeString() : "Checking..."}
           </div>
           <div style={{ fontSize: 11.5, color: "#94a3b8", marginTop: 4 }}>
-            {lastSuccessAt ? `Last OK: ${new Date(lastSuccessAt).toLocaleTimeString()}` : "No successful check yet"}
+            {lastSuccessAt ? `Last OK: ${new Date(lastSuccessAt).toLocaleTimeString()}` : "Awaiting check response"}
           </div>
         </div>
       </div>
@@ -251,7 +307,7 @@ export default function SystemHealthModule({ onNavigateModule }) {
       <section className="sa-card" aria-label="Service health monitoring status">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
           <strong style={{ fontSize: 15 }}>Service Health Status</strong>
-          <span className="sa-badge sa-badge-neutral">Not Monitored</span>
+          <SaStatusBadge status={overallServicesBadge} />
         </div>
         <div className="sa-table-wrap">
           <table className="sa-table">
@@ -263,11 +319,11 @@ export default function SystemHealthModule({ onNavigateModule }) {
               </tr>
             </thead>
             <tbody>
-              {SERVICE_INVENTORY.map((svc) => (
-                <tr key={svc.name}>
+              {services.map((svc) => (
+                <tr key={svc.key || svc.name}>
                   <td style={{ fontWeight: 600 }}>{svc.name}</td>
-                  <td><SaStatusBadge status={svc.status} /></td>
-                  <td style={{ fontSize: 12.5, color: "#94a3b8" }}>{svc.note}</td>
+                  <td><SaStatusBadge status={svc.status === "Operational" ? "Active" : svc.status} /></td>
+                  <td style={{ fontSize: 12.5, color: "#94a3b8" }}>{svc.detail || svc.note}</td>
                 </tr>
               ))}
             </tbody>
@@ -278,9 +334,9 @@ export default function SystemHealthModule({ onNavigateModule }) {
       <section className="sa-card" aria-label="Application errors and audit logs link">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <div>
-            <strong style={{ fontSize: 15, display: "block", marginBottom: 4 }}>Application Error &amp; Telemetry Dependencies</strong>
+            <strong style={{ fontSize: 15, display: "block", marginBottom: 4 }}>Telemetry Coverage &amp; Audit Logs</strong>
             <span style={{ fontSize: 13, color: "#94a3b8" }}>
-              CPU, memory, uptime, database health, and structured application error logs are not exposed by existing APIs. Ordinary administrative events are available in Audit Logs.
+              Supported: DB connectivity/latency, process uptime, working-set RAM, GC heap, threads, and 24h audit count. Unsupported: host CPU% sampling &amp; application error-rate metrics.
             </span>
           </div>
           {typeof onNavigateModule === "function" && (

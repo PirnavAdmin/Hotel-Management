@@ -20,9 +20,15 @@ namespace HMS.Controllers;
 [Tags("Invoices", "Admin")]
 public class InvoicesController : ControllerBase
 {
+<<<<<<< HEAD
+    private const string InvoiceBillingRoles = "Admin,Super Admin,SuperAdmin,PlatformSuperAdmin,RestaurantOwner,RestaurantAdmin,Manager,Branch Manager,Cashier,POS Cashier,User POS";
+    private const string InvoiceInquiryRoles = "Admin,Super Admin,SuperAdmin,PlatformSuperAdmin,RestaurantOwner,RestaurantAdmin,Manager,Branch Manager,Cashier,POS Cashier,User POS,Waiter";
+    private const string InvoiceAdminOnlyRoles = "Admin,Super Admin,SuperAdmin,PlatformSuperAdmin,RestaurantOwner,RestaurantAdmin,Manager,Branch Manager";
+=======
     private const string InvoiceBillingRoles = "Admin,Super Admin,SuperAdmin,PlatformSuperAdmin,RestaurantOwner,RestaurantAdmin,Manager,Branch Manager,BranchManager,Cashier,POS Cashier,User POS";
     private const string InvoiceInquiryRoles = "Admin,Super Admin,SuperAdmin,PlatformSuperAdmin,RestaurantOwner,RestaurantAdmin,Manager,Branch Manager,BranchManager,Cashier,POS Cashier,User POS,Waiter";
     private const string InvoiceAdminOnlyRoles = "Admin,Super Admin,SuperAdmin,PlatformSuperAdmin,RestaurantOwner,RestaurantAdmin,Manager,Branch Manager,BranchManager";
+>>>>>>> 97ec9450958332d469fca05206bb001040980167
 
     private readonly AppDbContext _context;
     private readonly SpService _spService;
@@ -68,7 +74,11 @@ public class InvoicesController : ControllerBase
         long? claimBranchId = long.TryParse(branchClaim, out var parsedClaimBranch) && parsedClaimBranch > 0 ? parsedClaimBranch : null;
         long? userDbBranch = dbUser?.BranchId ?? claimBranchId;
 
-        bool isGlobalAdmin = (normalizedRole == "admin" || normalizedRole == "superadmin" || normalizedRole == "super admin") &&
+        bool isGlobalAdmin = (normalizedRole == "admin" ||
+                              normalizedRole == "superadmin" ||
+                              normalizedRole == "super admin" ||
+                              normalizedRole == "platformsuperadmin" ||
+                              normalizedRole == "restaurantowner") &&
                              (!userDbBranch.HasValue || userDbBranch.Value <= 0);
 
         if (isGlobalAdmin)
