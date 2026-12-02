@@ -36,15 +36,15 @@ export default function DashboardModule({ onNavigateModule }) {
         : null;
 
   const kpis = [
-    { label: "Total Tenants", value: formatCount(data?.totalTenants), hint: "Organizations" },
-    { label: "Active Tenants", value: formatCount(activeTenants), hint: "Non-suspended orgs" },
-    { label: "Suspended Tenants", value: formatCount(data?.suspendedTenants), hint: "Compliance / hold" },
-    { label: "Active Restaurants", value: formatCount(data?.activeRestaurants), hint: "Live brands" },
-    { label: "Total Branches", value: formatCount(data?.totalBranches), hint: "POS locations" },
-    { label: "Total Registrations", value: formatCount(totalRegistrations), hint: "All onboarding requests" },
-    { label: "Pending Registrations", value: formatCount(data?.pendingRegistrations), hint: "Awaiting review" },
-    { label: "Approved Registrations", value: formatCount(approvalStats?.approved), hint: "Approved onboarding" },
-    { label: "Active Subscriptions", value: formatCount(data?.activeSubscriptions), hint: "Active & trial" },
+    { label: "Total Tenants", value: formatCount(data?.totalTenants), hint: "Organizations", moduleId: "tenants" },
+    { label: "Active Tenants", value: formatCount(activeTenants), hint: "Non-suspended orgs", moduleId: "tenants" },
+    { label: "Suspended Tenants", value: formatCount(data?.suspendedTenants), hint: "Compliance / hold", moduleId: "tenants" },
+    { label: "Active Restaurants", value: formatCount(data?.activeRestaurants), hint: "Live brands", moduleId: "restaurants" },
+    { label: "Total Branches", value: formatCount(data?.totalBranches), hint: "POS locations", moduleId: "branches" },
+    { label: "Total Registrations", value: formatCount(totalRegistrations), hint: "All onboarding requests", moduleId: "registrations" },
+    { label: "Pending Registrations", value: formatCount(data?.pendingRegistrations), hint: "Awaiting review", moduleId: "registrations" },
+    { label: "Approved Registrations", value: formatCount(approvalStats?.approved), hint: "Approved onboarding", moduleId: "registrations" },
+    { label: "Active Subscriptions", value: formatCount(data?.activeSubscriptions), hint: "Active & trial", moduleId: "subscriptions" },
     {
       label: "Monthly Recurring Revenue",
       value:
@@ -52,6 +52,7 @@ export default function DashboardModule({ onNavigateModule }) {
           ? `₹${Number(data.monthlyRecurringRevenue).toLocaleString("en-IN")}`
           : "Unavailable",
       hint: "SaaS MRR (API summary)",
+      moduleId: "billing",
     },
   ];
 
@@ -94,7 +95,13 @@ export default function DashboardModule({ onNavigateModule }) {
 
       <div className="sa-kpi-grid">
         {kpis.map((kpi, idx) => (
-          <div key={kpi.label} className="sa-card sa-kpi-card" style={{ "--sa-stagger": idx }}>
+          <button
+            key={kpi.label}
+            type="button"
+            className="sa-card sa-kpi-card"
+            style={{ "--sa-stagger": idx, cursor: "pointer", textAlign: "left", width: "100%" }}
+            onClick={() => onNavigateModule?.(kpi.moduleId)}
+          >
             <div className="sa-kpi-label">{kpi.label}</div>
             {state.loading ? (
               <div className="sa-skeleton" style={{ width: "55%", height: 28, marginBottom: 4 }} />
@@ -104,7 +111,7 @@ export default function DashboardModule({ onNavigateModule }) {
               </div>
             )}
             <div style={{ fontSize: 11.5, color: "#64748b", marginTop: 4 }}>{kpi.hint}</div>
-          </div>
+          </button>
         ))}
       </div>
 
