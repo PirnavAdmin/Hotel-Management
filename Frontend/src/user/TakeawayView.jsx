@@ -806,19 +806,20 @@ export function TakeawayView({ menuItems = [], menuLoading = false, onCheckout, 
         </section>
       </div>}
       {paidOrdersOpen && <div className="takeaway-history-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setPaidOrdersOpen(false); }}>
-        <section ref={paidDialogRef} tabIndex={-1} className="takeaway-history-dialog" role="dialog" aria-modal="true" aria-labelledby="paid-takeaway-title">
+        <section ref={paidDialogRef} tabIndex={-1} className="takeaway-history-dialog takeaway-paid-orders-dialog" role="dialog" aria-modal="true" aria-labelledby="paid-takeaway-title">
           <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: ".75rem", padding: "1rem", borderBottom: "1px solid var(--border-subtle)" }}>
             <div><h3 id="paid-takeaway-title" style={{ margin: 0 }}>Paid Takeaway Orders</h3><p style={{ margin: ".25rem 0 0", color: "var(--text-muted)", fontSize: ".85rem" }}>Active and handed-over paid orders</p></div>
             <button type="button" className="takeaway-secondary-button" aria-label="Close paid takeaway orders" onClick={() => setPaidOrdersOpen(false)} style={{ display: "inline-flex", padding: ".45rem", alignItems: "center" }}><X size={18}/></button>
           </header>
-          <div className="takeaway-history-content">
-          <div className="takeaway-filter-controls">
+          <div className="takeaway-paid-orders-content">
+          <div className="takeaway-filter-controls takeaway-paid-orders-filters">
             <input aria-label="Search paid takeaway orders" placeholder="Search order number" value={paidSearch} onChange={(event) => setPaidSearch(event.target.value)} />
             <SearchableSelect aria-label="Filter paid orders by status" value={paidStatus} onChange={(event) => setPaidStatus(event.target.value)}><option value="all">All statuses</option>{paidStatuses.map((status) => <option key={status} value={status}>{status}</option>)}{!paidStatuses.some((status) => status.toLowerCase() === "in kitchen") && <option value="__in_kitchen">In Kitchen</option>}</SearchableSelect>
             <input aria-label="Filter paid orders by date" type="date" value={paidDate} onChange={(event) => setPaidDate(event.target.value)} />
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: ".5rem", color: "var(--text-muted)", fontSize: ".8rem" }}><span>{filteredPaidOrders.length} matching {filteredPaidOrders.length === 1 ? "order" : "orders"}</span><button type="button" className="takeaway-secondary-button" onClick={() => { setPaidSearch(""); setPaidStatus("all"); setPaidDate(""); }}>Clear Filters</button></div>
           </div>
-          {!filteredPaidOrders.length && <p style={{ color: "var(--text-muted)", fontSize: ".9rem", padding: "0 1rem" }}>{paidTakeawayOrders.length ? "No paid takeaway orders match these filters." : orderNotice || "No paid takeaway orders."}</p>}
+          <div className="takeaway-paid-orders-list">
+          {!filteredPaidOrders.length && <p className="takeaway-paid-orders-empty">{paidTakeawayOrders.length ? "No paid takeaway orders match these filters." : orderNotice || "No paid takeaway orders."}</p>}
           {filteredPaidOrders.map((order) => {
             const orderItems = Array.isArray(order.items) ? order.items : [];
             const requiredItems = orderItems.filter((item) => !["cancelled", "canceled", "void", "deleted"].includes(String(item.kotStatus ?? item.KotStatus ?? "").trim().toLowerCase()));
@@ -828,20 +829,35 @@ export function TakeawayView({ menuItems = [], menuLoading = false, onCheckout, 
             const kotNotSent = orderItems.some((item) => !item.kotId);
             const orderId = order.id ?? order.orderId ?? order.Id;
             const orderTotal = order.grandTotal ?? order.totalAmount ?? order.total ?? order.amount;
-            const displayStatus = order.fulfillmentStatus ?? order.FulfillmentStatus ?? (allReady ? "Ready" : "In kitchen");
-            return <div className="takeaway-kitchen-order" key={orderId}>
-              <div style={{ display: "flex", justifyContent: "space-between", gap: ".5rem" }}><strong>Order #{order.orderNumber ?? orderId}</strong><strong style={{ color: allReady ? "#10b981" : "var(--accent-amber-light)" }}>{displayStatus}</strong></div>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: ".35rem", marginTop: ".4rem" }}>
-                <button disabled={dispatchingOrderId === orderId} onClick={() => handleLoadOrderDetails(orderId, order)} className="takeaway-secondary-button">Details / Bill</button>
-                <button disabled={dispatchingOrderId === orderId} onClick={() => handleShowReceipt(orderId)} className="takeaway-secondary-button">Receipt</button>
-                <button disabled={dispatchingOrderId === orderId} onClick={() => handleCancelOrder(orderId)} className="takeaway-secondary-button">Cancel</button>
+            const statusValue = order.fulfillmentStatus ?? order.FulfillmentStatus ?? (alreadyHandedOver ? "Dispatched" : allReady ? "Ready" : "In kitchen");
+            const displayStatus = String(statusValue).replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").replace(/\b\w/g, (character) => character.toUpperCase());
+            const normalizedDisplayStatus = displayStatus.toLowerCase().replace(/[ _-]/g, "");
+            return <article className="takeaway-kitchen-order takeaway-paid-order-card" key={orderId}>
+              <div className="takeaway-paid-order-header">
+                <strong className="takeaway-paid-order-number">Order #{order.orderNumber ?? orderId}</strong>
+                <span className="takeaway-paid-order-status" data-status={normalizedDisplayStatus}>{displayStatus}</span>
               </div>
-              <div style={{ color: "var(--text-muted)", fontSize: ".85rem", margin: ".35rem 0" }}>{orderItems.map((item) => `${item.name} × ${item.quantity}`).join(", ")}</div>
-              {orderTotal != null && <div style={{ display: "flex", justifyContent: "space-between", margin: ".35rem 0", fontSize: ".9rem" }}><span style={{ color: "var(--text-muted)" }}>Total</span><strong>₹{Number(orderTotal).toFixed(2)}</strong></div>}
-              {kotNotSent && <button disabled={dispatchingOrderId === orderId} onClick={() => handleRetryKitchenSend(orderId)} style={{ width: "100%", marginBottom: ".4rem", padding: ".45rem", border: "1px solid var(--border-subtle)", borderRadius: 6, background: "var(--bg-secondary)", color: "var(--text-main)", fontWeight: 700 }}>{dispatchingOrderId === orderId ? "Sending…" : "Retry Send to Kitchen"}</button>}
-              <button disabled={!allReady || dispatchingOrderId === orderId} onClick={() => handleDispatch(orderId)} style={{ width: "100%", padding: ".45rem", border: 0, borderRadius: 6, background: allReady ? "#10b981" : "var(--bg-secondary)", color: allReady ? "#062b20" : "var(--text-muted)", fontWeight: 750, cursor: allReady ? "pointer" : "not-allowed" }}>{dispatchingOrderId === orderId ? "Dispatching…" : "Mark Items Dispatched"}</button>
-            </div>;
+              <div className="takeaway-paid-order-actions">
+                <button type="button" disabled={dispatchingOrderId === orderId} onClick={() => handleLoadOrderDetails(orderId, order)} className="takeaway-paid-order-action is-primary">Details / Bill</button>
+                <button type="button" disabled={dispatchingOrderId === orderId} onClick={() => handleShowReceipt(orderId)} className="takeaway-paid-order-action is-secondary">Receipt</button>
+                <button type="button" disabled={dispatchingOrderId === orderId} onClick={() => handleCancelOrder(orderId)} className="takeaway-paid-order-action is-danger">Cancel</button>
+              </div>
+              <div className="takeaway-paid-order-items">
+                {orderItems.map((item, index) => (
+                  <div className="takeaway-paid-order-item" key={item.id ?? item.orderItemId ?? `${item.name ?? item.dishName}-${index}`}>
+                    <span>{item.name ?? item.dishName ?? "Item"}</span>
+                    <strong>&times; {item.quantity ?? item.qty ?? 0}</strong>
+                  </div>
+                ))}
+              </div>
+              {orderTotal != null && <div className="takeaway-paid-order-total"><span>Total</span><strong>&#8377;{Number(orderTotal).toFixed(2)}</strong></div>}
+              {kotNotSent && <button type="button" disabled={dispatchingOrderId === orderId} onClick={() => handleRetryKitchenSend(orderId)} className="takeaway-paid-order-retry">{dispatchingOrderId === orderId ? "Sending..." : "Retry Send to Kitchen"}</button>}
+              <button type="button" disabled={!allReady || alreadyHandedOver || dispatchingOrderId === orderId} onClick={() => handleDispatch(orderId)} className="takeaway-paid-order-dispatch">
+                {dispatchingOrderId === orderId ? "Dispatching..." : alreadyHandedOver ? "Already Handed Over" : "Mark Items Dispatched"}
+              </button>
+            </article>;
           })}
+          </div>
         </div>
         </section>
       </div>}
