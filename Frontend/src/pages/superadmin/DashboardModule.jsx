@@ -110,13 +110,8 @@ export default function DashboardModule({ onNavigateModule }) {
                 {kpi.value}
               </div>
             )}
-<<<<<<< HEAD
             <div style={{ fontSize: 11.5, color: "var(--sa-support)", marginTop: 4 }}>{kpi.hint}</div>
-          </div>
-=======
-            <div style={{ fontSize: 11.5, color: "#64748b", marginTop: 4 }}>{kpi.hint}</div>
           </button>
->>>>>>> 78c951f9158070cfa3cbb38eb0835a0f1d9f92ab
         ))}
       </div>
 
