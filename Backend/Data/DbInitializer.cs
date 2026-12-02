@@ -109,7 +109,7 @@ public static class DbInitializer
         {
             pirnavUser = new User
             {
-                RoleId = adminRole.RoleId,
+                RoleId = superAdminRole.RoleId,
                 BranchId = null,
                 FullName = "pirnav",
                 UserName = pirnavUsername,
@@ -128,7 +128,7 @@ public static class DbInitializer
         }
         else
         {
-            pirnavUser.RoleId = adminRole.RoleId;
+            pirnavUser.RoleId = superAdminRole.RoleId;
             pirnavUser.FullName = "pirnav";
             pirnavUser.Email = pirnavEmail;
             pirnavUser.Password = pirnavPassword;

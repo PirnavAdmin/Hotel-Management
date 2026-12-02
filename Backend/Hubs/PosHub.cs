@@ -109,9 +109,10 @@ public class PosHub : Hub
 
         var effectiveRole = dbUser.Role?.RoleName ?? roleName ?? "User";
         var normalizedRole = effectiveRole.Trim().ToLowerInvariant();
-        bool isGlobalAdmin = (normalizedRole == "admin" || normalizedRole == "superadmin" || normalizedRole == "super admin") &&
+        bool isPlatformSuperAdmin = normalizedRole == "platformsuperadmin";
+        bool isGlobalAdmin = (normalizedRole == "admin" || normalizedRole == "superadmin" || normalizedRole == "super admin" || isPlatformSuperAdmin) &&
                              (!dbUser.BranchId.HasValue || dbUser.BranchId.Value <= 0);
-        bool isAdmin = normalizedRole == "admin" || normalizedRole == "superadmin" || normalizedRole == "super admin";
+        bool isAdmin = normalizedRole == "admin" || normalizedRole == "superadmin" || normalizedRole == "super admin" || isPlatformSuperAdmin;
 
         // 2. Parse any client-requested branch context (from query or token claim)
         var httpContextRef = Context.GetHttpContext();
@@ -181,6 +182,10 @@ public class PosHub : Hub
             if (requestedBranchId > 0)
             {
                 resolvedBranchId = requestedBranchId;
+            }
+            else if (isPlatformSuperAdmin)
+            {
+                resolvedBranchId = 1;
             }
             else
             {
@@ -355,7 +360,8 @@ public class PosHub : Hub
 
         var effectiveRole = dbUser.Role?.RoleName ?? user.FindFirstValue(ClaimTypes.Role) ?? "User";
         var normalizedRole = effectiveRole.Trim().ToLowerInvariant();
-        bool isGlobalAdmin = (normalizedRole == "admin" || normalizedRole == "superadmin" || normalizedRole == "super admin") &&
+        bool isPlatformSuperAdmin = normalizedRole == "platformsuperadmin";
+        bool isGlobalAdmin = (normalizedRole == "admin" || normalizedRole == "superadmin" || normalizedRole == "super admin" || isPlatformSuperAdmin) &&
                              (!dbUser.BranchId.HasValue || dbUser.BranchId.Value <= 0);
 
         // Security requirement: ONLY genuine global administrators can switch branches.
