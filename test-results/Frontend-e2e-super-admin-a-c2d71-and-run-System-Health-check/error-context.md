@@ -6,8 +6,8 @@
 
 # Test info
 
-- Name: Frontend\e2e\staging-integration.spec.js >> 2. Public SaaS integration tests >> Public SaaS landing, pricing, registration, demo, and QR menu pages render cleanly
-- Location: Frontend\e2e\staging-integration.spec.js:50:3
+- Name: Frontend\e2e\super-admin-audit.spec.js >> Phase 3.43 – Super Admin Portal QA >> Authenticated PlatformSuperAdmin can navigate all 16 modules, verify billing separation, and run System Health check
+- Location: Frontend\e2e\super-admin-audit.spec.js:285:3
 
 # Error details
 

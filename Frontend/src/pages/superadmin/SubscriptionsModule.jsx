@@ -12,6 +12,14 @@ import {
 } from "../../components/superadmin/SuperAdminUI";
 
 // Static frontend reference matching backend PlanCatalog keys (not a live backend plan catalog).
+const CALC_FEATURES = [
+  { id: "qr-self-service", label: "QR Self-Service", price: 499 },
+  { id: "kitchen-kot", label: "Kitchen KOT & Display", price: 599 },
+  { id: "multi-reports", label: "Centralized Multi-Branch Reports", price: 799 },
+  { id: "rbac-audit", label: "Custom RBAC & Audit Logs", price: 999 },
+  { id: "priority-sla", label: "Priority SLA Support", price: 1299 },
+];
+
 const STATIC_PLAN_REFERENCE = [
   {
     id: "single-outlet",
@@ -41,6 +49,10 @@ const STATIC_PLAN_REFERENCE = [
 
 export default function SubscriptionsModule({ focusContext = null, onClearFocus, onNavigateModule }) {
   const [state, setState] = useState({ loading: true, res: null });
+  const [calcBranches, setCalcBranches] = useState(1);
+  const [calcUsers, setCalcUsers] = useState(15);
+  const [calcCycle, setCalcCycle] = useState("monthly");
+  const [calcSelectedFeatures, setCalcSelectedFeatures] = useState(["qr-self-service", "kitchen-kot"]);
   const [statusFilter, setStatusFilter] = useState("all");
   const [dateRange, setDateRange] = useState({ preset: "all", startDate: "", endDate: "", error: "" });
   const [selectedDetails, setSelectedDetails] = useState(null);
@@ -299,6 +311,109 @@ export default function SubscriptionsModule({ focusContext = null, onClearFocus,
           ))}
         </div>
       </div>
+
+      {(() => {
+        const basePrice = 1499;
+        const extraBranchCost = Math.max(0, calcBranches - 1) * 800;
+        const extraUserCost = Math.max(0, calcUsers - 10) * 40;
+        const featuresCost = CALC_FEATURES.reduce(
+          (sum, f) => (calcSelectedFeatures.includes(f.id) ? sum + f.price : sum),
+          0
+        );
+        const monthlyTotal = basePrice + extraBranchCost + extraUserCost + featuresCost;
+        const finalMonthly = calcCycle === "annual" ? Math.round(monthlyTotal * 0.8) : monthlyTotal;
+        const annualTotal = finalMonthly * 12;
+
+        return (
+          <div className="sa-card" style={{ marginBottom: 20 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+              <div>
+                <strong style={{ fontSize: 14 }}>Dynamic Plan & Price Calculator</strong>
+                <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 2 }}>
+                  Estimate custom pricing based on branches, users, billing cycle, and selected add-ons.
+                </div>
+              </div>
+              <div style={{ textAlign: "right" }}>
+                <div style={{ fontSize: 22, fontWeight: 800, color: "#6dc7d3" }}>
+                  ₹{finalMonthly.toLocaleString("en-IN")}/mo
+                </div>
+                {calcCycle === "annual" && (
+                  <div style={{ fontSize: 11.5, color: "#34d399" }}>
+                    ₹{annualTotal.toLocaleString("en-IN")}/yr (20% annual discount applied)
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14, marginBottom: 14 }}>
+              <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12.5 }}>
+                <span>Branches: <strong>{calcBranches}</strong></span>
+                <input
+                  type="range"
+                  min={1}
+                  max={25}
+                  value={calcBranches}
+                  onChange={(e) => setCalcBranches(Number(e.target.value))}
+                />
+              </label>
+
+              <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12.5 }}>
+                <span>Users / Staff: <strong>{calcUsers}</strong></span>
+                <input
+                  type="range"
+                  min={5}
+                  max={200}
+                  step={5}
+                  value={calcUsers}
+                  onChange={(e) => setCalcUsers(Number(e.target.value))}
+                />
+              </label>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12.5 }}>
+                <span>Billing Cycle</span>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button
+                    type="button"
+                    className={`sa-btn ${calcCycle === "monthly" ? "sa-btn-primary" : "sa-btn-secondary"}`}
+                    onClick={() => setCalcCycle("monthly")}
+                  >
+                    Monthly
+                  </button>
+                  <button
+                    type="button"
+                    className={`sa-btn ${calcCycle === "annual" ? "sa-btn-primary" : "sa-btn-secondary"}`}
+                    onClick={() => setCalcCycle("annual")}
+                  >
+                    Annual (-20%)
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              {CALC_FEATURES.map((feat) => {
+                const active = calcSelectedFeatures.includes(feat.id);
+                return (
+                  <button
+                    key={feat.id}
+                    type="button"
+                    className={`sa-btn ${active ? "sa-btn-primary" : "sa-btn-secondary"}`}
+                    style={{ fontSize: 12 }}
+                    onClick={() =>
+                      setCalcSelectedFeatures((prev) =>
+                        prev.includes(feat.id) ? prev.filter((id) => id !== feat.id) : [...prev, feat.id]
+                      )
+                    }
+                  >
+                    {active ? "✓ " : "+ "}
+                    {feat.label} (₹{feat.price}/mo)
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
 
       {saveBanner && (
         <div

@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { Moon, Sun } from "lucide-react";
 import "../../styles/superAdmin.css";
 import { ErrorBoundary } from "../../common/ErrorBoundary";
 import PirnavBrandMark, { PIRNAV_BRAND } from "../../components/public/PirnavBrandMark";
@@ -22,6 +23,15 @@ const NotificationsModule = lazy(() => import("../superadmin/NotificationsModule
 const SystemHealthModule = lazy(() => import("../superadmin/SystemHealthModule"));
 const SupportModule = lazy(() => import("../superadmin/SupportModule"));
 const SettingsModule = lazy(() => import("../superadmin/SettingsModule"));
+
+const SA_THEME_STORAGE_KEY = "pirnav-super-admin-theme";
+const readSuperAdminTheme = () => {
+  try {
+    return window.localStorage.getItem(SA_THEME_STORAGE_KEY) === "dark" ? "dark" : "light";
+  } catch {
+    return "light";
+  }
+};
 
 const NAV_ITEMS = [
   { id: "dashboard", label: "Platform Dashboard", path: "/super-admin/dashboard" },
@@ -59,9 +69,18 @@ export default function SuperAdminPortalPage({ session, onLogout, onLoginSuccess
   const [showPassword, setShowPassword] = useState(false);
   const [loginError, setLoginError] = useState("");
   const [loginBusy, setLoginBusy] = useState(false);
+  const [superAdminTheme, setSuperAdminTheme] = useState(readSuperAdminTheme);
 
   const activeSection = resolveSectionFromPath(location.pathname);
   const isSuperAdmin = isAllowedForRoute(session, "/super-admin");
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SA_THEME_STORAGE_KEY, superAdminTheme);
+    } catch {
+      // Keep the in-memory theme usable if storage is unavailable.
+    }
+  }, [superAdminTheme]);
 
   useEffect(() => {
     if (!sidebarOpen) return;
@@ -197,6 +216,7 @@ export default function SuperAdminPortalPage({ session, onLogout, onLoginSuccess
     return (
       <div
         className="sa-shell"
+        data-sa-theme={superAdminTheme}
         style={{
           minHeight: "100vh",
           display: "flex",
@@ -307,7 +327,7 @@ export default function SuperAdminPortalPage({ session, onLogout, onLoginSuccess
   }
 
   return (
-    <div className="sa-shell">
+    <div className="sa-shell" data-sa-theme={superAdminTheme}>
       {sidebarOpen && (
         <div
           role="presentation"
@@ -326,7 +346,7 @@ export default function SuperAdminPortalPage({ session, onLogout, onLoginSuccess
           <span>{PIRNAV_BRAND.name} Super Admin</span>
         </div>
 
-        <nav className="sa-nav" aria-label="Super Admin modules">
+        <nav className="sa-nav" aria-label="Super Admin modules" tabIndex={0}>
           {NAV_ITEMS.map((item) => (
             <button
               key={item.id}
@@ -364,12 +384,20 @@ export default function SuperAdminPortalPage({ session, onLogout, onLoginSuccess
             >
               {sidebarOpen ? "✕" : "☰"}
             </button>
-            <span style={{ fontWeight: 700, fontSize: 14, color: "#cbd5e1" }}>
+            <span style={{ fontWeight: 700, fontSize: 14, color: "var(--sa-header)" }}>
               {PIRNAV_BRAND.company} · Platform Control Panel
             </span>
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <div className="sa-theme-switch" role="group" aria-label="Super Admin color theme">
+              <button type="button" className={`sa-theme-option ${superAdminTheme === "light" ? "selected" : ""}`} aria-pressed={superAdminTheme === "light"} onClick={() => setSuperAdminTheme("light")}>
+                <Sun size={15} aria-hidden="true" /><span>Light</span>
+              </button>
+              <button type="button" className={`sa-theme-option ${superAdminTheme === "dark" ? "selected" : ""}`} aria-pressed={superAdminTheme === "dark"} onClick={() => setSuperAdminTheme("dark")}>
+                <Moon size={15} aria-hidden="true" /><span>Dark</span>
+              </button>
+            </div>
             <span className={`sa-badge ${isSuperAdmin ? "sa-badge-active" : "sa-badge-pending"}`}>
               {isSuperAdmin
                 ? `Signed in: ${session?.rawRole || session?.role}`

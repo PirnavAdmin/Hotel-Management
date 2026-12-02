@@ -39,15 +39,15 @@ export default function DashboardModule({ onNavigateModule }) {
         : null;
 
   const kpis = [
-    { label: "Total Tenants", value: formatCount(data?.totalTenants), hint: "Organizations" },
-    { label: "Active Tenants", value: formatCount(activeTenants), hint: "Non-suspended orgs" },
-    { label: "Suspended Tenants", value: formatCount(data?.suspendedTenants), hint: "Compliance / hold" },
-    { label: "Active Restaurants", value: formatCount(data?.activeRestaurants), hint: "Live brands" },
-    { label: "Total Branches", value: formatCount(data?.totalBranches), hint: "POS locations" },
-    { label: "Total Registrations", value: formatCount(totalRegistrations), hint: "All onboarding requests" },
-    { label: "Pending Registrations", value: formatCount(data?.pendingRegistrations), hint: "Awaiting review" },
-    { label: "Approved Registrations", value: formatCount(approvalStats?.approved), hint: "Approved onboarding" },
-    { label: "Active Subscriptions", value: formatCount(data?.activeSubscriptions), hint: "Active & trial" },
+    { label: "Total Tenants", value: formatCount(data?.totalTenants), hint: "Organizations", moduleId: "tenants" },
+    { label: "Active Tenants", value: formatCount(activeTenants), hint: "Non-suspended orgs", moduleId: "tenants" },
+    { label: "Suspended Tenants", value: formatCount(data?.suspendedTenants), hint: "Compliance / hold", moduleId: "tenants" },
+    { label: "Active Restaurants", value: formatCount(data?.activeRestaurants), hint: "Live brands", moduleId: "restaurants" },
+    { label: "Total Branches", value: formatCount(data?.totalBranches), hint: "POS locations", moduleId: "branches" },
+    { label: "Total Registrations", value: formatCount(totalRegistrations), hint: "All onboarding requests", moduleId: "registrations" },
+    { label: "Pending Registrations", value: formatCount(data?.pendingRegistrations), hint: "Awaiting review", moduleId: "registrations" },
+    { label: "Approved Registrations", value: formatCount(approvalStats?.approved), hint: "Approved onboarding", moduleId: "registrations" },
+    { label: "Active Subscriptions", value: formatCount(data?.activeSubscriptions), hint: "Active & trial", moduleId: "subscriptions" },
     {
       label: "Monthly Recurring Revenue",
       value:
@@ -55,6 +55,7 @@ export default function DashboardModule({ onNavigateModule }) {
           ? `₹${Number(data.monthlyRecurringRevenue).toLocaleString("en-IN")}`
           : "Unavailable",
       hint: "SaaS MRR (API summary)",
+      moduleId: "billing",
     },
   ];
 
@@ -97,17 +98,28 @@ export default function DashboardModule({ onNavigateModule }) {
 
       <div className="sa-kpi-grid">
         {kpis.map((kpi, idx) => (
-          <div key={kpi.label} className="sa-card sa-kpi-card" style={{ "--sa-stagger": idx }}>
+          <button
+            key={kpi.label}
+            type="button"
+            className="sa-card sa-kpi-card"
+            style={{ "--sa-stagger": idx, cursor: "pointer", textAlign: "left", width: "100%" }}
+            onClick={() => onNavigateModule?.(kpi.moduleId)}
+          >
             <div className="sa-kpi-label">{kpi.label}</div>
             {state.loading ? (
               <div className="sa-skeleton" style={{ width: "55%", height: 28, marginBottom: 4 }} />
             ) : (
-              <div className="sa-kpi-value" style={kpi.value === "Unavailable" ? { fontSize: 16, color: "#94a3b8" } : undefined}>
+              <div className="sa-kpi-value" style={kpi.value === "Unavailable" ? { fontSize: 16 } : undefined}>
                 {kpi.value}
               </div>
             )}
-            <div style={{ fontSize: 11.5, color: "#64748b", marginTop: 4 }}>{kpi.hint}</div>
+<<<<<<< HEAD
+            <div style={{ fontSize: 11.5, color: "var(--sa-support)", marginTop: 4 }}>{kpi.hint}</div>
           </div>
+=======
+            <div style={{ fontSize: 11.5, color: "#64748b", marginTop: 4 }}>{kpi.hint}</div>
+          </button>
+>>>>>>> 78c951f9158070cfa3cbb38eb0835a0f1d9f92ab
         ))}
       </div>
 
@@ -118,7 +130,7 @@ export default function DashboardModule({ onNavigateModule }) {
               {mrrSeries ? "Monthly Recurring Revenue Trend" : "Tenant & Subscription Footprint"}
             </h2>
             {data?.monthlyRecurringRevenue !== undefined && (
-              <span style={{ fontSize: 12.5, color: "#6dc7d3", fontWeight: 700 }}>
+              <span style={{ fontSize: 12.5, color: "var(--sa-primary)", fontWeight: 700 }}>
                 MRR: ₹{Number(data.monthlyRecurringRevenue || 0).toLocaleString("en-IN")}
               </span>
             )}
@@ -131,7 +143,7 @@ export default function DashboardModule({ onNavigateModule }) {
                 const pct = Math.max(8, Math.round((Number(pt.amount || pt.value || 0) / maxVal) * 100));
                 return (
                   <div key={pt.label || idx} className="sa-chart-col" style={{ "--sa-stagger": idx }}>
-                    <span style={{ fontSize: 11, color: "#cbd5e1", fontWeight: 600 }}>
+                    <span style={{ fontSize: 11, color: "var(--sa-chart-label)", fontWeight: 600 }}>
                       ₹{Number(pt.amount || pt.value || 0).toLocaleString("en-IN")}
                     </span>
                     <div className="sa-chart-bar" style={{ height: `${pct}%` }} />
@@ -146,7 +158,7 @@ export default function DashboardModule({ onNavigateModule }) {
                 const pct = Math.max(8, Math.round((item.value / footprintMax) * 100));
                 return (
                   <div key={item.label} className="sa-chart-col" style={{ "--sa-stagger": idx }}>
-                    <span style={{ fontSize: 11.5, color: "#cbd5e1", fontWeight: 700 }}>{item.value}</span>
+                    <span style={{ fontSize: 11.5, color: "var(--sa-chart-label)", fontWeight: 700 }}>{item.value}</span>
                     <div className="sa-chart-bar" style={{ height: `${pct}%` }} />
                     <span className="sa-chart-bar-label">{item.label}</span>
                   </div>
@@ -154,11 +166,11 @@ export default function DashboardModule({ onNavigateModule }) {
               })}
             </div>
           ) : (
-            <p style={{ margin: "16px 0 0", color: "#94a3b8", fontSize: 13.5 }}>
+            <p style={{ margin: "16px 0 0", color: "var(--sa-support)", fontSize: 13.5 }}>
               Analytics render from live backend data once authenticated as PlatformSuperAdmin.
             </p>
           )}
-          <p style={{ margin: "12px 0 0", color: "#94a3b8", fontSize: 12 }}>
+          <p style={{ margin: "12px 0 0", color: "var(--sa-support)", fontSize: 12 }}>
             Note: Historical tenant growth &amp; expired/cancelled subscription time-series are not provided by the summary API; only live summary counts are shown.
           </p>
         </section>
@@ -169,14 +181,14 @@ export default function DashboardModule({ onNavigateModule }) {
             <div style={{ display: "grid", gap: 14 }}>
               {[
                 { label: "Pending Review", count: Number(approvalStats.pending || 0), color: "#f59e0b" },
-                { label: "Approved Tenants", count: Number(approvalStats.approved || 0), color: "#22c55e" },
+                { label: "Approved Tenants", count: Number(approvalStats.approved || 0), color: "#1e3a8a" },
                 { label: "Rejected Requests", count: Number(approvalStats.rejected || 0), color: "#ef4444" },
               ].map((stage) => {
                 const pct = Math.round((stage.count / approvalTotal) * 100);
                 return (
                   <div key={stage.label} className="sa-pipeline-row">
                     <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
-                      <span style={{ color: "#cbd5e1" }}>{stage.label}</span>
+                      <span style={{ color: "var(--sa-card-title)" }}>{stage.label}</span>
                       <strong>
                         {stage.count} ({pct}%)
                       </strong>
@@ -192,7 +204,7 @@ export default function DashboardModule({ onNavigateModule }) {
               })}
             </div>
           ) : (
-            <p style={{ margin: 0, color: "#94a3b8", fontSize: 13.5 }}>
+            <p style={{ margin: 0, color: "var(--sa-support)", fontSize: 13.5 }}>
               Approval pipeline statistics appear once the backend dashboard summary endpoint is connected.
             </p>
           )}
@@ -259,7 +271,7 @@ export default function DashboardModule({ onNavigateModule }) {
       <section className="sa-card" aria-label="Recent platform activities">
         <h2 style={{ margin: "0 0 12px", fontSize: 16, fontWeight: 700 }}>Recent Platform Activity Timeline</h2>
         {activities.length === 0 ? (
-          <p style={{ margin: 0, color: "#94a3b8", fontSize: 13.5 }}>
+          <p style={{ margin: 0, color: "var(--sa-support)", fontSize: 13.5 }}>
             No live platform activity events available yet.
           </p>
         ) : (
@@ -267,9 +279,9 @@ export default function DashboardModule({ onNavigateModule }) {
             {activities.map((act, idx) => (
               <div key={act.id || idx} className="sa-timeline-item">
                 <div>
-                  <div style={{ fontWeight: 600, color: "#f8fafc" }}>{act.description || act.action}</div>
+                  <div style={{ fontWeight: 600, color: "var(--sa-text)" }}>{act.description || act.action}</div>
                   {act.createdAt && (
-                    <div style={{ fontSize: 11.5, color: "#94a3b8", marginTop: 2 }}>
+                    <div style={{ fontSize: 11.5, color: "var(--sa-support)", marginTop: 2 }}>
                       {new Date(act.createdAt).toLocaleString()}
                     </div>
                   )}

@@ -14,8 +14,13 @@ namespace HMS.Controllers;
 [Tags("Payments")]
 public class PaymentsController : ControllerBase
 {
+<<<<<<< HEAD
     private const string PaymentViewRoles = "Admin,Super Admin,SuperAdmin,PlatformSuperAdmin,RestaurantOwner,RestaurantAdmin,Manager,Branch Manager,Cashier,POS Cashier,User POS";
     private const string PaymentAdminOnlyRoles = "Admin,Super Admin,SuperAdmin,PlatformSuperAdmin,RestaurantOwner,RestaurantAdmin,Manager,Branch Manager";
+=======
+    private const string PaymentViewRoles = "Admin,Super Admin,SuperAdmin,PlatformSuperAdmin,RestaurantOwner,RestaurantAdmin,Manager,Branch Manager,BranchManager,Cashier,POS Cashier,User POS";
+    private const string PaymentAdminOnlyRoles = "Admin,Super Admin,SuperAdmin,PlatformSuperAdmin,RestaurantOwner,RestaurantAdmin,Manager,Branch Manager,BranchManager";
+>>>>>>> 97ec9450958332d469fca05206bb001040980167
 
     private readonly ReportingExportService _reportingExportService;
     private readonly ExportService _exportService;
