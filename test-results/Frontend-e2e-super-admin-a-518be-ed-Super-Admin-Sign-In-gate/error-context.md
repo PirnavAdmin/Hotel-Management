@@ -6,8 +6,8 @@
 
 # Test info
 
-- Name: Frontend\e2e\staging-integration.spec.js >> 4. Authenticated POS tests >> POS login, menu load, and settlement UI readiness
-- Location: Frontend\e2e\staging-integration.spec.js:94:3
+- Name: Frontend\e2e\super-admin-audit.spec.js >> Phase 3.43 – Super Admin Portal QA >> Unauthenticated visitor sees dedicated Super Admin Sign In gate
+- Location: Frontend\e2e\super-admin-audit.spec.js:275:3
 
 # Error details
 

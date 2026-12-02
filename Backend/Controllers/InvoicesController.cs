@@ -20,9 +20,9 @@ namespace HMS.Controllers;
 [Tags("Invoices", "Admin")]
 public class InvoicesController : ControllerBase
 {
-    private const string InvoiceBillingRoles = "Admin,Super Admin,SuperAdmin,Manager,Branch Manager,Cashier,POS Cashier,User POS";
-    private const string InvoiceInquiryRoles = "Admin,Super Admin,SuperAdmin,Manager,Branch Manager,Cashier,POS Cashier,User POS,Waiter";
-    private const string InvoiceAdminOnlyRoles = "Admin,Super Admin,SuperAdmin,Manager,Branch Manager";
+    private const string InvoiceBillingRoles = "Admin,Super Admin,SuperAdmin,PlatformSuperAdmin,RestaurantOwner,RestaurantAdmin,Manager,Branch Manager,BranchManager,Cashier,POS Cashier,User POS";
+    private const string InvoiceInquiryRoles = "Admin,Super Admin,SuperAdmin,PlatformSuperAdmin,RestaurantOwner,RestaurantAdmin,Manager,Branch Manager,BranchManager,Cashier,POS Cashier,User POS,Waiter";
+    private const string InvoiceAdminOnlyRoles = "Admin,Super Admin,SuperAdmin,PlatformSuperAdmin,RestaurantOwner,RestaurantAdmin,Manager,Branch Manager,BranchManager";
 
     private readonly AppDbContext _context;
     private readonly SpService _spService;

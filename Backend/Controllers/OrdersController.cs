@@ -1124,7 +1124,7 @@ public class OrdersController : ControllerBase
         });
     }
 
-    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Admin,Super Admin,SuperAdmin,PlatformSuperAdmin,RestaurantOwner,Manager,Branch Manager,Cashier,POS Cashier")]
+    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Admin,Super Admin,SuperAdmin,PlatformSuperAdmin,RestaurantOwner,RestaurantAdmin,Manager,Branch Manager,BranchManager,Cashier,POS Cashier,User POS")]
     [HttpPost("self-service/{id:long}/confirm-payment")]
     public async Task<IActionResult> ConfirmSelfServicePayment(
         long id,
