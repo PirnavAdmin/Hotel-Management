@@ -149,10 +149,6 @@ export default function RestaurantRegisterPage() {
             aria-label={`${PIRNAV_BRAND.name} Home`}
           >
             <PirnavBrandMark />
-            <span className="saas-auth-brand-text">
-              <span>{PIRNAV_BRAND.name}</span>
-              <span className="saas-auth-brand-sub">{PIRNAV_BRAND.company}</span>
-            </span>
           </button>
 
           <div className="saas-auth-header-actions">
@@ -172,14 +168,14 @@ export default function RestaurantRegisterPage() {
           </div>
         </div>
       </header>
-      <main className="saas-section saas-auth-main">
+      <main className="saas-section saas-auth-main" style={{ padding: "18px 20px" }}>
         <div className="saas-container" style={{ maxWidth: 880 }}>
-          <div className="saas-section-header" style={{ marginBottom: 32 }}>
+          <div className="saas-section-header" style={{ marginBottom: 14 }}>
             <span className="saas-eyebrow">PIRNAV Restaurant Onboarding</span>
-            <h1 className="saas-h1" style={{ fontSize: "clamp(28px, 3.8vw, 42px)" }}>
+            <h1 className="saas-h1" style={{ fontSize: "clamp(22px, 2.8vw, 28px)", margin: "6px 0 4px" }}>
               Register Your Restaurant Organization
             </h1>
-            <p className="saas-lead">
+            <p className="saas-lead" style={{ fontSize: 13.5, margin: 0 }}>
               Register your Organization, Restaurant Brand, and Primary Branch before your first
               restaurant login. New registrations enter review before tenant activation.
             </p>
