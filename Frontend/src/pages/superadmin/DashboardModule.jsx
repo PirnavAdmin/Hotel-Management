@@ -274,7 +274,10 @@ export default function DashboardModule({ onNavigateModule }) {
             {activities.map((act, idx) => (
               <div key={act.id || idx} className="sa-timeline-item">
                 <div>
-                  <div style={{ fontWeight: 600, color: "var(--sa-text)" }}>{act.description || act.action}</div>
+                  <div style={{ fontWeight: 600, color: "var(--sa-text)" }}>
+                    {String(act.description || act.action || "")
+                      .replace(/├óÔé¼ÔÇØ|â€”/g, "—")}
+                  </div>
                   {act.createdAt && (
                     <div style={{ fontSize: 11.5, color: "var(--sa-support)", marginTop: 2 }}>
                       {new Date(act.createdAt).toLocaleString()}

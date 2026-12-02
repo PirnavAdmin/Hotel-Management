@@ -14,7 +14,7 @@ export default function PirnavBrandMark({
   badgeClassName = "saas-brand-mark",
   officialLogo = false,
 }) {
-  if (officialLogo || PIRNAV_BRAND.logoSrc) {
+  if (officialLogo || (!compact && PIRNAV_BRAND.logoSrc)) {
     return (
       <span className={`${badgeClassName} saas-brand-image`}>
         <img
