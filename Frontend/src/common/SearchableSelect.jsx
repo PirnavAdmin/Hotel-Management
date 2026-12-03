@@ -131,7 +131,7 @@ export default function SearchableSelect({
     <button id={id} className={`searchable-select-trigger ${className || ""}`} style={style} type="button" title={title} aria-label={ariaLabel} aria-haspopup="listbox" aria-expanded={open} disabled={disabled} onClick={() => setOpen((current) => !current)} onKeyDown={(event) => { if (event.key === "ArrowDown" && !open) { event.preventDefault(); setOpen(true); } }}>
       <span className={selected || value ? "" : "searchable-select-placeholder"}>{(selected?.label ?? value) || placeholder}</span><ChevronDown size={15} aria-hidden="true" />
     </button>
-    {open && position && createPortal(<div className="searchable-select-popover" ref={popoverRef} style={position} role="dialog" aria-label={ariaLabel ? `${ariaLabel} options` : "Select options"}>
+    {open && position && createPortal(<div className="searchable-select-popover" data-superadmin-modal-theme={document.querySelector(".superadmin-modal-overlay")?.getAttribute("data-sa-theme") || undefined} ref={popoverRef} style={position} role="dialog" aria-label={ariaLabel ? `${ariaLabel} options` : "Select options"}>
       <label className="searchable-select-search"><Search size={14} aria-hidden="true" /><input ref={searchRef} type="search" placeholder={searchPlaceholder} value={query} aria-label={`Search ${ariaLabel || "options"}`} onChange={(event) => { setQuery(event.target.value); setActive(-1); }} onKeyDown={(event) => {
         if (event.key === "ArrowDown" && count) { event.preventDefault(); setActive(0); }
         if (event.key === "ArrowUp" && count) { event.preventDefault(); setActive(count - 1); }

@@ -377,8 +377,25 @@ export default function TenantsModule({ focusContext = null, onClearFocus, onNav
         isOpen={wizardOpen}
         title={editingTenant ? "Edit Tenant" : `Create Tenant Wizard (Step ${wizardStep} of 2)`}
         onClose={() => setWizardOpen(false)}
+        footer={(
+          <>
+            <button type="button" className="sa-btn sa-btn-secondary" onClick={() => setWizardOpen(false)}>Cancel</button>
+            {wizardStep === 1 ? (
+              <button type="button" className="sa-btn sa-btn-primary" onClick={() => setWizardStep(2)}>
+                Next: Restaurant &amp; Branch
+              </button>
+            ) : (
+              <>
+                <button type="button" className="sa-btn sa-btn-secondary" onClick={() => setWizardStep(1)}>Back</button>
+                <button type="submit" form="tenant-wizard-form" className="sa-btn sa-btn-primary" disabled={busy}>
+                  {busy ? "Saving..." : editingTenant ? "Save Tenant" : "Create Tenant"}
+                </button>
+              </>
+            )}
+          </>
+        )}
       >
-        <form onSubmit={handleWizardSubmit}>
+        <form id="tenant-wizard-form" onSubmit={handleWizardSubmit}>
           {wizardStep === 1 ? (
             <div className="sa-form-grid">
               <div className="sa-field sa-field-full">
@@ -422,11 +439,6 @@ export default function TenantsModule({ focusContext = null, onClearFocus, onNav
                   onChange={(e) => setWizardForm((p) => ({ ...p, phone: e.target.value }))}
                   placeholder="e.g. +91 98765 43210"
                 />
-              </div>
-              <div className="sa-field sa-field-full" style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
-                <button type="button" className="sa-btn sa-btn-primary" onClick={() => setWizardStep(2)}>
-                  Next: Restaurant &amp; Branch
-                </button>
               </div>
             </div>
           ) : (
@@ -473,14 +485,6 @@ export default function TenantsModule({ focusContext = null, onClearFocus, onNav
                   />
                 </div>
               )}
-              <div className="sa-field sa-field-full" style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                <button type="button" className="sa-btn sa-btn-secondary" onClick={() => setWizardStep(1)}>
-                  Back
-                </button>
-                <button type="submit" className="sa-btn sa-btn-primary" disabled={busy}>
-                  {busy ? "Saving..." : editingTenant ? "Save Tenant" : "Create Tenant"}
-                </button>
-              </div>
             </div>
           )}
         </form>
