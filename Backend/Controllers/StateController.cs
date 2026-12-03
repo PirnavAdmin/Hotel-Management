@@ -32,6 +32,7 @@ public class StateController : ControllerBase
     private readonly ITableLockService _tableLockService;
     private readonly ISseBroadcaster _sseBroadcaster;
     private readonly IRealtimeSyncService _realtimeSync;
+    private readonly WorkspaceContextService? _workspaceContext;
     private readonly ILogger<StateController> _logger;
 
     public StateController(
@@ -45,7 +46,8 @@ public class StateController : ControllerBase
         ITableLockService tableLockService,
         ISseBroadcaster sseBroadcaster,
         IRealtimeSyncService realtimeSync,
-        ILogger<StateController> logger)
+        ILogger<StateController> logger,
+        WorkspaceContextService? workspaceContext = null)
     {
         _context = context;
         _spService = spService;
@@ -58,6 +60,7 @@ public class StateController : ControllerBase
         _sseBroadcaster = sseBroadcaster;
         _realtimeSync = realtimeSync;
         _logger = logger;
+        _workspaceContext = workspaceContext;
     }
 
     /// <summary>
@@ -177,7 +180,18 @@ public class StateController : ControllerBase
             });
 
             var pastOrders = new List<object>();
-            var restaurantSettings = await _settingsService.GetSettingsAsync();
+            RestaurantSettingsDto? restaurantSettings = null;
+            if (User?.Identity?.IsAuthenticated == true && _workspaceContext != null)
+            {
+                var resolution = await _workspaceContext.ResolveActiveWorkspaceAsync(User);
+                if (resolution.Success && resolution.Scope != null)
+                {
+                    restaurantSettings = await _settingsService.GetSettingsAsync(
+                        resolution.Scope.RestaurantKey,
+                        resolution.Scope.BranchId,
+                        resolution.Scope);
+                }
+            }
             var activeTableLocks = _tableLockService.GetAllActiveLocks();
 
             var stateData = new
@@ -222,14 +236,32 @@ public class StateController : ControllerBase
     }
 
     /// <summary>
-    /// Synchronizes POS client changes to the database and broadcasts to all connected clients.
+    /// Synchronizes POS client changes to the database and broadcasts to scoped branch clients.
     /// </summary>
+    [Authorize]
     [HttpPost("sync")]
     public async Task<IActionResult> SyncState([FromBody] JsonElement syncPayload)
     {
         try
         {
             _logger.LogInformation("Processing POS sync payload.");
+
+            if (_workspaceContext == null)
+            {
+                return StatusCode(500, new { success = false, message = "Workspace context service is unavailable." });
+            }
+
+            var workspaceResolution = await _workspaceContext.ResolveActiveWorkspaceAsync(User);
+            if (!workspaceResolution.Success || workspaceResolution.Scope == null)
+            {
+                return StatusCode(workspaceResolution.StatusCode, new
+                {
+                    success = false,
+                    message = workspaceResolution.ErrorMessage ?? "Unauthorized workspace access."
+                });
+            }
+
+            var activeScope = workspaceResolution.Scope;
 
             bool hasSettings = false;
             bool hasInv = false;
@@ -249,18 +281,39 @@ public class StateController : ControllerBase
                     var settingsDto = JsonSerializer.Deserialize<RestaurantSettingsDto>(settingsElement.GetRawText(), options);
                     if (settingsDto != null && !string.IsNullOrWhiteSpace(settingsDto.RestaurantName))
                     {
-                        _logger.LogInformation("Syncing restaurant settings via /api/sync. Restaurant Name: {Name}", settingsDto.RestaurantName);
-                        var savedSettings = await _settingsService.SaveSettingsAsync(settingsDto);
-                        await _realtimeSync.PublishAsync(new RealtimeEvent
+                        if (!string.IsNullOrWhiteSpace(settingsDto.RestaurantId) &&
+                            (!WorkspaceContextService.TryParseRestaurantId(settingsDto.RestaurantId, out long? bodyRestId) ||
+                             !bodyRestId.HasValue ||
+                             bodyRestId.Value != activeScope.RestaurantId))
                         {
-                            EventType = "restaurantSetting:updated",
-                            Module = "Settings",
-                            Action = "updated",
-                            BranchId = 1,
-                            RecordId = "1",
-                            Data = savedSettings
-                        });
-                        await _sseBroadcaster.BroadcastAsync("restaurantSetting:updated", savedSettings);
+                            return StatusCode(403, new
+                            {
+                                success = false,
+                                message = "You are not authorized to sync settings for the specified restaurantId."
+                            });
+                        }
+
+                        _logger.LogInformation("Syncing restaurant settings via /api/sync for {RestaurantKey}.", activeScope.RestaurantKey);
+                        var savedSettings = await _settingsService.SaveSettingsAsync(
+                            settingsDto,
+                            activeScope.RestaurantKey,
+                            activeScope.BranchId,
+                            activeScope.OrganizationId,
+                            User.FindFirstValue(ClaimTypes.Name) ?? activeScope.UserId.ToString());
+
+                        if (activeScope.BranchId > 0)
+                        {
+                            await _realtimeSync.PublishAsync(new RealtimeEvent
+                            {
+                                EventType = "restaurantSetting:updated",
+                                Module = "Settings",
+                                Action = "updated",
+                                BranchId = activeScope.BranchId,
+                                RecordId = activeScope.RestaurantKey,
+                                Data = savedSettings
+                            });
+                            await _sseBroadcaster.BroadcastAsync("restaurantSetting:updated", savedSettings, activeScope.BranchId);
+                        }
                     }
                 }
 
@@ -298,17 +351,16 @@ public class StateController : ControllerBase
                 }
             }
 
-            // Only broadcast meaningful synchronized changes (settings, locks, inventory)
-            // Do NOT broadcast raw local client table/menu/staff array dumps which cause client infinite feedback loops
-            if (hasSettings || hasInv || hasLocks)
+            // Only broadcast meaningful synchronized changes (settings, locks, inventory) to the caller's branch
+            if ((hasSettings || hasInv || hasLocks) && activeScope.BranchId > 0)
             {
-                await _sseBroadcaster.BroadcastAsync("SYNC", syncPayload);
+                await _sseBroadcaster.BroadcastAsync("SYNC", syncPayload, activeScope.BranchId);
                 await _realtimeSync.PublishAsync(new RealtimeEvent
                 {
                     EventType = "state:synced",
                     Module = "State",
                     Action = "synced",
-                    BranchId = 1,
+                    BranchId = activeScope.BranchId,
                     Data = syncPayload
                 });
             }

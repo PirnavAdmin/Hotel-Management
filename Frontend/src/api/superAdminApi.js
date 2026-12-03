@@ -187,7 +187,7 @@ export async function apiSaveRolePermissions(roleKey, permissionsPayload) {
   return wrapSuperAdminResponse(res, endpoint, "save role permissions");
 }
 
-// 7. Subscription Management
+// 7. Subscription Management, Plan Catalog & Custom Pricing
 export async function apiGetSubscriptions(params = {}) {
   const endpoint = `/api/v1/super-admin/subscriptions${buildQuery(params)}`;
   const res = await apiClient(endpoint);
@@ -198,6 +198,54 @@ export async function apiUpdateTenantSubscription(subscriptionId, payload) {
   const endpoint = `/api/v1/super-admin/subscriptions/${encodeURIComponent(subscriptionId)}`;
   const res = await apiClient(endpoint, { method: "PUT", body: JSON.stringify(payload) });
   return wrapSuperAdminResponse(res, endpoint, "update subscription plan");
+}
+
+export async function apiGetSubscriptionPlans(params = {}) {
+  const endpoint = `/api/v1/super-admin/plans${buildQuery(params)}`;
+  const res = await apiClient(endpoint);
+  return wrapSuperAdminResponse(res, "/api/v1/super-admin/plans", "subscription plans");
+}
+
+export async function apiCreateSubscriptionPlan(payload) {
+  const endpoint = "/api/v1/super-admin/plans";
+  const res = await apiClient(endpoint, { method: "POST", body: JSON.stringify(payload) });
+  return wrapSuperAdminResponse(res, endpoint, "create subscription plan");
+}
+
+export async function apiUpdateSubscriptionPlan(planId, payload) {
+  const endpoint = `/api/v1/super-admin/plans/${encodeURIComponent(planId)}`;
+  const res = await apiClient(endpoint, { method: "PUT", body: JSON.stringify(payload) });
+  return wrapSuperAdminResponse(res, endpoint, "update subscription plan");
+}
+
+export async function apiSetSubscriptionPlanStatus(planId, payload) {
+  const endpoint = `/api/v1/super-admin/plans/${encodeURIComponent(planId)}/status`;
+  const res = await apiClient(endpoint, { method: "PATCH", body: JSON.stringify(payload) });
+  return wrapSuperAdminResponse(res, endpoint, "update subscription plan status");
+}
+
+export async function apiGetCustomPricingQuotes(params = {}) {
+  const endpoint = `/api/v1/super-admin/custom-pricing${buildQuery(params)}`;
+  const res = await apiClient(endpoint);
+  return wrapSuperAdminResponse(res, "/api/v1/super-admin/custom-pricing", "custom pricing quotes");
+}
+
+export async function apiCreateCustomPricingQuote(payload) {
+  const endpoint = "/api/v1/super-admin/custom-pricing";
+  const res = await apiClient(endpoint, { method: "POST", body: JSON.stringify(payload) });
+  return wrapSuperAdminResponse(res, endpoint, "create custom pricing quote");
+}
+
+export async function apiUpdateCustomPricingQuote(quoteId, payload) {
+  const endpoint = `/api/v1/super-admin/custom-pricing/${encodeURIComponent(quoteId)}`;
+  const res = await apiClient(endpoint, { method: "PUT", body: JSON.stringify(payload) });
+  return wrapSuperAdminResponse(res, endpoint, "update custom pricing quote");
+}
+
+export async function apiSetCustomPricingQuoteStatus(quoteId, payload) {
+  const endpoint = `/api/v1/super-admin/custom-pricing/${encodeURIComponent(quoteId)}/status`;
+  const res = await apiClient(endpoint, { method: "PATCH", body: JSON.stringify(payload) });
+  return wrapSuperAdminResponse(res, endpoint, "update custom pricing quote status");
 }
 
 // 8. SaaS Billing Management

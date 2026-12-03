@@ -2496,6 +2496,65 @@ public static class DbInitializer
                 PRIMARY KEY (`support_ticket_note_id`),
                 KEY `ix_support_ticket_notes_ticket` (`support_ticket_id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+        SafeExecuteSql(conn, @"
+            CREATE TABLE IF NOT EXISTS `subscription_plans` (
+                `subscription_plan_id` BIGINT NOT NULL AUTO_INCREMENT,
+                `plan_key` VARCHAR(60) NOT NULL,
+                `plan_name` VARCHAR(100) NOT NULL,
+                `description` VARCHAR(500) NULL,
+                `monthly_price_inr` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+                `annual_price_inr` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+                `annual_discount_percent` DECIMAL(5,2) NOT NULL DEFAULT 20.00,
+                `branch_limit` INT NOT NULL DEFAULT 1,
+                `user_limit` INT NOT NULL DEFAULT 15,
+                `trial_days` INT NOT NULL DEFAULT 14,
+                `enabled_modules_json` TEXT NULL,
+                `is_custom` TINYINT(1) NOT NULL DEFAULT 0,
+                `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+                `display_order` INT NOT NULL DEFAULT 0,
+                `created_by_user_id` BIGINT NULL,
+                `updated_by_user_id` BIGINT NULL,
+                `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+                `updated_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+                PRIMARY KEY (`subscription_plan_id`),
+                UNIQUE KEY `ux_subscription_plans_plan_key` (`plan_key`),
+                KEY `ix_subscription_plans_active_order` (`is_active`, `display_order`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+        SafeExecuteSql(conn, @"
+            CREATE TABLE IF NOT EXISTS `custom_pricing_quotes` (
+                `custom_pricing_quote_id` BIGINT NOT NULL AUTO_INCREMENT,
+                `quote_code` VARCHAR(40) NOT NULL,
+                `organization_id` BIGINT NULL,
+                `base_plan_id` BIGINT NULL,
+                `customer_name` VARCHAR(160) NULL,
+                `contact_email` VARCHAR(150) NULL,
+                `branch_count` INT NOT NULL DEFAULT 1,
+                `user_count` INT NOT NULL DEFAULT 15,
+                `billing_cycle` VARCHAR(20) NOT NULL DEFAULT 'monthly',
+                `selected_addons_json` TEXT NULL,
+                `base_price_inr` DECIMAL(12,2) NOT NULL DEFAULT 1499.00,
+                `extra_branches_cost_inr` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+                `extra_users_cost_inr` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+                `addons_cost_inr` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+                `discount_percent` DECIMAL(5,2) NOT NULL DEFAULT 0.00,
+                `monthly_price_inr` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+                `annual_price_inr` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+                `status` VARCHAR(30) NOT NULL DEFAULT 'Draft',
+                `notes` VARCHAR(1000) NULL,
+                `created_by_user_id` BIGINT NULL,
+                `approved_by_user_id` BIGINT NULL,
+                `approved_at` DATETIME(6) NULL,
+                `expires_at` DATETIME(6) NULL,
+                `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+                `updated_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+                PRIMARY KEY (`custom_pricing_quote_id`),
+                UNIQUE KEY `ux_custom_pricing_quotes_code` (`quote_code`),
+                KEY `ix_cpq_org_status` (`organization_id`, `status`),
+                KEY `ix_cpq_base_plan` (`base_plan_id`),
+                KEY `ix_cpq_status_created` (`status`, `created_at`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+        SafeExecuteSql(conn, "ALTER TABLE `tenant_subscriptions` ADD COLUMN `subscription_plan_id` BIGINT NULL AFTER `organization_id`;");
+        SafeExecuteSql(conn, "ALTER TABLE `tenant_subscriptions` ADD INDEX `ix_tsub_plan_id` (`subscription_plan_id`);");
     }
 
     private static void SafeExecuteSql(DbConnection conn, string sql)
@@ -2705,22 +2764,94 @@ public static class DbInitializer
             }
             if (branchesWithoutCode.Count > 0) context.SaveChanges();
 
+            // Seed persistent subscription plans if missing (never overwrites customized plans)
+            var nowSeed = DateTime.UtcNow;
+            var baselinePlans = new[]
+            {
+                new SubscriptionPlan
+                {
+                    PlanKey = "single-outlet",
+                    PlanName = "Single Outlet",
+                    Description = "Core single-branch restaurant POS, KOT, and QR self-service plan",
+                    MonthlyPriceInr = 2499.00m,
+                    AnnualDiscountPercent = 20.00m,
+                    AnnualPriceInr = 23990.40m,
+                    BranchLimit = 1,
+                    UserLimit = 15,
+                    TrialDays = 14,
+                    EnabledModulesJson = "[\"Dine-In POS\",\"Takeaway\",\"Kitchen KOT\",\"QR Self-Service\"]",
+                    IsCustom = false,
+                    IsActive = true,
+                    DisplayOrder = 1,
+                    CreatedAt = nowSeed,
+                    UpdatedAt = nowSeed
+                },
+                new SubscriptionPlan
+                {
+                    PlanKey = "growth-multi",
+                    PlanName = "Growth Multi-Branch",
+                    Description = "Multi-outlet restaurant plan with centralized reporting and branch management",
+                    MonthlyPriceInr = 4999.00m,
+                    AnnualDiscountPercent = 20.00m,
+                    AnnualPriceInr = 47990.40m,
+                    BranchLimit = 5,
+                    UserLimit = 60,
+                    TrialDays = 14,
+                    EnabledModulesJson = "[\"Dine-In POS\",\"Takeaway\",\"Kitchen KOT\",\"QR Self-Service\",\"Multi-Branch\",\"Centralized Reports\"]",
+                    IsCustom = false,
+                    IsActive = true,
+                    DisplayOrder = 2,
+                    CreatedAt = nowSeed,
+                    UpdatedAt = nowSeed
+                },
+                new SubscriptionPlan
+                {
+                    PlanKey = "enterprise",
+                    PlanName = "Enterprise Chain",
+                    Description = "Multi-brand enterprise hospitality plan with custom RBAC, audit logs, and priority SLA",
+                    MonthlyPriceInr = 0.00m,
+                    AnnualDiscountPercent = 20.00m,
+                    AnnualPriceInr = 0.00m,
+                    BranchLimit = 9999,
+                    UserLimit = 9999,
+                    TrialDays = 14,
+                    EnabledModulesJson = "[\"Dine-In POS\",\"Takeaway\",\"Kitchen KOT\",\"QR Self-Service\",\"Multi-Branch\",\"Multi-Brand\",\"Custom RBAC\",\"Audit Logs\",\"Priority SLA\"]",
+                    IsCustom = true,
+                    IsActive = true,
+                    DisplayOrder = 3,
+                    CreatedAt = nowSeed,
+                    UpdatedAt = nowSeed
+                }
+            };
+
+            foreach (var plan in baselinePlans)
+            {
+                if (!context.SubscriptionPlans.Any(p => p.PlanKey == plan.PlanKey))
+                {
+                    context.SubscriptionPlans.Add(plan);
+                }
+            }
+            context.SaveChanges();
+
             // Seed tenant subscription if empty
             if (!context.TenantSubscriptions.Any())
             {
                 var defaultOrg = context.Organizations.FirstOrDefault();
+                var growthPlan = context.SubscriptionPlans.FirstOrDefault(p => p.PlanKey == "growth-multi");
                 if (defaultOrg != null)
                 {
                     context.TenantSubscriptions.Add(new TenantSubscription
                     {
                         OrganizationId = defaultOrg.OrganizationId,
-                        PlanKey = "growth-multi",
-                        PlanName = "Growth Multi-Branch",
+                        SubscriptionPlanId = growthPlan?.SubscriptionPlanId,
+                        PlanKey = growthPlan?.PlanKey ?? "growth-multi",
+                        PlanName = growthPlan?.PlanName ?? "Growth Multi-Branch",
                         Status = "Active",
                         TrialStatus = "Converted",
-                        BranchLimit = 5,
-                        UserLimit = 60,
-                        MonthlyPriceInr = 4999.00m,
+                        BranchLimit = growthPlan?.BranchLimit ?? 5,
+                        UserLimit = growthPlan?.UserLimit ?? 60,
+                        EnabledModulesJson = growthPlan?.EnabledModulesJson,
+                        MonthlyPriceInr = growthPlan?.MonthlyPriceInr ?? 4999.00m,
                         CurrentPeriodStart = DateTime.UtcNow.AddMonths(-1),
                         CurrentPeriodEnd = DateTime.UtcNow.AddMonths(1),
                         CreatedAt = DateTime.UtcNow,
@@ -2728,6 +2859,20 @@ public static class DbInitializer
                     });
                     context.SaveChanges();
                 }
+            }
+            else
+            {
+                // Safely populate nullable FK where missing without changing existing subscription fields
+                var plansByKey = context.SubscriptionPlans.AsNoTracking().ToDictionary(p => p.PlanKey, p => p.SubscriptionPlanId, StringComparer.OrdinalIgnoreCase);
+                var unlinkedSubs = context.TenantSubscriptions.Where(s => s.SubscriptionPlanId == null).ToList();
+                foreach (var sub in unlinkedSubs)
+                {
+                    if (plansByKey.TryGetValue(sub.PlanKey, out long planId))
+                    {
+                        sub.SubscriptionPlanId = planId;
+                    }
+                }
+                if (unlinkedSubs.Count > 0) context.SaveChanges();
             }
 
             // Seed SaaS billing invoices if empty

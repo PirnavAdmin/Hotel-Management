@@ -31,12 +31,25 @@ public class SuperAdminController : ControllerBase
     private readonly IHostEnvironment? _hostEnvironment;
     private readonly IRealtimeSyncService? _realtimeSync;
 
-    private static readonly Dictionary<string, (string PlanName, int BranchLimit, int UserLimit, decimal MonthlyPriceInr)> PlanCatalog =
+    private static readonly Dictionary<string, decimal> CalculatorAddonRates =
         new(StringComparer.OrdinalIgnoreCase)
         {
-            ["single-outlet"] = ("Single Outlet", 1, 15, 2499m),
-            ["growth-multi"] = ("Growth Multi-Branch", 5, 60, 4999m),
-            ["enterprise"] = ("Enterprise Chain", 9999, 9999, 0m),
+            ["qr-self-service"] = 499m,
+            ["kitchen-kot"] = 599m,
+            ["multi-reports"] = 799m,
+            ["rbac-audit"] = 999m,
+            ["priority-sla"] = 1299m,
+        };
+
+    private static readonly HashSet<string> AllowedQuoteStatuses =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Draft",
+            "Sent",
+            "Approved",
+            "Converted",
+            "Rejected",
+            "Expired"
         };
 
     public SuperAdminController(
@@ -54,6 +67,18 @@ public class SuperAdminController : ControllerBase
     }
 
     private bool UseStoredProcedures => _context.Database.IsRelational() && _spService != null;
+
+    private static bool HasColumn(DbDataReader reader, string col)
+    {
+        for (int i = 0; i < reader.FieldCount; i++)
+        {
+            if (string.Equals(reader.GetName(i), col, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 
     private static string ReadString(DbDataReader reader, string col, string fallback = "")
     {
@@ -147,6 +172,56 @@ public class SuperAdminController : ControllerBase
     public sealed class SubscriptionUpdateDto
     {
         public string? PlanId { get; set; }
+        public long? SubscriptionPlanId { get; set; }
+        public long? CustomPricingQuoteId { get; set; }
+        public string? BillingCycle { get; set; }
+    }
+
+    public sealed class SubscriptionPlanUpsertDto
+    {
+        public string? PlanKey { get; set; }
+        public string? PlanName { get; set; }
+        public string? Description { get; set; }
+        public decimal? MonthlyPriceInr { get; set; }
+        public decimal? AnnualPriceInr { get; set; }
+        public decimal? AnnualDiscountPercent { get; set; }
+        public int? BranchLimit { get; set; }
+        public int? UserLimit { get; set; }
+        public int? TrialDays { get; set; }
+        public string[]? EnabledModules { get; set; }
+        public string? EnabledModulesJson { get; set; }
+        public bool? IsCustom { get; set; }
+        public bool? IsActive { get; set; }
+        public int? DisplayOrder { get; set; }
+    }
+
+    public sealed class SubscriptionPlanStatusDto
+    {
+        public bool? IsActive { get; set; }
+        public string? Status { get; set; }
+    }
+
+    public sealed class CustomPricingUpsertDto
+    {
+        public long? OrganizationId { get; set; }
+        public long? BasePlanId { get; set; }
+        public string? CustomerName { get; set; }
+        public string? ContactEmail { get; set; }
+        public int BranchCount { get; set; } = 1;
+        public int UserCount { get; set; } = 15;
+        public string? BillingCycle { get; set; }
+        public string[]? SelectedAddons { get; set; }
+        public string? SelectedAddonsJson { get; set; }
+        public decimal? DiscountPercent { get; set; }
+        public string? Status { get; set; }
+        public string? Notes { get; set; }
+        public DateTime? ExpiresAt { get; set; }
+    }
+
+    public sealed class CustomPricingStatusDto
+    {
+        public string? Status { get; set; }
+        public string? Notes { get; set; }
     }
 
     public sealed class SupportNoteDto
@@ -602,6 +677,12 @@ public class SuperAdminController : ControllerBase
         _context.Restaurants.Add(restaurant);
         await _context.SaveChangesAsync();
 
+        var starterPlan = await ResolveDefaultStarterPlanAsync();
+        if (starterPlan == null)
+        {
+            return StatusCode(500, new { success = false, message = "No active starter subscription plan is configured in subscription_plans." });
+        }
+
         var branch = new Branch
         {
             RestaurantId = restaurant.RestaurantId,
@@ -616,18 +697,21 @@ public class SuperAdminController : ControllerBase
         };
         _context.Branches.Add(branch);
 
+        int trialDays = starterPlan.TrialDays > 0 ? starterPlan.TrialDays : 14;
         _context.TenantSubscriptions.Add(new TenantSubscription
         {
             OrganizationId = org.OrganizationId,
-            PlanKey = "single-outlet",
-            PlanName = "Single Outlet",
+            SubscriptionPlanId = starterPlan.SubscriptionPlanId,
+            PlanKey = starterPlan.PlanKey,
+            PlanName = starterPlan.PlanName,
             Status = "Trial",
             TrialStatus = "ActiveTrial",
-            BranchLimit = 1,
-            UserLimit = 15,
-            MonthlyPriceInr = 2499m,
+            BranchLimit = starterPlan.BranchLimit,
+            UserLimit = starterPlan.UserLimit,
+            EnabledModulesJson = starterPlan.EnabledModulesJson,
+            MonthlyPriceInr = starterPlan.MonthlyPriceInr,
             CurrentPeriodStart = now,
-            CurrentPeriodEnd = now.AddDays(14),
+            CurrentPeriodEnd = now.AddDays(trialDays),
             CreatedAt = now,
             UpdatedAt = now
         });
@@ -997,18 +1081,28 @@ public class SuperAdminController : ControllerBase
                     UpdatedAt = now
                 });
 
+                var starterPlan = await ResolveDefaultStarterPlanAsync();
+                if (starterPlan == null)
+                {
+                    if (tx != null) await tx.RollbackAsync();
+                    return StatusCode(500, new { success = false, message = "No active starter subscription plan is configured in subscription_plans." });
+                }
+
+                int trialDays = starterPlan.TrialDays > 0 ? starterPlan.TrialDays : 14;
                 _context.TenantSubscriptions.Add(new TenantSubscription
                 {
                     OrganizationId = org.OrganizationId,
-                    PlanKey = "single-outlet",
-                    PlanName = "Single Outlet",
+                    SubscriptionPlanId = starterPlan.SubscriptionPlanId,
+                    PlanKey = starterPlan.PlanKey,
+                    PlanName = starterPlan.PlanName,
                     Status = "Trial",
                     TrialStatus = "ActiveTrial",
-                    BranchLimit = 1,
-                    UserLimit = 15,
-                    MonthlyPriceInr = 2499m,
+                    BranchLimit = starterPlan.BranchLimit,
+                    UserLimit = starterPlan.UserLimit,
+                    EnabledModulesJson = starterPlan.EnabledModulesJson,
+                    MonthlyPriceInr = starterPlan.MonthlyPriceInr,
                     CurrentPeriodStart = now,
-                    CurrentPeriodEnd = now.AddDays(14),
+                    CurrentPeriodEnd = now.AddDays(trialDays),
                     CreatedAt = now,
                     UpdatedAt = now
                 });
@@ -1529,8 +1623,686 @@ public class SuperAdminController : ControllerBase
     }
 
     // ============================================================
-    // 6. SUBSCRIPTION MANAGEMENT
+    // 6. SUBSCRIPTION PLANS, CUSTOM PRICING & SUBSCRIPTION MANAGEMENT
     // ============================================================
+
+    private async Task<SubscriptionPlan?> ResolveDefaultStarterPlanAsync()
+    {
+        return await _context.SubscriptionPlans
+            .AsNoTracking()
+            .Where(p => p.IsActive)
+            .OrderByDescending(p => p.PlanKey == "single-outlet")
+            .ThenBy(p => p.DisplayOrder)
+            .ThenBy(p => p.SubscriptionPlanId)
+            .FirstOrDefaultAsync();
+    }
+
+    private static string[] ParseStringArrayJson(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return Array.Empty<string>();
+        }
+
+        try
+        {
+            var parsed = JsonSerializer.Deserialize<string[]>(json);
+            return parsed?.Where(x => !string.IsNullOrWhiteSpace(x))
+                         .Select(x => x.Trim())
+                         .Distinct(StringComparer.OrdinalIgnoreCase)
+                         .ToArray()
+                   ?? Array.Empty<string>();
+        }
+        catch
+        {
+            return Array.Empty<string>();
+        }
+    }
+
+    private static (bool Valid, string? NormalizedJson, string? ErrorMessage) NormalizeStringListInput(
+        string[]? items,
+        string? rawJson,
+        string fieldLabel)
+    {
+        if (items != null)
+        {
+            var cleaned = items
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Select(x => x.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            return (true, JsonSerializer.Serialize(cleaned), null);
+        }
+
+        if (!string.IsNullOrWhiteSpace(rawJson))
+        {
+            try
+            {
+                var parsed = JsonSerializer.Deserialize<string[]>(rawJson);
+                if (parsed == null)
+                {
+                    return (false, null, $"{fieldLabel} must be a JSON string array.");
+                }
+                var cleaned = parsed
+                    .Where(x => !string.IsNullOrWhiteSpace(x))
+                    .Select(x => x.Trim())
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+                return (true, JsonSerializer.Serialize(cleaned), null);
+            }
+            catch
+            {
+                return (false, null, $"{fieldLabel} must be a valid JSON string array.");
+            }
+        }
+
+        return (true, null, null);
+    }
+
+    private static decimal CalculateAnnualPriceInr(decimal monthlyPriceInr, decimal discountPercent)
+    {
+        decimal annual = monthlyPriceInr * 12m * (1m - (discountPercent / 100m));
+        return decimal.Round(Math.Max(0m, annual), 2, MidpointRounding.AwayFromZero);
+    }
+
+    private static object MapPlanResponse(SubscriptionPlan p)
+    {
+        return new
+        {
+            id = p.SubscriptionPlanId,
+            planKey = p.PlanKey,
+            planName = p.PlanName,
+            description = p.Description,
+            monthlyPriceInr = p.MonthlyPriceInr,
+            annualPriceInr = p.AnnualPriceInr,
+            annualDiscountPercent = p.AnnualDiscountPercent,
+            branchLimit = p.BranchLimit,
+            userLimit = p.UserLimit,
+            trialDays = p.TrialDays,
+            enabledModules = ParseStringArrayJson(p.EnabledModulesJson),
+            enabledModulesJson = p.EnabledModulesJson,
+            isCustom = p.IsCustom,
+            isActive = p.IsActive,
+            status = p.IsActive ? "Active" : "Inactive",
+            displayOrder = p.DisplayOrder,
+            createdAt = p.CreatedAt,
+            updatedAt = p.UpdatedAt
+        };
+    }
+
+    private static object MapQuoteResponse(CustomPricingQuote q)
+    {
+        return new
+        {
+            id = q.CustomPricingQuoteId,
+            quoteCode = q.QuoteCode,
+            organizationId = q.OrganizationId,
+            organizationName = q.Organization?.Name,
+            basePlanId = q.BasePlanId,
+            basePlanKey = q.BasePlan?.PlanKey,
+            customerName = q.CustomerName,
+            contactEmail = q.ContactEmail,
+            branchCount = q.BranchCount,
+            userCount = q.UserCount,
+            billingCycle = q.BillingCycle,
+            selectedAddons = ParseStringArrayJson(q.SelectedAddonsJson),
+            selectedAddonsJson = q.SelectedAddonsJson,
+            basePriceInr = q.BasePriceInr,
+            extraBranchesCostInr = q.ExtraBranchesCostInr,
+            extraUsersCostInr = q.ExtraUsersCostInr,
+            addonsCostInr = q.AddonsCostInr,
+            discountPercent = q.DiscountPercent,
+            monthlyPriceInr = q.MonthlyPriceInr,
+            annualPriceInr = q.AnnualPriceInr,
+            status = q.Status,
+            notes = q.Notes,
+            approvedByUserId = q.ApprovedByUserId,
+            approvedAt = q.ApprovedAt,
+            expiresAt = q.ExpiresAt,
+            createdAt = q.CreatedAt,
+            updatedAt = q.UpdatedAt
+        };
+    }
+
+    private static (bool Valid, string NormalizedCycle, string[] Addons, decimal BasePrice, decimal ExtraBranchesCost, decimal ExtraUsersCost, decimal AddonsCost, decimal DiscountPercent, decimal MonthlyTotal, decimal AnnualTotal, string? ErrorMessage)
+        ComputeAuthoritativeCustomQuote(CustomPricingUpsertDto dto, SubscriptionPlan? basePlan)
+    {
+        if (dto.BranchCount < 1 || dto.BranchCount > 1000)
+        {
+            return (false, "", Array.Empty<string>(), 0m, 0m, 0m, 0m, 0m, 0m, 0m, "branchCount must be between 1 and 1000.");
+        }
+
+        if (dto.UserCount < 1 || dto.UserCount > 10000)
+        {
+            return (false, "", Array.Empty<string>(), 0m, 0m, 0m, 0m, 0m, 0m, 0m, "userCount must be between 1 and 10000.");
+        }
+
+        string cycle = string.IsNullOrWhiteSpace(dto.BillingCycle)
+            ? "monthly"
+            : dto.BillingCycle.Trim().ToLowerInvariant();
+        if (cycle != "monthly" && cycle != "annual")
+        {
+            return (false, "", Array.Empty<string>(), 0m, 0m, 0m, 0m, 0m, 0m, 0m, "billingCycle must be 'monthly' or 'annual'.");
+        }
+
+        var (addonsValid, addonsJson, addonsErr) = NormalizeStringListInput(dto.SelectedAddons, dto.SelectedAddonsJson, "selectedAddons");
+        if (!addonsValid)
+        {
+            return (false, "", Array.Empty<string>(), 0m, 0m, 0m, 0m, 0m, 0m, 0m, addonsErr);
+        }
+
+        string[] addons = ParseStringArrayJson(addonsJson);
+        decimal addonsCost = 0m;
+        foreach (string addon in addons)
+        {
+            if (!CalculatorAddonRates.TryGetValue(addon, out decimal rate))
+            {
+                return (false, "", Array.Empty<string>(), 0m, 0m, 0m, 0m, 0m, 0m, 0m, $"Unknown pricing add-on '{addon}'.");
+            }
+            addonsCost += rate;
+        }
+
+        decimal defaultDiscount = cycle == "annual" ? 20.00m : 0.00m;
+        decimal discountPercent = dto.DiscountPercent ?? defaultDiscount;
+        if (discountPercent < 0m || discountPercent > 50m)
+        {
+            return (false, "", Array.Empty<string>(), 0m, 0m, 0m, 0m, 0m, 0m, 0m, "discountPercent must be between 0 and 50.");
+        }
+
+        decimal basePrice = basePlan != null && basePlan.MonthlyPriceInr > 0m
+            ? basePlan.MonthlyPriceInr
+            : 1499.00m;
+        decimal extraBranchesCost = Math.Max(0, dto.BranchCount - 1) * 800.00m;
+        decimal extraUsersCost = Math.Max(0, dto.UserCount - 10) * 40.00m;
+        decimal rawMonthly = basePrice + extraBranchesCost + extraUsersCost + addonsCost;
+
+        decimal effectiveMonthly = decimal.Round(rawMonthly * (1m - (discountPercent / 100m)), 2, MidpointRounding.AwayFromZero);
+        decimal annualTotal = decimal.Round(effectiveMonthly * 12m, 2, MidpointRounding.AwayFromZero);
+
+        return (true, cycle, addons, basePrice, extraBranchesCost, extraUsersCost, addonsCost, discountPercent, effectiveMonthly, annualTotal, null);
+    }
+
+    [HttpGet("plans")]
+    public async Task<IActionResult> GetPlans([FromQuery] bool includeInactive = true, [FromQuery] string? status = null)
+    {
+        var query = _context.SubscriptionPlans.AsNoTracking().AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(status) && !status.Equals("all", StringComparison.OrdinalIgnoreCase))
+        {
+            if (status.Equals("Active", StringComparison.OrdinalIgnoreCase))
+                query = query.Where(p => p.IsActive);
+            else if (status.Equals("Inactive", StringComparison.OrdinalIgnoreCase))
+                query = query.Where(p => !p.IsActive);
+        }
+        else if (!includeInactive)
+        {
+            query = query.Where(p => p.IsActive);
+        }
+
+        var plans = await query
+            .OrderBy(p => p.DisplayOrder)
+            .ThenBy(p => p.SubscriptionPlanId)
+            .ToListAsync();
+
+        return Ok(new { success = true, data = plans.Select(MapPlanResponse) });
+    }
+
+    [HttpPost("plans")]
+    public async Task<IActionResult> CreatePlan([FromBody] SubscriptionPlanUpsertDto? dto)
+    {
+        if (dto == null)
+        {
+            return BadRequest(new { success = false, message = "Plan payload is required." });
+        }
+
+        string planKey = (dto.PlanKey ?? string.Empty).Trim().ToLowerInvariant();
+        string planName = (dto.PlanName ?? string.Empty).Trim();
+
+        if (string.IsNullOrWhiteSpace(planKey) || !Regex.IsMatch(planKey, @"^[a-z0-9][a-z0-9-]{1,58}$"))
+        {
+            return BadRequest(new { success = false, message = "planKey must be 2-59 lowercase alphanumeric or hyphen characters." });
+        }
+
+        if (string.IsNullOrWhiteSpace(planName) || planName.Length > 100)
+        {
+            return BadRequest(new { success = false, message = "Valid planName (1-100 chars) is required." });
+        }
+
+        decimal monthlyPrice = dto.MonthlyPriceInr ?? 0m;
+        decimal annualDiscount = dto.AnnualDiscountPercent ?? 20.00m;
+        int branchLimit = dto.BranchLimit ?? 1;
+        int userLimit = dto.UserLimit ?? 15;
+        int trialDays = dto.TrialDays ?? 14;
+
+        if (monthlyPrice < 0m || (dto.AnnualPriceInr.HasValue && dto.AnnualPriceInr.Value < 0m))
+        {
+            return BadRequest(new { success = false, message = "Plan prices cannot be negative." });
+        }
+        if (annualDiscount < 0m || annualDiscount > 100m)
+        {
+            return BadRequest(new { success = false, message = "annualDiscountPercent must be between 0 and 100." });
+        }
+        if (branchLimit < 1 || userLimit < 1 || trialDays < 0)
+        {
+            return BadRequest(new { success = false, message = "branchLimit and userLimit must be >= 1, and trialDays must be >= 0." });
+        }
+
+        var (modulesOk, modulesJson, modulesErr) = NormalizeStringListInput(dto.EnabledModules, dto.EnabledModulesJson, "enabledModules");
+        if (!modulesOk)
+        {
+            return BadRequest(new { success = false, message = modulesErr });
+        }
+
+        bool duplicate = await _context.SubscriptionPlans.AnyAsync(p => p.PlanKey == planKey);
+        if (duplicate)
+        {
+            return Conflict(new { success = false, message = $"Subscription plan key '{planKey}' already exists." });
+        }
+
+        DateTime now = DateTime.UtcNow;
+        long? actorId = GetCurrentUserId();
+        decimal annualPrice = dto.AnnualPriceInr.HasValue
+            ? decimal.Round(dto.AnnualPriceInr.Value, 2, MidpointRounding.AwayFromZero)
+            : CalculateAnnualPriceInr(monthlyPrice, annualDiscount);
+
+        var entity = new SubscriptionPlan
+        {
+            PlanKey = planKey,
+            PlanName = planName,
+            Description = dto.Description?.Trim(),
+            MonthlyPriceInr = decimal.Round(monthlyPrice, 2, MidpointRounding.AwayFromZero),
+            AnnualDiscountPercent = decimal.Round(annualDiscount, 2, MidpointRounding.AwayFromZero),
+            AnnualPriceInr = annualPrice,
+            BranchLimit = branchLimit,
+            UserLimit = userLimit,
+            TrialDays = trialDays,
+            EnabledModulesJson = modulesJson ?? "[]",
+            IsCustom = dto.IsCustom ?? false,
+            IsActive = dto.IsActive ?? true,
+            DisplayOrder = dto.DisplayOrder ?? 0,
+            CreatedByUserId = actorId,
+            UpdatedByUserId = actorId,
+            CreatedAt = now,
+            UpdatedAt = now
+        };
+
+        _context.SubscriptionPlans.Add(entity);
+        await _context.SaveChangesAsync();
+        await RecordAuditAsync("CREATE", "subscription_plans", entity.SubscriptionPlanId, $"Created plan {entity.PlanKey} ({entity.PlanName})");
+        await _context.SaveChangesAsync();
+
+        return StatusCode(201, new { success = true, data = MapPlanResponse(entity) });
+    }
+
+    [HttpPut("plans/{id:long}")]
+    public async Task<IActionResult> UpdatePlan(long id, [FromBody] SubscriptionPlanUpsertDto? dto)
+    {
+        if (dto == null)
+        {
+            return BadRequest(new { success = false, message = "Plan payload is required." });
+        }
+
+        var entity = await _context.SubscriptionPlans.FirstOrDefaultAsync(p => p.SubscriptionPlanId == id);
+        if (entity == null)
+        {
+            return NotFound(new { success = false, message = "Subscription plan not found." });
+        }
+
+        if (!string.IsNullOrWhiteSpace(dto.PlanKey))
+        {
+            string nextKey = dto.PlanKey.Trim().ToLowerInvariant();
+            if (!Regex.IsMatch(nextKey, @"^[a-z0-9][a-z0-9-]{1,58}$"))
+            {
+                return BadRequest(new { success = false, message = "planKey must be 2-59 lowercase alphanumeric or hyphen characters." });
+            }
+
+            if (!string.Equals(nextKey, entity.PlanKey, StringComparison.OrdinalIgnoreCase))
+            {
+                bool collision = await _context.SubscriptionPlans.AnyAsync(p => p.PlanKey == nextKey && p.SubscriptionPlanId != id);
+                if (collision)
+                {
+                    return Conflict(new { success = false, message = $"Subscription plan key '{nextKey}' already exists." });
+                }
+                entity.PlanKey = nextKey;
+            }
+        }
+
+        if (dto.PlanName != null)
+        {
+            string trimmedName = dto.PlanName.Trim();
+            if (string.IsNullOrWhiteSpace(trimmedName) || trimmedName.Length > 100)
+            {
+                return BadRequest(new { success = false, message = "Valid planName (1-100 chars) is required." });
+            }
+            entity.PlanName = trimmedName;
+        }
+
+        if (dto.Description != null) entity.Description = dto.Description.Trim();
+
+        decimal nextMonthly = dto.MonthlyPriceInr ?? entity.MonthlyPriceInr;
+        decimal nextDiscount = dto.AnnualDiscountPercent ?? entity.AnnualDiscountPercent;
+        if (nextMonthly < 0m || (dto.AnnualPriceInr.HasValue && dto.AnnualPriceInr.Value < 0m))
+        {
+            return BadRequest(new { success = false, message = "Plan prices cannot be negative." });
+        }
+        if (nextDiscount < 0m || nextDiscount > 100m)
+        {
+            return BadRequest(new { success = false, message = "annualDiscountPercent must be between 0 and 100." });
+        }
+
+        int nextBranchLimit = dto.BranchLimit ?? entity.BranchLimit;
+        int nextUserLimit = dto.UserLimit ?? entity.UserLimit;
+        int nextTrialDays = dto.TrialDays ?? entity.TrialDays;
+        if (nextBranchLimit < 1 || nextUserLimit < 1 || nextTrialDays < 0)
+        {
+            return BadRequest(new { success = false, message = "branchLimit and userLimit must be >= 1, and trialDays must be >= 0." });
+        }
+
+        if (dto.EnabledModules != null || dto.EnabledModulesJson != null)
+        {
+            var (modulesOk, modulesJson, modulesErr) = NormalizeStringListInput(dto.EnabledModules, dto.EnabledModulesJson, "enabledModules");
+            if (!modulesOk)
+            {
+                return BadRequest(new { success = false, message = modulesErr });
+            }
+            entity.EnabledModulesJson = modulesJson ?? "[]";
+        }
+
+        entity.MonthlyPriceInr = decimal.Round(nextMonthly, 2, MidpointRounding.AwayFromZero);
+        entity.AnnualDiscountPercent = decimal.Round(nextDiscount, 2, MidpointRounding.AwayFromZero);
+        entity.AnnualPriceInr = dto.AnnualPriceInr.HasValue
+            ? decimal.Round(dto.AnnualPriceInr.Value, 2, MidpointRounding.AwayFromZero)
+            : CalculateAnnualPriceInr(entity.MonthlyPriceInr, entity.AnnualDiscountPercent);
+        entity.BranchLimit = nextBranchLimit;
+        entity.UserLimit = nextUserLimit;
+        entity.TrialDays = nextTrialDays;
+        if (dto.IsCustom.HasValue) entity.IsCustom = dto.IsCustom.Value;
+        if (dto.IsActive.HasValue) entity.IsActive = dto.IsActive.Value;
+        if (dto.DisplayOrder.HasValue) entity.DisplayOrder = dto.DisplayOrder.Value;
+        entity.UpdatedByUserId = GetCurrentUserId();
+        entity.UpdatedAt = DateTime.UtcNow;
+
+        await _context.SaveChangesAsync();
+        await RecordAuditAsync("UPDATE", "subscription_plans", entity.SubscriptionPlanId, $"Updated plan {entity.PlanKey} ({entity.PlanName})");
+        await _context.SaveChangesAsync();
+
+        return Ok(new { success = true, data = MapPlanResponse(entity) });
+    }
+
+    [HttpPatch("plans/{id:long}/status")]
+    public async Task<IActionResult> SetPlanStatus(long id, [FromBody] SubscriptionPlanStatusDto? dto)
+    {
+        var entity = await _context.SubscriptionPlans.FirstOrDefaultAsync(p => p.SubscriptionPlanId == id);
+        if (entity == null)
+        {
+            return NotFound(new { success = false, message = "Subscription plan not found." });
+        }
+
+        bool? nextActive = dto?.IsActive;
+        if (!nextActive.HasValue && !string.IsNullOrWhiteSpace(dto?.Status))
+        {
+            string s = dto.Status.Trim();
+            if (s.Equals("Active", StringComparison.OrdinalIgnoreCase)) nextActive = true;
+            else if (s.Equals("Inactive", StringComparison.OrdinalIgnoreCase)) nextActive = false;
+        }
+
+        if (!nextActive.HasValue)
+        {
+            return BadRequest(new { success = false, message = "Valid isActive (boolean) or status ('Active'/'Inactive') is required." });
+        }
+
+        entity.IsActive = nextActive.Value;
+        entity.UpdatedByUserId = GetCurrentUserId();
+        entity.UpdatedAt = DateTime.UtcNow;
+
+        await _context.SaveChangesAsync();
+        await RecordAuditAsync("UPDATE", "subscription_plans", entity.SubscriptionPlanId, $"Set plan {entity.PlanKey} isActive={entity.IsActive}");
+        await _context.SaveChangesAsync();
+
+        return Ok(new { success = true, data = MapPlanResponse(entity) });
+    }
+
+    [HttpGet("custom-pricing")]
+    public async Task<IActionResult> GetCustomPricingQuotes([FromQuery] string? status = null, [FromQuery] long? organizationId = null)
+    {
+        var query = _context.CustomPricingQuotes
+            .AsNoTracking()
+            .Include(q => q.Organization)
+            .Include(q => q.BasePlan)
+            .AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(status) && !status.Equals("all", StringComparison.OrdinalIgnoreCase))
+        {
+            string trimmedStatus = status.Trim();
+            query = query.Where(q => q.Status == trimmedStatus);
+        }
+
+        if (organizationId.HasValue && organizationId.Value > 0)
+        {
+            query = query.Where(q => q.OrganizationId == organizationId.Value);
+        }
+
+        var quotes = await query
+            .OrderByDescending(q => q.CreatedAt)
+            .ThenByDescending(q => q.CustomPricingQuoteId)
+            .ToListAsync();
+
+        return Ok(new { success = true, data = quotes.Select(MapQuoteResponse) });
+    }
+
+    [HttpPost("custom-pricing")]
+    public async Task<IActionResult> CreateCustomPricingQuote([FromBody] CustomPricingUpsertDto? dto)
+    {
+        if (dto == null)
+        {
+            return BadRequest(new { success = false, message = "Custom pricing quote payload is required." });
+        }
+
+        Organization? org = null;
+        if (dto.OrganizationId.HasValue && dto.OrganizationId.Value > 0)
+        {
+            org = await _context.Organizations.FirstOrDefaultAsync(o => o.OrganizationId == dto.OrganizationId.Value && o.DeletedAt == null);
+            if (org == null)
+            {
+                return BadRequest(new { success = false, message = "Referenced organizationId does not exist." });
+            }
+        }
+
+        SubscriptionPlan? basePlan = null;
+        if (dto.BasePlanId.HasValue && dto.BasePlanId.Value > 0)
+        {
+            basePlan = await _context.SubscriptionPlans.FirstOrDefaultAsync(p => p.SubscriptionPlanId == dto.BasePlanId.Value);
+            if (basePlan == null)
+            {
+                return BadRequest(new { success = false, message = "Referenced basePlanId does not exist." });
+            }
+        }
+
+        var calc = ComputeAuthoritativeCustomQuote(dto, basePlan);
+        if (!calc.Valid)
+        {
+            return BadRequest(new { success = false, message = calc.ErrorMessage });
+        }
+
+        string initialStatus = string.IsNullOrWhiteSpace(dto.Status) ? "Draft" : dto.Status.Trim();
+        if (!AllowedQuoteStatuses.Contains(initialStatus) || initialStatus.Equals("Converted", StringComparison.OrdinalIgnoreCase))
+        {
+            return BadRequest(new { success = false, message = "Invalid initial quote status. Allowed: Draft, Sent, Approved, Rejected, Expired." });
+        }
+
+        DateTime now = DateTime.UtcNow;
+        long? actorId = GetCurrentUserId();
+        string codeSuffix = Guid.NewGuid().ToString("N").Substring(0, 6).ToUpperInvariant();
+        string quoteCode = $"CPQ-{now:yyyyMMdd}-{codeSuffix}";
+
+        var quote = new CustomPricingQuote
+        {
+            QuoteCode = quoteCode,
+            OrganizationId = org?.OrganizationId,
+            BasePlanId = basePlan?.SubscriptionPlanId,
+            CustomerName = dto.CustomerName?.Trim() ?? org?.Name,
+            ContactEmail = dto.ContactEmail?.Trim() ?? org?.OwnerEmail,
+            BranchCount = dto.BranchCount,
+            UserCount = dto.UserCount,
+            BillingCycle = calc.NormalizedCycle,
+            SelectedAddonsJson = JsonSerializer.Serialize(calc.Addons),
+            BasePriceInr = calc.BasePrice,
+            ExtraBranchesCostInr = calc.ExtraBranchesCost,
+            ExtraUsersCostInr = calc.ExtraUsersCost,
+            AddonsCostInr = calc.AddonsCost,
+            DiscountPercent = calc.DiscountPercent,
+            MonthlyPriceInr = calc.MonthlyTotal,
+            AnnualPriceInr = calc.AnnualTotal,
+            Status = initialStatus,
+            Notes = dto.Notes?.Trim(),
+            CreatedByUserId = actorId,
+            ApprovedByUserId = initialStatus.Equals("Approved", StringComparison.OrdinalIgnoreCase) ? actorId : null,
+            ApprovedAt = initialStatus.Equals("Approved", StringComparison.OrdinalIgnoreCase) ? now : null,
+            ExpiresAt = dto.ExpiresAt ?? now.AddDays(30),
+            CreatedAt = now,
+            UpdatedAt = now
+        };
+
+        _context.CustomPricingQuotes.Add(quote);
+        await _context.SaveChangesAsync();
+        quote.Organization = org;
+        quote.BasePlan = basePlan;
+
+        await RecordAuditAsync("CREATE", "custom_pricing_quotes", quote.CustomPricingQuoteId, $"Created quote {quote.QuoteCode} (Monthly=₹{quote.MonthlyPriceInr})");
+        await _context.SaveChangesAsync();
+
+        return StatusCode(201, new { success = true, data = MapQuoteResponse(quote) });
+    }
+
+    [HttpPut("custom-pricing/{id:long}")]
+    public async Task<IActionResult> UpdateCustomPricingQuote(long id, [FromBody] CustomPricingUpsertDto? dto)
+    {
+        if (dto == null)
+        {
+            return BadRequest(new { success = false, message = "Custom pricing quote payload is required." });
+        }
+
+        var quote = await _context.CustomPricingQuotes
+            .Include(q => q.Organization)
+            .Include(q => q.BasePlan)
+            .FirstOrDefaultAsync(q => q.CustomPricingQuoteId == id);
+        if (quote == null)
+        {
+            return NotFound(new { success = false, message = "Custom pricing quote not found." });
+        }
+
+        if (quote.Status.Equals("Converted", StringComparison.OrdinalIgnoreCase))
+        {
+            return Conflict(new { success = false, message = "Converted quotes cannot be modified." });
+        }
+
+        Organization? org = quote.Organization;
+        if (dto.OrganizationId.HasValue)
+        {
+            if (dto.OrganizationId.Value <= 0)
+            {
+                org = null;
+                quote.OrganizationId = null;
+            }
+            else
+            {
+                org = await _context.Organizations.FirstOrDefaultAsync(o => o.OrganizationId == dto.OrganizationId.Value && o.DeletedAt == null);
+                if (org == null)
+                {
+                    return BadRequest(new { success = false, message = "Referenced organizationId does not exist." });
+                }
+                quote.OrganizationId = org.OrganizationId;
+            }
+        }
+
+        SubscriptionPlan? basePlan = quote.BasePlan;
+        if (dto.BasePlanId.HasValue)
+        {
+            if (dto.BasePlanId.Value <= 0)
+            {
+                basePlan = null;
+                quote.BasePlanId = null;
+            }
+            else
+            {
+                basePlan = await _context.SubscriptionPlans.FirstOrDefaultAsync(p => p.SubscriptionPlanId == dto.BasePlanId.Value);
+                if (basePlan == null)
+                {
+                    return BadRequest(new { success = false, message = "Referenced basePlanId does not exist." });
+                }
+                quote.BasePlanId = basePlan.SubscriptionPlanId;
+            }
+        }
+
+        var calc = ComputeAuthoritativeCustomQuote(dto, basePlan);
+        if (!calc.Valid)
+        {
+            return BadRequest(new { success = false, message = calc.ErrorMessage });
+        }
+
+        quote.Organization = org;
+        quote.BasePlan = basePlan;
+        if (dto.CustomerName != null) quote.CustomerName = dto.CustomerName.Trim();
+        if (dto.ContactEmail != null) quote.ContactEmail = dto.ContactEmail.Trim();
+        quote.BranchCount = dto.BranchCount;
+        quote.UserCount = dto.UserCount;
+        quote.BillingCycle = calc.NormalizedCycle;
+        quote.SelectedAddonsJson = JsonSerializer.Serialize(calc.Addons);
+        quote.BasePriceInr = calc.BasePrice;
+        quote.ExtraBranchesCostInr = calc.ExtraBranchesCost;
+        quote.ExtraUsersCostInr = calc.ExtraUsersCost;
+        quote.AddonsCostInr = calc.AddonsCost;
+        quote.DiscountPercent = calc.DiscountPercent;
+        quote.MonthlyPriceInr = calc.MonthlyTotal;
+        quote.AnnualPriceInr = calc.AnnualTotal;
+        if (dto.Notes != null) quote.Notes = dto.Notes.Trim();
+        if (dto.ExpiresAt.HasValue) quote.ExpiresAt = dto.ExpiresAt.Value;
+        quote.UpdatedAt = DateTime.UtcNow;
+
+        await _context.SaveChangesAsync();
+        await RecordAuditAsync("UPDATE", "custom_pricing_quotes", quote.CustomPricingQuoteId, $"Updated quote {quote.QuoteCode} (Monthly=₹{quote.MonthlyPriceInr})");
+        await _context.SaveChangesAsync();
+
+        return Ok(new { success = true, data = MapQuoteResponse(quote) });
+    }
+
+    [HttpPatch("custom-pricing/{id:long}/status")]
+    public async Task<IActionResult> SetCustomPricingQuoteStatus(long id, [FromBody] CustomPricingStatusDto? dto)
+    {
+        string nextStatus = (dto?.Status ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(nextStatus) || !AllowedQuoteStatuses.Contains(nextStatus))
+        {
+            return BadRequest(new { success = false, message = "Valid quote status is required (Draft, Sent, Approved, Converted, Rejected, Expired)." });
+        }
+
+        var quote = await _context.CustomPricingQuotes
+            .Include(q => q.Organization)
+            .Include(q => q.BasePlan)
+            .FirstOrDefaultAsync(q => q.CustomPricingQuoteId == id);
+        if (quote == null)
+        {
+            return NotFound(new { success = false, message = "Custom pricing quote not found." });
+        }
+
+        DateTime now = DateTime.UtcNow;
+        quote.Status = AllowedQuoteStatuses.First(s => s.Equals(nextStatus, StringComparison.OrdinalIgnoreCase));
+        if (!string.IsNullOrWhiteSpace(dto?.Notes))
+        {
+            quote.Notes = dto.Notes.Trim();
+        }
+        if (quote.Status == "Approved" || quote.Status == "Converted")
+        {
+            quote.ApprovedByUserId ??= GetCurrentUserId();
+            quote.ApprovedAt ??= now;
+        }
+        quote.UpdatedAt = now;
+
+        await _context.SaveChangesAsync();
+        await RecordAuditAsync("UPDATE", "custom_pricing_quotes", quote.CustomPricingQuoteId, $"Set quote {quote.QuoteCode} status={quote.Status}");
+        await _context.SaveChangesAsync();
+
+        return Ok(new { success = true, data = MapQuoteResponse(quote) });
+    }
 
     [HttpGet("subscriptions")]
 
@@ -1538,19 +2310,39 @@ public class SuperAdminController : ControllerBase
     {
         if (UseStoredProcedures)
         {
-            var spItems = await _spService!.ExecuteQueryAsync("sp_saas_GetSubscriptions", reader => new
+            var spItems = await _spService!.ExecuteQueryAsync("sp_saas_GetSubscriptions", reader =>
             {
-                id = ReadInt64(reader, "id"),
-                organizationId = ReadInt64(reader, "organization_id"),
-                organizationName = ReadString(reader, "organization_name"),
-                planKey = ReadString(reader, "plan_key"),
-                planName = ReadString(reader, "plan_name"),
-                status = ReadString(reader, "status"),
-                trialStatus = ReadString(reader, "trial_status"),
-                expiresAt = ReadString(reader, "expires_at"),
-                branchLimit = ReadInt32(reader, "branch_limit"),
-                userLimit = ReadInt32(reader, "user_limit"),
-                monthlyPriceInr = ReadDecimal(reader, "monthly_price_inr")
+                decimal monthly = ReadDecimal(reader, "monthly_price_inr");
+                string? modulesJson = HasColumn(reader, "enabled_modules_json")
+                    ? ReadNullableString(reader, "enabled_modules_json")
+                    : null;
+                long? subPlanId = HasColumn(reader, "subscription_plan_id")
+                    ? (reader.IsDBNull(reader.GetOrdinal("subscription_plan_id")) ? null : ReadInt64(reader, "subscription_plan_id"))
+                    : null;
+                decimal discountPct = HasColumn(reader, "annual_discount_percent") && !reader.IsDBNull(reader.GetOrdinal("annual_discount_percent"))
+                    ? ReadDecimal(reader, "annual_discount_percent")
+                    : 20.00m;
+                decimal annual = HasColumn(reader, "annual_price_inr") && !reader.IsDBNull(reader.GetOrdinal("annual_price_inr"))
+                    ? ReadDecimal(reader, "annual_price_inr")
+                    : CalculateAnnualPriceInr(monthly, discountPct);
+                return new
+                {
+                    id = ReadInt64(reader, "id"),
+                    organizationId = ReadInt64(reader, "organization_id"),
+                    organizationName = ReadString(reader, "organization_name"),
+                    subscriptionPlanId = subPlanId,
+                    planKey = ReadString(reader, "plan_key"),
+                    planName = ReadString(reader, "plan_name"),
+                    status = ReadString(reader, "status"),
+                    trialStatus = ReadString(reader, "trial_status"),
+                    expiresAt = ReadString(reader, "expires_at"),
+                    branchLimit = ReadInt32(reader, "branch_limit"),
+                    userLimit = ReadInt32(reader, "user_limit"),
+                    monthlyPriceInr = monthly,
+                    annualPriceInr = annual,
+                    enabledModules = ParseStringArrayJson(modulesJson),
+                    enabledModulesJson = modulesJson
+                };
             });
             return Ok(new { success = true, data = spItems });
         }
@@ -1558,6 +2350,7 @@ public class SuperAdminController : ControllerBase
         var subs = await _context.TenantSubscriptions
             .AsNoTracking()
             .Include(s => s.Organization)
+            .Include(s => s.SubscriptionPlan)
             .OrderByDescending(s => s.UpdatedAt)
             .ToListAsync();
 
@@ -1566,6 +2359,7 @@ public class SuperAdminController : ControllerBase
             id = s.TenantSubscriptionId,
             organizationId = s.OrganizationId,
             organizationName = s.Organization?.Name ?? $"Org #{s.OrganizationId}",
+            subscriptionPlanId = s.SubscriptionPlanId,
             planKey = s.PlanKey,
             planName = s.PlanName,
             status = s.Status,
@@ -1573,7 +2367,12 @@ public class SuperAdminController : ControllerBase
             expiresAt = s.CurrentPeriodEnd.ToString("yyyy-MM-dd"),
             branchLimit = s.BranchLimit,
             userLimit = s.UserLimit,
-            monthlyPriceInr = s.MonthlyPriceInr
+            monthlyPriceInr = s.MonthlyPriceInr,
+            annualPriceInr = s.SubscriptionPlan != null && s.SubscriptionPlan.MonthlyPriceInr == s.MonthlyPriceInr
+                ? s.SubscriptionPlan.AnnualPriceInr
+                : CalculateAnnualPriceInr(s.MonthlyPriceInr, 20.00m),
+            enabledModules = ParseStringArrayJson(s.EnabledModulesJson),
+            enabledModulesJson = s.EnabledModulesJson
         });
 
         return Ok(new { success = true, data = items });
@@ -1583,10 +2382,9 @@ public class SuperAdminController : ControllerBase
 
     public async Task<IActionResult> UpdateSubscription(long id, [FromBody] SubscriptionUpdateDto? dto)
     {
-        string planId = (dto?.PlanId ?? string.Empty).Trim();
-        if (!PlanCatalog.TryGetValue(planId, out var plan))
+        if (dto == null)
         {
-            return BadRequest(new { success = false, message = "Invalid subscription planId." });
+            return BadRequest(new { success = false, message = "Subscription update payload is required." });
         }
 
         var sub = await _context.TenantSubscriptions
@@ -1599,15 +2397,109 @@ public class SuperAdminController : ControllerBase
         }
 
         DateTime now = DateTime.UtcNow;
-        sub.PlanKey = planId;
+        bool isAnnual = string.Equals(dto.BillingCycle?.Trim(), "annual", StringComparison.OrdinalIgnoreCase);
+
+        if (dto.CustomPricingQuoteId.HasValue && dto.CustomPricingQuoteId.Value > 0)
+        {
+            var quote = await _context.CustomPricingQuotes
+                .Include(q => q.BasePlan)
+                .FirstOrDefaultAsync(q => q.CustomPricingQuoteId == dto.CustomPricingQuoteId.Value);
+
+            if (quote == null)
+            {
+                return NotFound(new { success = false, message = "Custom pricing quote not found." });
+            }
+
+            if (quote.OrganizationId.HasValue && quote.OrganizationId.Value != sub.OrganizationId)
+            {
+                return StatusCode(403, new { success = false, message = "Custom pricing quote belongs to a different organization." });
+            }
+
+            if (quote.Status.Equals("Rejected", StringComparison.OrdinalIgnoreCase) ||
+                quote.Status.Equals("Expired", StringComparison.OrdinalIgnoreCase))
+            {
+                return BadRequest(new { success = false, message = $"Cannot assign a {quote.Status} pricing quote." });
+            }
+
+            var linkedPlan = quote.BasePlan
+                ?? await _context.SubscriptionPlans.FirstOrDefaultAsync(p => p.IsCustom && p.IsActive);
+
+            sub.SubscriptionPlanId = linkedPlan?.SubscriptionPlanId;
+            sub.PlanKey = linkedPlan?.PlanKey ?? "enterprise";
+            sub.PlanName = !string.IsNullOrWhiteSpace(quote.CustomerName)
+                ? $"Custom Plan ({quote.QuoteCode})"
+                : (linkedPlan?.PlanName ?? "Custom Enterprise Plan");
+            sub.BranchLimit = quote.BranchCount;
+            sub.UserLimit = quote.UserCount;
+            sub.MonthlyPriceInr = quote.MonthlyPriceInr;
+            sub.EnabledModulesJson = quote.SelectedAddonsJson ?? linkedPlan?.EnabledModulesJson;
+            sub.Status = "Active";
+            sub.TrialStatus = "Converted";
+            sub.CurrentPeriodStart = now;
+            sub.CurrentPeriodEnd = quote.BillingCycle.Equals("annual", StringComparison.OrdinalIgnoreCase) || isAnnual
+                ? now.AddYears(1)
+                : now.AddMonths(1);
+            sub.UpdatedAt = now;
+
+            quote.Status = "Converted";
+            quote.ApprovedByUserId ??= GetCurrentUserId();
+            quote.ApprovedAt ??= now;
+            quote.UpdatedAt = now;
+
+            await _context.SaveChangesAsync();
+            await RecordAuditAsync("UPDATE", "tenant_subscriptions", sub.TenantSubscriptionId, $"Converted custom quote {quote.QuoteCode} for Org={sub.OrganizationId}");
+            await _context.SaveChangesAsync();
+
+            return Ok(new
+            {
+                success = true,
+                data = new
+                {
+                    id = sub.TenantSubscriptionId,
+                    organizationId = sub.OrganizationId,
+                    subscriptionPlanId = sub.SubscriptionPlanId,
+                    planKey = sub.PlanKey,
+                    planName = sub.PlanName,
+                    status = sub.Status,
+                    branchLimit = sub.BranchLimit,
+                    userLimit = sub.UserLimit,
+                    monthlyPriceInr = sub.MonthlyPriceInr,
+                    annualPriceInr = quote.AnnualPriceInr,
+                    enabledModules = ParseStringArrayJson(sub.EnabledModulesJson),
+                    enabledModulesJson = sub.EnabledModulesJson
+                }
+            });
+        }
+
+        string planId = (dto.PlanId ?? string.Empty).Trim();
+        SubscriptionPlan? plan = null;
+        if (dto.SubscriptionPlanId.HasValue && dto.SubscriptionPlanId.Value > 0)
+        {
+            plan = await _context.SubscriptionPlans
+                .FirstOrDefaultAsync(p => p.SubscriptionPlanId == dto.SubscriptionPlanId.Value);
+        }
+        else if (!string.IsNullOrWhiteSpace(planId))
+        {
+            plan = await _context.SubscriptionPlans
+                .FirstOrDefaultAsync(p => p.PlanKey == planId.ToLowerInvariant());
+        }
+
+        if (plan == null || !plan.IsActive)
+        {
+            return BadRequest(new { success = false, message = "Invalid or inactive subscription planId." });
+        }
+
+        sub.SubscriptionPlanId = plan.SubscriptionPlanId;
+        sub.PlanKey = plan.PlanKey;
         sub.PlanName = plan.PlanName;
         sub.BranchLimit = plan.BranchLimit;
         sub.UserLimit = plan.UserLimit;
+        sub.EnabledModulesJson = plan.EnabledModulesJson;
         sub.MonthlyPriceInr = plan.MonthlyPriceInr;
         sub.Status = "Active";
         sub.TrialStatus = "Converted";
         sub.CurrentPeriodStart = now;
-        sub.CurrentPeriodEnd = now.AddMonths(1);
+        sub.CurrentPeriodEnd = isAnnual ? now.AddYears(1) : now.AddMonths(1);
         sub.UpdatedAt = now;
 
         await _context.SaveChangesAsync();
@@ -1621,11 +2513,16 @@ public class SuperAdminController : ControllerBase
             {
                 id = sub.TenantSubscriptionId,
                 organizationId = sub.OrganizationId,
+                subscriptionPlanId = sub.SubscriptionPlanId,
                 planKey = sub.PlanKey,
                 planName = sub.PlanName,
                 status = sub.Status,
                 branchLimit = sub.BranchLimit,
-                userLimit = sub.UserLimit
+                userLimit = sub.UserLimit,
+                monthlyPriceInr = sub.MonthlyPriceInr,
+                annualPriceInr = plan.AnnualPriceInr,
+                enabledModules = ParseStringArrayJson(sub.EnabledModulesJson),
+                enabledModulesJson = sub.EnabledModulesJson
             }
         });
     }

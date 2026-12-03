@@ -279,6 +279,9 @@ public class TenantSubscription
     [Column("organization_id")]
     public long OrganizationId { get; set; }
 
+    [Column("subscription_plan_id")]
+    public long? SubscriptionPlanId { get; set; }
+
     [Required]
     [MaxLength(60)]
     [Column("plan_key")]
@@ -323,6 +326,166 @@ public class TenantSubscription
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 
     public Organization? Organization { get; set; }
+    public SubscriptionPlan? SubscriptionPlan { get; set; }
+}
+
+[Table("subscription_plans")]
+public class SubscriptionPlan
+{
+    [Key]
+    [Column("subscription_plan_id")]
+    public long SubscriptionPlanId { get; set; }
+
+    [Required]
+    [MaxLength(60)]
+    [Column("plan_key")]
+    public string PlanKey { get; set; } = string.Empty;
+
+    [Required]
+    [MaxLength(100)]
+    [Column("plan_name")]
+    public string PlanName { get; set; } = string.Empty;
+
+    [MaxLength(500)]
+    [Column("description")]
+    public string? Description { get; set; }
+
+    [Column("monthly_price_inr", TypeName = "decimal(12,2)")]
+    public decimal MonthlyPriceInr { get; set; }
+
+    [Column("annual_price_inr", TypeName = "decimal(12,2)")]
+    public decimal AnnualPriceInr { get; set; }
+
+    [Column("annual_discount_percent", TypeName = "decimal(5,2)")]
+    public decimal AnnualDiscountPercent { get; set; } = 20.00m;
+
+    [Column("branch_limit")]
+    public int BranchLimit { get; set; } = 1;
+
+    [Column("user_limit")]
+    public int UserLimit { get; set; } = 15;
+
+    [Column("trial_days")]
+    public int TrialDays { get; set; } = 14;
+
+    [Column("enabled_modules_json", TypeName = "text")]
+    public string? EnabledModulesJson { get; set; }
+
+    [Column("is_custom")]
+    public bool IsCustom { get; set; }
+
+    [Column("is_active")]
+    public bool IsActive { get; set; } = true;
+
+    [Column("display_order")]
+    public int DisplayOrder { get; set; }
+
+    [Column("created_by_user_id")]
+    public long? CreatedByUserId { get; set; }
+
+    [Column("updated_by_user_id")]
+    public long? UpdatedByUserId { get; set; }
+
+    [Column("created_at")]
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    [Column("updated_at")]
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+
+    public ICollection<TenantSubscription> TenantSubscriptions { get; set; } = new List<TenantSubscription>();
+    public ICollection<CustomPricingQuote> CustomPricingQuotes { get; set; } = new List<CustomPricingQuote>();
+}
+
+[Table("custom_pricing_quotes")]
+public class CustomPricingQuote
+{
+    [Key]
+    [Column("custom_pricing_quote_id")]
+    public long CustomPricingQuoteId { get; set; }
+
+    [Required]
+    [MaxLength(40)]
+    [Column("quote_code")]
+    public string QuoteCode { get; set; } = string.Empty;
+
+    [Column("organization_id")]
+    public long? OrganizationId { get; set; }
+
+    [Column("base_plan_id")]
+    public long? BasePlanId { get; set; }
+
+    [MaxLength(160)]
+    [Column("customer_name")]
+    public string? CustomerName { get; set; }
+
+    [MaxLength(150)]
+    [Column("contact_email")]
+    public string? ContactEmail { get; set; }
+
+    [Column("branch_count")]
+    public int BranchCount { get; set; } = 1;
+
+    [Column("user_count")]
+    public int UserCount { get; set; } = 15;
+
+    [Required]
+    [MaxLength(20)]
+    [Column("billing_cycle")]
+    public string BillingCycle { get; set; } = "monthly";
+
+    [Column("selected_addons_json", TypeName = "text")]
+    public string? SelectedAddonsJson { get; set; }
+
+    [Column("base_price_inr", TypeName = "decimal(12,2)")]
+    public decimal BasePriceInr { get; set; } = 1499.00m;
+
+    [Column("extra_branches_cost_inr", TypeName = "decimal(12,2)")]
+    public decimal ExtraBranchesCostInr { get; set; }
+
+    [Column("extra_users_cost_inr", TypeName = "decimal(12,2)")]
+    public decimal ExtraUsersCostInr { get; set; }
+
+    [Column("addons_cost_inr", TypeName = "decimal(12,2)")]
+    public decimal AddonsCostInr { get; set; }
+
+    [Column("discount_percent", TypeName = "decimal(5,2)")]
+    public decimal DiscountPercent { get; set; }
+
+    [Column("monthly_price_inr", TypeName = "decimal(12,2)")]
+    public decimal MonthlyPriceInr { get; set; }
+
+    [Column("annual_price_inr", TypeName = "decimal(12,2)")]
+    public decimal AnnualPriceInr { get; set; }
+
+    [Required]
+    [MaxLength(30)]
+    [Column("status")]
+    public string Status { get; set; } = "Draft";
+
+    [MaxLength(1000)]
+    [Column("notes")]
+    public string? Notes { get; set; }
+
+    [Column("created_by_user_id")]
+    public long? CreatedByUserId { get; set; }
+
+    [Column("approved_by_user_id")]
+    public long? ApprovedByUserId { get; set; }
+
+    [Column("approved_at")]
+    public DateTime? ApprovedAt { get; set; }
+
+    [Column("expires_at")]
+    public DateTime? ExpiresAt { get; set; }
+
+    [Column("created_at")]
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    [Column("updated_at")]
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+
+    public Organization? Organization { get; set; }
+    public SubscriptionPlan? BasePlan { get; set; }
 }
 
 [Table("role_permissions")]

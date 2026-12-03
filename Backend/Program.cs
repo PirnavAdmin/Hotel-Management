@@ -48,6 +48,13 @@ if (args.Length > 0 && args.Contains("--run-phase331b-tests"))
     return;
 }
 
+if (args.Length > 0 && args.Contains("--run-tenant-settings-tests"))
+{
+    var exitCode = await TenantSettingsIsolationTests.RunAsync(args);
+    Environment.Exit(exitCode);
+    return;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Respect URLs configured via launchSettings.json, ASPNETCORE_URLS (e.g. Docker), or --urls;
@@ -388,6 +395,8 @@ builder.Services.AddCors(options =>
 
 builder.Services.AddScoped<SpService>();
 builder.Services.AddScoped<AuthService>();
+builder.Services.AddSingleton<IWorkspaceSelectionStore, WorkspaceSelectionStore>();
+builder.Services.AddScoped<WorkspaceContextService>();
 builder.Services.AddSingleton<AuthRateLimiter>();
 builder.Services.Configure<SmtpSettings>(options =>
 {

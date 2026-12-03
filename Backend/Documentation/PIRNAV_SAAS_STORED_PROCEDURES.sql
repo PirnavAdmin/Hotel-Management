@@ -123,7 +123,31 @@ BEGIN
     DECLARE v_org_id BIGINT;
     DECLARE v_rest_id BIGINT;
     DECLARE v_branch_id BIGINT;
+    DECLARE v_plan_id BIGINT DEFAULT NULL;
+    DECLARE v_plan_key VARCHAR(60) DEFAULT NULL;
+    DECLARE v_plan_name VARCHAR(100) DEFAULT NULL;
+    DECLARE v_branch_limit INT DEFAULT 1;
+    DECLARE v_user_limit INT DEFAULT 15;
+    DECLARE v_monthly_price DECIMAL(12,2) DEFAULT 0.00;
+    DECLARE v_modules_json TEXT DEFAULT NULL;
+    DECLARE v_trial_days INT DEFAULT 14;
     DECLARE v_now DATETIME(6) DEFAULT UTC_TIMESTAMP(6);
+
+    SELECT
+        subscription_plan_id, plan_key, plan_name, branch_limit, user_limit,
+        monthly_price_inr, enabled_modules_json, COALESCE(NULLIF(trial_days, 0), 14)
+    INTO
+        v_plan_id, v_plan_key, v_plan_name, v_branch_limit, v_user_limit,
+        v_monthly_price, v_modules_json, v_trial_days
+    FROM subscription_plans
+    WHERE is_active = 1
+    ORDER BY (plan_key = 'single-outlet') DESC, display_order ASC, subscription_plan_id ASC
+    LIMIT 1;
+
+    IF v_plan_id IS NULL THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'No active starter subscription plan exists in subscription_plans.';
+    END IF;
 
     START TRANSACTION;
 
@@ -140,14 +164,14 @@ BEGIN
     SET v_branch_id = LAST_INSERT_ID();
 
     INSERT INTO tenant_subscriptions (
-        organization_id, plan_key, plan_name, status, trial_status,
-        branch_limit, user_limit, monthly_price_inr,
+        organization_id, subscription_plan_id, plan_key, plan_name, status, trial_status,
+        branch_limit, user_limit, enabled_modules_json, monthly_price_inr,
         current_period_start, current_period_end, created_at, updated_at
     )
     VALUES (
-        v_org_id, 'single-outlet', 'Single Outlet', 'Trial', 'ActiveTrial',
-        1, 15, 2499.00,
-        v_now, DATE_ADD(v_now, INTERVAL 14 DAY), v_now, v_now
+        v_org_id, v_plan_id, v_plan_key, v_plan_name, 'Trial', 'ActiveTrial',
+        v_branch_limit, v_user_limit, v_modules_json, v_monthly_price,
+        v_now, DATE_ADD(v_now, INTERVAL v_trial_days DAY), v_now, v_now
     );
 
     CALL sp_saas_LogAudit(p_actor_user_id, 'CREATE', 'organizations', v_org_id, CONCAT('Created tenant ', p_org_name));
@@ -332,6 +356,7 @@ BEGIN
         ts.tenant_subscription_id AS id,
         ts.organization_id,
         COALESCE(o.name, CONCAT('Org #', ts.organization_id)) AS organization_name,
+        ts.subscription_plan_id,
         ts.plan_key,
         ts.plan_name,
         ts.status,
@@ -339,9 +364,13 @@ BEGIN
         DATE_FORMAT(ts.current_period_end, '%Y-%m-%d') AS expires_at,
         ts.branch_limit,
         ts.user_limit,
-        ts.monthly_price_inr
+        ts.monthly_price_inr,
+        sp.annual_price_inr,
+        sp.annual_discount_percent,
+        COALESCE(ts.enabled_modules_json, sp.enabled_modules_json) AS enabled_modules_json
     FROM tenant_subscriptions ts
     LEFT JOIN organizations o ON ts.organization_id = o.organization_id
+    LEFT JOIN subscription_plans sp ON sp.subscription_plan_id = ts.subscription_plan_id
     ORDER BY ts.updated_at DESC;
 END //
 

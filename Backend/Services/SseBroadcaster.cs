@@ -48,8 +48,8 @@ public class SseBroadcaster : ISseBroadcaster
     {
         foreach (var (id, reg) in _clients)
         {
-            // If event has branch scoping, do not send to clients authorized for a different branch
-            if (branchId.HasValue && branchId.Value > 0 && reg.AuthorizedBranchId.HasValue && reg.AuthorizedBranchId.Value != branchId.Value)
+            // If event has branch scoping, require client to be authorized for that exact branch
+            if (branchId.HasValue && branchId.Value > 0 && (!reg.AuthorizedBranchId.HasValue || reg.AuthorizedBranchId.Value != branchId.Value))
             {
                 continue;
             }

@@ -579,7 +579,12 @@ public class AuthService
         return new { success = true, message = "Password reset successfully." };
     }
 
-    public string GenerateJwtToken(User user)
+    public string GenerateJwtToken(
+        User user,
+        long? overrideOrganizationId = null,
+        long? overrideRestaurantId = null,
+        long? overrideBranchId = null,
+        long? workspaceSwitchedAtTicks = null)
     {
         var jwtKey = _configuration["Jwt:Key"];
         var jwtIssuer = _configuration["Jwt:Issuer"];
@@ -588,24 +593,65 @@ public class AuthService
 
         if (string.IsNullOrWhiteSpace(jwtKey)) throw new InvalidOperationException("JWT key is missing.");
 
-        string organizationId = "";
-        string restaurantId = user.BranchId.HasValue ? $"restaurant_{user.BranchId.Value}" : "";
+        string organizationId = overrideOrganizationId.HasValue && overrideOrganizationId.Value > 0
+            ? overrideOrganizationId.Value.ToString()
+            : "";
+        long? resolvedBranchId = overrideBranchId.HasValue && overrideBranchId.Value > 0
+            ? overrideBranchId.Value
+            : user.BranchId;
+        string restaurantId = overrideRestaurantId.HasValue && overrideRestaurantId.Value > 0
+            ? overrideRestaurantId.Value.ToString()
+            : (resolvedBranchId.HasValue ? $"restaurant_{resolvedBranchId.Value}" : "");
         var permissions = new List<string>();
 
         if (_dbContext != null)
         {
             try
             {
-                if (user.BranchId.HasValue)
+                if (!overrideRestaurantId.HasValue && !overrideBranchId.HasValue)
+                {
+                    // Prefer persisted default workspace from user_workspace_access when present
+                    var defaultWorkspace = _dbContext.UserWorkspaceAccesses
+                        .AsNoTracking()
+                        .Where(w => w.UserId == user.UserId && w.IsActive)
+                        .OrderByDescending(w => w.IsDefault)
+                        .ThenBy(w => w.UserWorkspaceAccessId)
+                        .FirstOrDefault();
+
+                    if (defaultWorkspace != null)
+                    {
+                        organizationId = defaultWorkspace.OrganizationId.ToString();
+                        restaurantId = defaultWorkspace.RestaurantId.ToString();
+                        if (defaultWorkspace.BranchId.HasValue && defaultWorkspace.BranchId.Value > 0)
+                        {
+                            resolvedBranchId = defaultWorkspace.BranchId.Value;
+                        }
+                    }
+                    else if (resolvedBranchId.HasValue)
+                    {
+                        var branch = _dbContext.Branches
+                            .Include(b => b.Restaurant)
+                            .AsNoTracking()
+                            .FirstOrDefault(b => b.BranchId == resolvedBranchId.Value);
+
+                        if (branch?.Restaurant != null)
+                        {
+                            restaurantId = branch.Restaurant.RestaurantId.ToString();
+                            organizationId = branch.Restaurant.OrganizationId.ToString();
+                        }
+                    }
+                }
+                else if (string.IsNullOrEmpty(organizationId) && resolvedBranchId.HasValue)
                 {
                     var branch = _dbContext.Branches
                         .Include(b => b.Restaurant)
                         .AsNoTracking()
-                        .FirstOrDefault(b => b.BranchId == user.BranchId.Value);
+                        .FirstOrDefault(b => b.BranchId == resolvedBranchId.Value);
 
                     if (branch?.Restaurant != null)
                     {
-                        restaurantId = branch.Restaurant.RestaurantId.ToString();
+                        if (!overrideRestaurantId.HasValue)
+                            restaurantId = branch.Restaurant.RestaurantId.ToString();
                         organizationId = branch.Restaurant.OrganizationId.ToString();
                     }
                 }
@@ -643,10 +689,16 @@ public class AuthService
             new Claim("userId", user.UserId.ToString()),
             new Claim("roleId", user.RoleId.ToString()),
             new Claim("roleName", user.Role?.RoleName ?? string.Empty),
-            new Claim("branchId", user.BranchId?.ToString() ?? ""),
+            new Claim("branchId", resolvedBranchId?.ToString() ?? ""),
             new Claim("restaurantId", restaurantId),
             new Claim("organizationId", organizationId)
         };
+
+        if (workspaceSwitchedAtTicks.HasValue)
+        {
+            claims.Add(new Claim("workspaceSwitched", "true"));
+            claims.Add(new Claim("workspaceSwitchedAt", workspaceSwitchedAtTicks.Value.ToString()));
+        }
 
         foreach (var perm in permissions)
         {

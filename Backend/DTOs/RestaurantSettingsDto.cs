@@ -7,16 +7,25 @@ namespace HMS.DTOs;
 public class RestaurantSettingsDto
 {
     [JsonPropertyName("restaurantId")]
-    public string? RestaurantId { get; set; } = "restaurant_1";
+    public string? RestaurantId { get; set; }
+
+    [JsonPropertyName("organizationId")]
+    public long? OrganizationId { get; set; }
+
+    [JsonPropertyName("branchId")]
+    public long? BranchId { get; set; }
+
+    [JsonPropertyName("isConfigured")]
+    public bool IsConfigured { get; set; }
 
     [JsonPropertyName("restaurantName")]
-    public string RestaurantName { get; set; } = "AVSR FOOD COURT";
+    public string RestaurantName { get; set; } = string.Empty;
 
     [JsonPropertyName("tagline")]
-    public string? Tagline { get; set; } = "Restaurant Management & Fine Dining";
+    public string? Tagline { get; set; }
 
     [JsonPropertyName("contactNumber")]
-    public string? ContactNumber { get; set; } = "+91 98450 12345";
+    public string? ContactNumber { get; set; }
 
     [JsonPropertyName("phone")]
     public string? Phone
@@ -26,10 +35,10 @@ public class RestaurantSettingsDto
     }
 
     [JsonPropertyName("address")]
-    public string? Address { get; set; } = "Main Road, Near Tech Park, Hyderabad, India";
+    public string? Address { get; set; }
 
     [JsonPropertyName("gstin")]
-    public string? Gstin { get; set; } = "36AABCA1234F1Z5";
+    public string? Gstin { get; set; }
 
     [JsonPropertyName("restaurantLogo")]
     public string? RestaurantLogo { get; set; }
@@ -64,13 +73,13 @@ public class RestaurantSettingsDto
     public string Currency { get; set; } = "₹";
 
     [JsonPropertyName("receiptHeader")]
-    public string? ReceiptHeader { get; set; } = "Welcome to AVSR Food Court!";
+    public string? ReceiptHeader { get; set; }
 
     [JsonPropertyName("receiptFooter")]
     public string? ReceiptFooter { get; set; } = "Thank you for dining with us. Visit again!";
 
     [JsonPropertyName("selectedQrId")]
-    public string? SelectedQrId { get; set; } = "qr-1";
+    public string? SelectedQrId { get; set; }
 
     [JsonPropertyName("paymentQrs")]
     public object? PaymentQrs { get; set; }

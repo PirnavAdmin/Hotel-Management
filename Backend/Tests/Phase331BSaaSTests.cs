@@ -107,6 +107,55 @@ public static class Phase331BSaaSTests
             PasswordHash = BCrypt.Net.BCrypt.HashPassword("RootPass#2026"),
             IsActive = true
         });
+        db.SubscriptionPlans.AddRange(
+            new SubscriptionPlan
+            {
+                SubscriptionPlanId = 1,
+                PlanKey = "single-outlet",
+                PlanName = "Single Outlet",
+                MonthlyPriceInr = 2499.00m,
+                AnnualDiscountPercent = 20.00m,
+                AnnualPriceInr = 23990.40m,
+                BranchLimit = 1,
+                UserLimit = 15,
+                TrialDays = 14,
+                EnabledModulesJson = "[\"Dine-In POS\",\"Takeaway\",\"Kitchen KOT\",\"QR Self-Service\"]",
+                IsCustom = false,
+                IsActive = true,
+                DisplayOrder = 1
+            },
+            new SubscriptionPlan
+            {
+                SubscriptionPlanId = 2,
+                PlanKey = "growth-multi",
+                PlanName = "Growth Multi-Branch",
+                MonthlyPriceInr = 4999.00m,
+                AnnualDiscountPercent = 20.00m,
+                AnnualPriceInr = 47990.40m,
+                BranchLimit = 5,
+                UserLimit = 60,
+                TrialDays = 14,
+                EnabledModulesJson = "[\"Dine-In POS\",\"Takeaway\",\"Kitchen KOT\",\"QR Self-Service\",\"Multi-Branch\",\"Centralized Reports\"]",
+                IsCustom = false,
+                IsActive = true,
+                DisplayOrder = 2
+            },
+            new SubscriptionPlan
+            {
+                SubscriptionPlanId = 3,
+                PlanKey = "enterprise",
+                PlanName = "Enterprise Chain",
+                MonthlyPriceInr = 0.00m,
+                AnnualDiscountPercent = 20.00m,
+                AnnualPriceInr = 0.00m,
+                BranchLimit = 9999,
+                UserLimit = 9999,
+                TrialDays = 14,
+                EnabledModulesJson = "[\"Dine-In POS\",\"Takeaway\",\"Kitchen KOT\",\"QR Self-Service\",\"Multi-Branch\",\"Multi-Brand\",\"Custom RBAC\",\"Audit Logs\",\"Priority SLA\"]",
+                IsCustom = true,
+                IsActive = true,
+                DisplayOrder = 3
+            });
         await db.SaveChangesAsync();
 
         var publicController = new PublicSaasController(db);
@@ -448,6 +497,125 @@ public static class Phase331BSaaSTests
                 BranchId = 999999
             });
             if (GetStatusCode(crossTenantSwitch) != 403) throw new Exception($"Expected 403 on unauthorized workspace switch, got {GetStatusCode(crossTenantSwitch)}.");
+        });
+
+        await RunTest("Persistent SubscriptionPlan CRUD preserves existing subscriptions and blocks duplicate/inactive assignment", async () =>
+        {
+            var plansListRes = await superAdminController.GetPlans(includeInactive: true, status: null);
+            if (GetStatusCode(plansListRes) != 200) throw new Exception("GetPlans failed.");
+
+            var dupCreate = await superAdminController.CreatePlan(new SuperAdminController.SubscriptionPlanUpsertDto
+            {
+                PlanKey = "growth-multi",
+                PlanName = "Duplicate Plan",
+                MonthlyPriceInr = 1000m,
+                BranchLimit = 2,
+                UserLimit = 20
+            });
+            if (GetStatusCode(dupCreate) != 409) throw new Exception($"Expected 409 on duplicate planKey, got {GetStatusCode(dupCreate)}.");
+
+            var createPlan = await superAdminController.CreatePlan(new SuperAdminController.SubscriptionPlanUpsertDto
+            {
+                PlanKey = "cloud-kitchen-pro",
+                PlanName = "Cloud Kitchen Pro",
+                Description = "High-volume delivery kitchens",
+                MonthlyPriceInr = 3500m,
+                AnnualDiscountPercent = 20m,
+                BranchLimit = 3,
+                UserLimit = 30,
+                EnabledModules = new[] { "Dine-In POS", "Takeaway", "Kitchen KOT" },
+                DisplayOrder = 4
+            });
+            if (GetStatusCode(createPlan) != 201) throw new Exception($"Expected 201 creating plan, got {GetStatusCode(createPlan)}.");
+
+            var createdPlanEntity = await db.SubscriptionPlans.FirstAsync(p => p.PlanKey == "cloud-kitchen-pro");
+            if (createdPlanEntity.AnnualPriceInr != 33600.00m)
+                throw new Exception($"Expected annual price 33600.00, got {createdPlanEntity.AnnualPriceInr}.");
+
+            // Update existing growth-multi catalog price and verify already-assigned tenant subscription retains prior price
+            var existingTenantSubBefore = await db.TenantSubscriptions.AsNoTracking().FirstAsync(s => s.OrganizationId == provisionedOrgId);
+            var updateGrowth = await superAdminController.UpdatePlan(2, new SuperAdminController.SubscriptionPlanUpsertDto
+            {
+                MonthlyPriceInr = 5499m
+            });
+            if (GetStatusCode(updateGrowth) != 200) throw new Exception("UpdatePlan failed.");
+
+            var existingTenantSubAfter = await db.TenantSubscriptions.AsNoTracking().FirstAsync(s => s.OrganizationId == provisionedOrgId);
+            if (existingTenantSubAfter.MonthlyPriceInr != existingTenantSubBefore.MonthlyPriceInr)
+                throw new Exception("Updating catalog plan silently overwrote existing tenant subscription.");
+
+            // Deactivate newly created plan and ensure assignment rejects inactive plan
+            var deactivate = await superAdminController.SetPlanStatus(createdPlanEntity.SubscriptionPlanId, new SuperAdminController.SubscriptionPlanStatusDto
+            {
+                IsActive = false
+            });
+            if (GetStatusCode(deactivate) != 200) throw new Exception("SetPlanStatus failed.");
+
+            var inactiveAssign = await superAdminController.UpdateSubscription(existingTenantSubAfter.TenantSubscriptionId, new SuperAdminController.SubscriptionUpdateDto
+            {
+                PlanId = "cloud-kitchen-pro"
+            });
+            if (GetStatusCode(inactiveAssign) != 400) throw new Exception($"Expected 400 assigning inactive plan, got {GetStatusCode(inactiveAssign)}.");
+        });
+
+        await RunTest("CustomPricingQuote calculates authoritatively server-side, persists status, and enforces tenant check on conversion", async () =>
+        {
+            var badAddon = await superAdminController.CreateCustomPricingQuote(new SuperAdminController.CustomPricingUpsertDto
+            {
+                OrganizationId = provisionedOrgId,
+                BranchCount = 3,
+                UserCount = 25,
+                BillingCycle = "annual",
+                SelectedAddons = new[] { "non-existent-addon" }
+            });
+            if (GetStatusCode(badAddon) != 400) throw new Exception($"Expected 400 on unknown add-on, got {GetStatusCode(badAddon)}.");
+
+            var createQuote = await superAdminController.CreateCustomPricingQuote(new SuperAdminController.CustomPricingUpsertDto
+            {
+                OrganizationId = provisionedOrgId,
+                BasePlanId = 3,
+                CustomerName = "Coastal Spice Chain",
+                BranchCount = 4, // base 1499 + (4-1)*800 = 2400
+                UserCount = 25,  // (25-10)*40 = 600
+                BillingCycle = "annual", // default 20% discount -> raw = 1499 + 2400 + 600 + 499 + 599 = 5597 -> *0.8 = 4477.60/mo
+                SelectedAddons = new[] { "qr-self-service", "kitchen-kot" },
+                Notes = "Annual franchise quote"
+            });
+            if (GetStatusCode(createQuote) != 201) throw new Exception($"Expected 201 creating quote, got {GetStatusCode(createQuote)}.");
+
+            var quoteEntity = await db.CustomPricingQuotes.OrderByDescending(q => q.CustomPricingQuoteId).FirstAsync();
+            if (quoteEntity.MonthlyPriceInr != 4477.60m || quoteEntity.AnnualPriceInr != 53731.20m)
+                throw new Exception($"Unexpected authoritative quote calculation: Monthly={quoteEntity.MonthlyPriceInr}, Annual={quoteEntity.AnnualPriceInr}");
+
+            var approveQuote = await superAdminController.SetCustomPricingQuoteStatus(quoteEntity.CustomPricingQuoteId, new SuperAdminController.CustomPricingStatusDto
+            {
+                Status = "Approved",
+                Notes = "Signed by founder"
+            });
+            if (GetStatusCode(approveQuote) != 200) throw new Exception("SetCustomPricingQuoteStatus failed.");
+
+            var otherOrg = new Organization { OrganizationId = 9991, Name = "Other Org", Slug = "other-org-quote", Status = "Active" };
+            var otherSub = new TenantSubscription { TenantSubscriptionId = 9991, OrganizationId = 9991, PlanKey = "single-outlet", PlanName = "Single Outlet" };
+            db.Organizations.Add(otherOrg);
+            db.TenantSubscriptions.Add(otherSub);
+            await db.SaveChangesAsync();
+
+            var crossOrgConvert = await superAdminController.UpdateSubscription(otherSub.TenantSubscriptionId, new SuperAdminController.SubscriptionUpdateDto
+            {
+                CustomPricingQuoteId = quoteEntity.CustomPricingQuoteId
+            });
+            if (GetStatusCode(crossOrgConvert) != 403) throw new Exception($"Expected 403 converting quote across organizations, got {GetStatusCode(crossOrgConvert)}.");
+
+            var targetSub = await db.TenantSubscriptions.FirstAsync(s => s.OrganizationId == provisionedOrgId);
+            var okConvert = await superAdminController.UpdateSubscription(targetSub.TenantSubscriptionId, new SuperAdminController.SubscriptionUpdateDto
+            {
+                CustomPricingQuoteId = quoteEntity.CustomPricingQuoteId
+            });
+            if (GetStatusCode(okConvert) != 200) throw new Exception($"Expected 200 converting quote, got {GetStatusCode(okConvert)}.");
+
+            var updatedQuote = await db.CustomPricingQuotes.FirstAsync(q => q.CustomPricingQuoteId == quoteEntity.CustomPricingQuoteId);
+            if (updatedQuote.Status != "Converted" || targetSub.MonthlyPriceInr != 4477.60m || targetSub.BranchLimit != 4)
+                throw new Exception("Quote conversion did not persist Converted status and limits/pricing cleanly.");
         });
 
         Console.WriteLine("=======================================================================");

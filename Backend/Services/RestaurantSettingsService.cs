@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Data.Common;
-using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using HMS.Data;
@@ -14,8 +14,6 @@ namespace HMS.Services;
 
 public class RestaurantSettingsService
 {
-    private static RestaurantSettingsDto? _fallbackSettings;
-    private static readonly string SettingsFilePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "restaurant_settings.json");
     private readonly AppDbContext _context;
     private readonly SpService _spService;
     private readonly ILogger<RestaurantSettingsService> _logger;
@@ -27,281 +25,302 @@ public class RestaurantSettingsService
         _logger = logger;
     }
 
-    public async Task<RestaurantSettingsDto> GetSettingsAsync(string? restaurantId = null)
+    public static string NormalizeRestaurantKey(string restaurantId)
     {
-        try
+        if (string.IsNullOrWhiteSpace(restaurantId))
         {
-            _logger.LogInformation("Retrieving restaurant brand identity & settings from MySQL database for restaurant {RestaurantId}.", restaurantId ?? "default");
+            throw new ArgumentException("Tenant restaurant identifier is required.", nameof(restaurantId));
+        }
 
-            // 1. Try MySQL Stored Procedure
+        string trimmed = restaurantId.Trim();
+        if (trimmed.StartsWith("restaurant_", StringComparison.OrdinalIgnoreCase))
+        {
+            trimmed = trimmed.Substring("restaurant_".Length);
+        }
+
+        return long.TryParse(trimmed, out long numericId) && numericId > 0
+            ? $"restaurant_{numericId}"
+            : restaurantId.Trim();
+    }
+
+    public async Task<RestaurantSettingsDto> GetSettingsAsync(
+        string restaurantId,
+        long? branchId = null,
+        ResolvedWorkspaceScope? resolvedScope = null)
+    {
+        string targetKey = NormalizeRestaurantKey(restaurantId);
+        _logger.LogInformation("Retrieving tenant-scoped settings for {RestaurantKey} (branch {BranchId}).", targetKey, branchId);
+
+        // 1. When backed by MySQL/relational DB, execute tenant-scoped sp_get_restaurant_settings
+        if (_context.Database.IsRelational())
+        {
             try
             {
-                var results = await _spService.ExecuteQueryAsync("sp_get_restaurant_settings", MapFromReader);
-                if (results.Count > 0 && !string.IsNullOrWhiteSpace(results[0].RestaurantName))
+                var results = await _spService.ExecuteQueryAsync(
+                    "sp_get_restaurant_settings",
+                    MapFromReader,
+                    new Dictionary<string, object?> { { "p_restaurant_id", targetKey } });
+
+                if (results.Count > 0 &&
+                    string.Equals(results[0].RestaurantId, targetKey, StringComparison.OrdinalIgnoreCase) &&
+                    !string.IsNullOrWhiteSpace(results[0].RestaurantName))
                 {
-                    var settings = results[0];
-                    if (_fallbackSettings != null)
-                    {
-                        if (!string.IsNullOrWhiteSpace(_fallbackSettings.RestaurantLogo) && string.IsNullOrWhiteSpace(settings.RestaurantLogo))
-                            settings.RestaurantLogo = _fallbackSettings.RestaurantLogo;
-                        if (!string.IsNullOrWhiteSpace(_fallbackSettings.RestaurantName) && _fallbackSettings.RestaurantName != "AVSR FOOD COURT")
-                            settings.RestaurantName = _fallbackSettings.RestaurantName;
-                        if (!string.IsNullOrWhiteSpace(_fallbackSettings.Tagline) && string.IsNullOrWhiteSpace(settings.Tagline))
-                            settings.Tagline = _fallbackSettings.Tagline;
-                        if (!string.IsNullOrWhiteSpace(_fallbackSettings.AccentColor) && string.IsNullOrWhiteSpace(settings.AccentColor))
-                            settings.AccentColor = _fallbackSettings.AccentColor;
-                    }
-                    _logger.LogInformation("Successfully loaded restaurant settings for '{RestaurantName}' via SP.", settings.RestaurantName);
-                    _fallbackSettings = settings;
-                    SaveToFile(settings);
-                    return settings;
+                    var dto = results[0];
+                    dto.RestaurantId = targetKey;
+                    dto.OrganizationId = resolvedScope?.OrganizationId;
+                    dto.BranchId = branchId ?? resolvedScope?.BranchId;
+                    dto.IsConfigured = true;
+                    return dto;
                 }
             }
             catch (Exception spEx)
             {
-                _logger.LogWarning(spEx, "sp_get_restaurant_settings failed. Falling back to EF Core AppDbContext.");
+                _logger.LogWarning(spEx, "sp_get_restaurant_settings failed for {RestaurantKey}. Falling back to scoped EF query.", targetKey);
             }
+        }
 
-            // 2. Try EF Core AppDbContext directly
+        // 2. Scoped EF Core lookup — strictly matching restaurant_id == targetKey (never Id == 1 or global fallback)
+        var entity = await _context.RestaurantSettings
+            .AsNoTracking()
+            .FirstOrDefaultAsync(s => s.RestaurantId == targetKey);
+
+        if (entity != null && !string.IsNullOrWhiteSpace(entity.RestaurantName))
+        {
+            var dto = MapFromEntity(entity);
+            dto.OrganizationId = resolvedScope?.OrganizationId;
+            dto.BranchId = branchId ?? resolvedScope?.BranchId;
+            dto.IsConfigured = true;
+            return dto;
+        }
+
+        // 3. No restaurant_settings row exists yet: build safe tenant-specific defaults without leaking another tenant's data
+        return await BuildDefaultTenantSettingsAsync(targetKey, branchId, resolvedScope);
+    }
+
+    public async Task<RestaurantSettingsDto> SaveSettingsAsync(
+        RestaurantSettingsDto dto,
+        string authorizedRestaurantKey,
+        long authorizedBranchId,
+        long? organizationId = null,
+        string? updatedBy = null)
+    {
+        string targetKey = NormalizeRestaurantKey(authorizedRestaurantKey);
+        dto.RestaurantId = targetKey;
+        dto.OrganizationId = organizationId;
+        dto.BranchId = authorizedBranchId > 0 ? authorizedBranchId : null;
+        if (!string.IsNullOrWhiteSpace(updatedBy))
+        {
+            dto.UpdatedBy = updatedBy;
+        }
+
+        string? paymentQrsJson = SerializePaymentQrs(dto);
+
+        // 1. Relational MySQL path: execute tenant- & branch-scoped stored procedure
+        if (_context.Database.IsRelational())
+        {
             try
             {
-                RestaurantSetting? entity = null;
-                if (!string.IsNullOrWhiteSpace(restaurantId))
+                var parameters = new Dictionary<string, object?>
                 {
-                    entity = await _context.RestaurantSettings.AsNoTracking().FirstOrDefaultAsync(s => s.RestaurantId == restaurantId);
-                    if (entity == null && int.TryParse(restaurantId.Replace("restaurant_", "", StringComparison.OrdinalIgnoreCase), out int numericId))
-                    {
-                        entity = await _context.RestaurantSettings.AsNoTracking().FirstOrDefaultAsync(s => s.Id == numericId);
-                    }
-                }
-
-                if (entity == null)
-                {
-                    entity = await _context.RestaurantSettings.AsNoTracking().FirstOrDefaultAsync(s => s.Id == 1)
-                          ?? await _context.RestaurantSettings.AsNoTracking().FirstOrDefaultAsync();
-                }
-
-                if (entity != null && !string.IsNullOrWhiteSpace(entity.RestaurantName))
-                {
-                    var dto = MapFromEntity(entity);
-                    _logger.LogInformation("Successfully loaded restaurant settings for '{RestaurantName}' via EF Core.", dto.RestaurantName);
-                    _fallbackSettings = dto;
-                    SaveToFile(dto);
-                    return dto;
-                }
-            }
-            catch (Exception efEx)
-            {
-                _logger.LogWarning(efEx, "EF Core RestaurantSettings lookup failed.");
-            }
-
-            // 3. Try persisted file on disk
-            var diskSettings = LoadFromFile();
-            if (diskSettings != null && !string.IsNullOrWhiteSpace(diskSettings.RestaurantName))
-            {
-                _fallbackSettings = diskSettings;
-                return diskSettings;
-            }
-
-            if (_fallbackSettings != null) return _fallbackSettings;
-            _logger.LogWarning("No restaurant settings record found. Falling back to default settings.");
-            return new RestaurantSettingsDto();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error occurred while retrieving restaurant settings. Falling back to defaults.");
-            return _fallbackSettings ?? LoadFromFile() ?? new RestaurantSettingsDto();
-        }
-    }
-
-    public async Task<RestaurantSettingsDto> SaveSettingsAsync(RestaurantSettingsDto dto)
-    {
-        if (string.IsNullOrWhiteSpace(dto.RestaurantName))
-        {
-            _logger.LogWarning("Validation failed: RestaurantName is required and cannot be empty.");
-            throw new ArgumentException("Restaurant Name is required.", nameof(dto.RestaurantName));
-        }
-
-        _fallbackSettings = dto;
-        SaveToFile(dto);
-
-        string? paymentQrsJson = null;
-        if (dto.PaymentQrs != null)
-        {
-            if (dto.PaymentQrs is JsonElement je)
-            {
-                paymentQrsJson = je.GetRawText();
-            }
-            else if (dto.PaymentQrs is string s)
-            {
-                paymentQrsJson = s;
-            }
-            else
-            {
-                paymentQrsJson = JsonSerializer.Serialize(dto.PaymentQrs);
-            }
-
-            // Ensure dto.PaymentQrs is a detached, cloned JsonElement to avoid ObjectDisposedException
-            if (!string.IsNullOrWhiteSpace(paymentQrsJson))
-            {
-                try
-                {
-                    using var detachedDoc = JsonDocument.Parse(paymentQrsJson);
-                    dto.PaymentQrs = detachedDoc.RootElement.Clone();
-                }
-                catch
-                {
-                    dto.PaymentQrs = paymentQrsJson;
-                }
-            }
-        }
-
-        // 1. Persist directly via EF Core AppDbContext
-        try
-        {
-            var targetRestaurantId = !string.IsNullOrWhiteSpace(dto.RestaurantId) ? dto.RestaurantId.Trim() : "restaurant_1";
-            var entity = await _context.RestaurantSettings.FirstOrDefaultAsync(s => s.RestaurantId == targetRestaurantId);
-            if (entity == null && int.TryParse(targetRestaurantId.Replace("restaurant_", "", StringComparison.OrdinalIgnoreCase), out int numericId))
-            {
-                entity = await _context.RestaurantSettings.FirstOrDefaultAsync(s => s.Id == numericId);
-            }
-            if (entity == null && targetRestaurantId == "restaurant_1")
-            {
-                entity = await _context.RestaurantSettings.FirstOrDefaultAsync(s => s.Id == 1);
-            }
-
-            if (entity == null)
-            {
-                entity = new RestaurantSetting
-                {
-                    RestaurantId = targetRestaurantId,
-                    CreatedAt = DateTime.UtcNow
+                    { "p_restaurant_id", targetKey },
+                    { "p_branch_id", authorizedBranchId > 0 ? authorizedBranchId : (object?)DBNull.Value },
+                    { "p_restaurant_name", dto.RestaurantName.Trim() },
+                    { "p_tagline", dto.Tagline?.Trim() },
+                    { "p_contact_number", (dto.ContactNumber ?? dto.Phone)?.Trim() },
+                    { "p_address", dto.Address?.Trim() },
+                    { "p_gstin", dto.Gstin?.Trim() },
+                    { "p_restaurant_logo", dto.RestaurantLogo ?? dto.Logo },
+                    { "p_food_gst_rate", dto.FoodGstRate },
+                    { "p_service_charge_rate", dto.ServiceChargeRate },
+                    { "p_service_charge_enabled", dto.ServiceChargeEnabled ? 1 : 0 },
+                    { "p_rounding_mode", string.IsNullOrWhiteSpace(dto.RoundingMode) ? "nearest" : dto.RoundingMode },
+                    { "p_currency", string.IsNullOrWhiteSpace(dto.Currency) ? "₹" : dto.Currency },
+                    { "p_receipt_header", dto.ReceiptHeader?.Trim() },
+                    { "p_receipt_footer", dto.ReceiptFooter?.Trim() },
+                    { "p_selected_qr_id", dto.SelectedQrId },
+                    { "p_payment_qrs", paymentQrsJson },
+                    { "p_show_logo_on_receipt", dto.ShowLogoOnReceipt ? 1 : 0 },
+                    { "p_show_address_on_receipt", dto.ShowAddressOnReceipt ? 1 : 0 },
+                    { "p_show_gst_breakdown", dto.ShowGstBreakdown ? 1 : 0 },
+                    { "p_low_stock_alerts_enabled", dto.LowStockAlertsEnabled ? 1 : 0 },
+                    { "p_display_theme", string.IsNullOrWhiteSpace(dto.DisplayTheme) ? (dto.Theme ?? "royal-saffron") : dto.DisplayTheme },
+                    { "p_accent_color", dto.AccentColor?.Trim() },
+                    { "p_updated_by", dto.UpdatedBy?.Trim() }
                 };
-                _context.RestaurantSettings.Add(entity);
-            }
 
-            entity.RestaurantId = targetRestaurantId;
-            entity.RestaurantName = dto.RestaurantName.Trim();
-            entity.Tagline = dto.Tagline?.Trim();
-            entity.ContactNumber = (dto.ContactNumber ?? dto.Phone)?.Trim();
-            entity.Address = dto.Address?.Trim();
-            entity.Gstin = dto.Gstin?.Trim();
-            entity.RestaurantLogo = dto.RestaurantLogo ?? dto.Logo;
-            entity.FoodGstRate = dto.FoodGstRate;
-            entity.ServiceChargeRate = dto.ServiceChargeRate;
-            entity.ServiceChargeEnabled = dto.ServiceChargeEnabled;
-            entity.RoundingMode = dto.RoundingMode ?? "nearest";
-            entity.Currency = dto.Currency ?? "₹";
-            entity.ReceiptHeader = dto.ReceiptHeader?.Trim();
-            entity.ReceiptFooter = dto.ReceiptFooter?.Trim();
-            entity.SelectedQrId = dto.SelectedQrId;
-            entity.PaymentQrs = paymentQrsJson;
-            entity.ShowLogoOnReceipt = dto.ShowLogoOnReceipt;
-            entity.ShowAddressOnReceipt = dto.ShowAddressOnReceipt;
-            entity.ShowGstBreakdown = dto.ShowGstBreakdown;
-            entity.LowStockAlertsEnabled = dto.LowStockAlertsEnabled;
-            entity.DisplayTheme = dto.DisplayTheme ?? dto.Theme ?? "royal-saffron";
-            if (!string.IsNullOrWhiteSpace(dto.AccentColor))
-            {
-                entity.AccentColor = dto.AccentColor.Trim();
+                var results = await _spService.ExecuteQueryAsync("sp_save_restaurant_settings", MapFromReader, parameters);
+                if (results.Count > 0)
+                {
+                    var saved = results[0];
+                    saved.RestaurantId = targetKey;
+                    saved.OrganizationId = organizationId;
+                    saved.BranchId = authorizedBranchId > 0 ? authorizedBranchId : null;
+                    saved.IsConfigured = true;
+                    return saved;
+                }
             }
-            if (!string.IsNullOrWhiteSpace(dto.UpdatedBy))
+            catch (Exception spEx)
             {
-                entity.UpdatedBy = dto.UpdatedBy.Trim();
+                _logger.LogWarning(spEx, "sp_save_restaurant_settings failed for {RestaurantKey}; falling back to scoped EF Core write.", targetKey);
             }
-            entity.UpdatedAt = DateTime.UtcNow;
-
-            await _context.SaveChangesAsync();
-            _logger.LogInformation("Saved restaurant settings directly to AppDbContext.RestaurantSettings.");
-            dto.CreatedAt = entity.CreatedAt;
-            dto.UpdatedAt = entity.UpdatedAt;
-        }
-        catch (Exception efEx)
-        {
-            _logger.LogWarning(efEx, "Could not persist restaurant settings via AppDbContext.");
         }
 
-        // 2. Also try MySQL Stored Procedure
-        try
+        // 2. Scoped EF Core write (non-relational test DB or fallback) — strictly matches targetKey only
+        var entity = await _context.RestaurantSettings
+            .FirstOrDefaultAsync(s => s.RestaurantId == targetKey);
+
+        if (entity == null)
         {
-            var parameters = new Dictionary<string, object?>
+            entity = new RestaurantSetting
             {
-                { "p_restaurant_name", dto.RestaurantName.Trim() },
-                { "p_tagline", dto.Tagline?.Trim() },
-                { "p_contact_number", (dto.ContactNumber ?? dto.Phone)?.Trim() },
-                { "p_address", dto.Address?.Trim() },
-                { "p_gstin", dto.Gstin?.Trim() },
-                { "p_restaurant_logo", dto.RestaurantLogo ?? dto.Logo },
-                { "p_food_gst_rate", dto.FoodGstRate },
-                { "p_service_charge_rate", dto.ServiceChargeRate },
-                { "p_service_charge_enabled", dto.ServiceChargeEnabled ? 1 : 0 },
-                { "p_rounding_mode", dto.RoundingMode ?? "nearest" },
-                { "p_currency", dto.Currency ?? "₹" },
-                { "p_receipt_header", dto.ReceiptHeader?.Trim() },
-                { "p_receipt_footer", dto.ReceiptFooter?.Trim() },
-                { "p_selected_qr_id", dto.SelectedQrId },
-                { "p_payment_qrs", paymentQrsJson },
-                { "p_show_logo_on_receipt", dto.ShowLogoOnReceipt ? 1 : 0 },
-                { "p_show_address_on_receipt", dto.ShowAddressOnReceipt ? 1 : 0 },
-                { "p_show_gst_breakdown", dto.ShowGstBreakdown ? 1 : 0 },
-                { "p_low_stock_alerts_enabled", dto.LowStockAlertsEnabled ? 1 : 0 },
-                { "p_display_theme", dto.DisplayTheme ?? dto.Theme ?? "royal-saffron" }
+                RestaurantId = targetKey,
+                CreatedAt = DateTime.UtcNow
             };
-
-            var results = await _spService.ExecuteQueryAsync("sp_save_restaurant_settings", MapFromReader, parameters);
-            if (results.Count > 0)
-            {
-                _logger.LogInformation("sp_save_restaurant_settings succeeded. Name: '{RestaurantName}'.", results[0].RestaurantName);
-                if (!string.IsNullOrWhiteSpace(dto.AccentColor) && string.IsNullOrWhiteSpace(results[0].AccentColor))
-                {
-                    results[0].AccentColor = dto.AccentColor;
-                }
-                if (!string.IsNullOrWhiteSpace(dto.RestaurantId) && string.IsNullOrWhiteSpace(results[0].RestaurantId))
-                {
-                    results[0].RestaurantId = dto.RestaurantId;
-                }
-                _fallbackSettings = results[0];
-                SaveToFile(results[0]);
-                return results[0];
-            }
+            _context.RestaurantSettings.Add(entity);
         }
-        catch (Exception spEx)
+
+        entity.RestaurantId = targetKey;
+        entity.RestaurantName = dto.RestaurantName.Trim();
+        entity.Tagline = dto.Tagline?.Trim();
+        entity.ContactNumber = (dto.ContactNumber ?? dto.Phone)?.Trim();
+        entity.Address = dto.Address?.Trim();
+        entity.Gstin = dto.Gstin?.Trim();
+        if ((dto.RestaurantLogo ?? dto.Logo) != null)
         {
-            _logger.LogWarning(spEx, "sp_save_restaurant_settings execution failed (changes saved to EF Core / disk).");
+            entity.RestaurantLogo = dto.RestaurantLogo ?? dto.Logo;
         }
+        entity.FoodGstRate = dto.FoodGstRate;
+        entity.ServiceChargeRate = dto.ServiceChargeRate;
+        entity.ServiceChargeEnabled = dto.ServiceChargeEnabled;
+        entity.RoundingMode = string.IsNullOrWhiteSpace(dto.RoundingMode) ? "nearest" : dto.RoundingMode;
+        entity.Currency = string.IsNullOrWhiteSpace(dto.Currency) ? "₹" : dto.Currency;
+        entity.ReceiptHeader = dto.ReceiptHeader?.Trim();
+        entity.ReceiptFooter = dto.ReceiptFooter?.Trim();
+        entity.SelectedQrId = dto.SelectedQrId;
+        if (paymentQrsJson != null)
+        {
+            entity.PaymentQrs = paymentQrsJson;
+        }
+        entity.ShowLogoOnReceipt = dto.ShowLogoOnReceipt;
+        entity.ShowAddressOnReceipt = dto.ShowAddressOnReceipt;
+        entity.ShowGstBreakdown = dto.ShowGstBreakdown;
+        entity.LowStockAlertsEnabled = dto.LowStockAlertsEnabled;
+        entity.DisplayTheme = string.IsNullOrWhiteSpace(dto.DisplayTheme) ? (dto.Theme ?? "royal-saffron") : dto.DisplayTheme;
+        if (!string.IsNullOrWhiteSpace(dto.AccentColor))
+        {
+            entity.AccentColor = dto.AccentColor.Trim();
+        }
+        if (!string.IsNullOrWhiteSpace(dto.UpdatedBy))
+        {
+            entity.UpdatedBy = dto.UpdatedBy.Trim();
+        }
+        entity.UpdatedAt = DateTime.UtcNow;
 
-        return dto;
+        await _context.SaveChangesAsync();
+
+        var resultDto = MapFromEntity(entity);
+        resultDto.OrganizationId = organizationId;
+        resultDto.BranchId = authorizedBranchId > 0 ? authorizedBranchId : null;
+        resultDto.IsConfigured = true;
+        return resultDto;
     }
 
-    private void SaveToFile(RestaurantSettingsDto dto)
+    private async Task<RestaurantSettingsDto> BuildDefaultTenantSettingsAsync(
+        string targetKey,
+        long? branchId,
+        ResolvedWorkspaceScope? scope)
     {
-        try
-        {
-            var json = JsonSerializer.Serialize(dto, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(SettingsFilePath, json);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Failed to write restaurant settings to disk file {Path}", SettingsFilePath);
-        }
-    }
+        string restaurantName = scope?.RestaurantName ?? string.Empty;
+        string? tagline = scope?.RestaurantTagline;
+        string? phone = scope?.BranchPhone;
+        string? address = scope?.BranchAddress;
+        string? gstin = scope?.EffectiveGstin;
+        long? orgId = scope?.OrganizationId;
+        long? resolvedBranchId = branchId ?? scope?.BranchId;
 
-    private RestaurantSettingsDto? LoadFromFile()
-    {
-        try
+        if (string.IsNullOrWhiteSpace(restaurantName) &&
+            WorkspaceContextService.TryParseRestaurantId(targetKey, out long? parsedRestId) &&
+            parsedRestId.HasValue)
         {
-            if (File.Exists(SettingsFilePath))
+            var rest = await _context.Restaurants
+                .AsNoTracking()
+                .Include(r => r.Organization)
+                .Include(r => r.Branches)
+                .FirstOrDefaultAsync(r => r.RestaurantId == parsedRestId.Value && r.DeletedAt == null);
+
+            if (rest != null)
             {
-                var json = File.ReadAllText(SettingsFilePath);
-                var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-                return JsonSerializer.Deserialize<RestaurantSettingsDto>(json, options);
+                orgId ??= rest.OrganizationId;
+                restaurantName = rest.Name;
+                tagline ??= rest.BrandTagline;
+                var branch = resolvedBranchId.HasValue && resolvedBranchId.Value > 0
+                    ? rest.Branches.FirstOrDefault(b => b.BranchId == resolvedBranchId.Value)
+                    : rest.Branches.FirstOrDefault(b => b.IsActive && b.DeletedAt == null);
+                resolvedBranchId ??= branch?.BranchId;
+                phone ??= branch?.Phone;
+                address ??= branch?.Address;
+                gstin ??= rest.Organization?.Gstin;
             }
         }
-        catch (Exception ex)
+
+        string safeName = restaurantName ?? string.Empty;
+        return new RestaurantSettingsDto
         {
-            _logger.LogWarning(ex, "Failed to read restaurant settings from disk file {Path}", SettingsFilePath);
+            RestaurantId = targetKey,
+            OrganizationId = orgId,
+            BranchId = resolvedBranchId > 0 ? resolvedBranchId : null,
+            IsConfigured = false,
+            RestaurantName = safeName,
+            Tagline = tagline,
+            ContactNumber = phone,
+            Address = address,
+            Gstin = gstin,
+            RestaurantLogo = null,
+            FoodGstRate = 5.00m,
+            ServiceChargeRate = 5.00m,
+            ServiceChargeEnabled = false,
+            RoundingMode = "nearest",
+            Currency = "₹",
+            ReceiptHeader = string.IsNullOrWhiteSpace(safeName) ? "Welcome!" : $"Welcome to {safeName}!",
+            ReceiptFooter = "Thank you for dining with us. Visit again!",
+            SelectedQrId = null,
+            PaymentQrs = null,
+            ShowLogoOnReceipt = false,
+            ShowAddressOnReceipt = !string.IsNullOrWhiteSpace(address),
+            ShowGstBreakdown = true,
+            LowStockAlertsEnabled = true,
+            DisplayTheme = "royal-saffron",
+            AccentColor = null,
+            CreatedAt = null,
+            UpdatedAt = null
+        };
+    }
+
+    private static string? SerializePaymentQrs(RestaurantSettingsDto dto)
+    {
+        if (dto.PaymentQrs == null)
+        {
+            return null;
         }
-        return null;
+
+        string? json = dto.PaymentQrs is JsonElement je
+            ? je.GetRawText()
+            : dto.PaymentQrs as string ?? JsonSerializer.Serialize(dto.PaymentQrs);
+
+        if (!string.IsNullOrWhiteSpace(json))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(json);
+                dto.PaymentQrs = doc.RootElement.Clone();
+            }
+            catch
+            {
+                dto.PaymentQrs = json;
+            }
+        }
+
+        return json;
     }
 
     private static RestaurantSettingsDto MapFromEntity(RestaurantSetting entity)
@@ -309,6 +328,7 @@ public class RestaurantSettingsService
         var dto = new RestaurantSettingsDto
         {
             RestaurantId = entity.RestaurantId,
+            IsConfigured = true,
             RestaurantName = entity.RestaurantName,
             Tagline = entity.Tagline,
             ContactNumber = entity.ContactNumber,
@@ -352,93 +372,77 @@ public class RestaurantSettingsService
 
     private static RestaurantSettingsDto MapFromReader(DbDataReader reader)
     {
-        var dto = new RestaurantSettingsDto();
-
-        if (!reader.IsDBNull(reader.GetOrdinal("restaurant_name")))
-            dto.RestaurantName = reader.GetString(reader.GetOrdinal("restaurant_name"));
-
-        if (!reader.IsDBNull(reader.GetOrdinal("tagline")))
-            dto.Tagline = reader.GetString(reader.GetOrdinal("tagline"));
-
-        if (!reader.IsDBNull(reader.GetOrdinal("contact_number")))
-            dto.ContactNumber = reader.GetString(reader.GetOrdinal("contact_number"));
-
-        if (!reader.IsDBNull(reader.GetOrdinal("address")))
-            dto.Address = reader.GetString(reader.GetOrdinal("address"));
-
-        if (!reader.IsDBNull(reader.GetOrdinal("gstin")))
-            dto.Gstin = reader.GetString(reader.GetOrdinal("gstin"));
-
-        if (!reader.IsDBNull(reader.GetOrdinal("restaurant_logo")))
-            dto.RestaurantLogo = reader.GetString(reader.GetOrdinal("restaurant_logo"));
-
-        if (!reader.IsDBNull(reader.GetOrdinal("food_gst_rate")))
-            dto.FoodGstRate = reader.GetDecimal(reader.GetOrdinal("food_gst_rate"));
-
-        if (!reader.IsDBNull(reader.GetOrdinal("service_charge_rate")))
-            dto.ServiceChargeRate = reader.GetDecimal(reader.GetOrdinal("service_charge_rate"));
-
-        if (!reader.IsDBNull(reader.GetOrdinal("service_charge_enabled")))
-            dto.ServiceChargeEnabled = reader.GetBoolean(reader.GetOrdinal("service_charge_enabled"));
-
-        if (!reader.IsDBNull(reader.GetOrdinal("rounding_mode")))
-            dto.RoundingMode = reader.GetString(reader.GetOrdinal("rounding_mode"));
-
-        if (!reader.IsDBNull(reader.GetOrdinal("currency")))
-            dto.Currency = reader.GetString(reader.GetOrdinal("currency"));
-
-        if (!reader.IsDBNull(reader.GetOrdinal("receipt_header")))
-            dto.ReceiptHeader = reader.GetString(reader.GetOrdinal("receipt_header"));
-
-        if (!reader.IsDBNull(reader.GetOrdinal("receipt_footer")))
-            dto.ReceiptFooter = reader.GetString(reader.GetOrdinal("receipt_footer"));
-
-        if (!reader.IsDBNull(reader.GetOrdinal("selected_qr_id")))
-            dto.SelectedQrId = reader.GetString(reader.GetOrdinal("selected_qr_id"));
-
-        if (!reader.IsDBNull(reader.GetOrdinal("payment_qrs")))
+        var dto = new RestaurantSettingsDto
         {
-            var rawQrs = reader.GetString(reader.GetOrdinal("payment_qrs"));
-            try
-            {
-                using var doc = JsonDocument.Parse(rawQrs);
-                dto.PaymentQrs = doc.RootElement.Clone();
-            }
-            catch
-            {
-                dto.PaymentQrs = rawQrs;
-            }
-        }
-
-        if (!reader.IsDBNull(reader.GetOrdinal("show_logo_on_receipt")))
-            dto.ShowLogoOnReceipt = reader.GetBoolean(reader.GetOrdinal("show_logo_on_receipt"));
-
-        if (!reader.IsDBNull(reader.GetOrdinal("show_address_on_receipt")))
-            dto.ShowAddressOnReceipt = reader.GetBoolean(reader.GetOrdinal("show_address_on_receipt"));
-
-        if (!reader.IsDBNull(reader.GetOrdinal("show_gst_breakdown")))
-            dto.ShowGstBreakdown = reader.GetBoolean(reader.GetOrdinal("show_gst_breakdown"));
-
-        if (!reader.IsDBNull(reader.GetOrdinal("low_stock_alerts_enabled")))
-            dto.LowStockAlertsEnabled = reader.GetBoolean(reader.GetOrdinal("low_stock_alerts_enabled"));
-
-        if (!reader.IsDBNull(reader.GetOrdinal("display_theme")))
-            dto.DisplayTheme = reader.GetString(reader.GetOrdinal("display_theme"));
-
-        if (!reader.IsDBNull(reader.GetOrdinal("updated_at")))
-            dto.UpdatedAt = reader.GetDateTime(reader.GetOrdinal("updated_at"));
+            IsConfigured = true
+        };
 
         for (int i = 0; i < reader.FieldCount; i++)
         {
+            if (reader.IsDBNull(i)) continue;
+
             var colName = reader.GetName(i);
-            if (string.Equals(colName, "restaurant_id", StringComparison.OrdinalIgnoreCase) && !reader.IsDBNull(i))
+            if (string.Equals(colName, "restaurant_id", StringComparison.OrdinalIgnoreCase))
                 dto.RestaurantId = reader.GetString(i);
-            else if (string.Equals(colName, "accent_color", StringComparison.OrdinalIgnoreCase) && !reader.IsDBNull(i))
+            else if (string.Equals(colName, "restaurant_name", StringComparison.OrdinalIgnoreCase))
+                dto.RestaurantName = reader.GetString(i);
+            else if (string.Equals(colName, "tagline", StringComparison.OrdinalIgnoreCase))
+                dto.Tagline = reader.GetString(i);
+            else if (string.Equals(colName, "contact_number", StringComparison.OrdinalIgnoreCase))
+                dto.ContactNumber = reader.GetString(i);
+            else if (string.Equals(colName, "address", StringComparison.OrdinalIgnoreCase))
+                dto.Address = reader.GetString(i);
+            else if (string.Equals(colName, "gstin", StringComparison.OrdinalIgnoreCase))
+                dto.Gstin = reader.GetString(i);
+            else if (string.Equals(colName, "restaurant_logo", StringComparison.OrdinalIgnoreCase))
+                dto.RestaurantLogo = reader.GetString(i);
+            else if (string.Equals(colName, "food_gst_rate", StringComparison.OrdinalIgnoreCase))
+                dto.FoodGstRate = reader.GetDecimal(i);
+            else if (string.Equals(colName, "service_charge_rate", StringComparison.OrdinalIgnoreCase))
+                dto.ServiceChargeRate = reader.GetDecimal(i);
+            else if (string.Equals(colName, "service_charge_enabled", StringComparison.OrdinalIgnoreCase))
+                dto.ServiceChargeEnabled = reader.GetBoolean(i);
+            else if (string.Equals(colName, "rounding_mode", StringComparison.OrdinalIgnoreCase))
+                dto.RoundingMode = reader.GetString(i);
+            else if (string.Equals(colName, "currency", StringComparison.OrdinalIgnoreCase))
+                dto.Currency = reader.GetString(i);
+            else if (string.Equals(colName, "receipt_header", StringComparison.OrdinalIgnoreCase))
+                dto.ReceiptHeader = reader.GetString(i);
+            else if (string.Equals(colName, "receipt_footer", StringComparison.OrdinalIgnoreCase))
+                dto.ReceiptFooter = reader.GetString(i);
+            else if (string.Equals(colName, "selected_qr_id", StringComparison.OrdinalIgnoreCase))
+                dto.SelectedQrId = reader.GetString(i);
+            else if (string.Equals(colName, "payment_qrs", StringComparison.OrdinalIgnoreCase))
+            {
+                var rawQrs = reader.GetString(i);
+                try
+                {
+                    using var doc = JsonDocument.Parse(rawQrs);
+                    dto.PaymentQrs = doc.RootElement.Clone();
+                }
+                catch
+                {
+                    dto.PaymentQrs = rawQrs;
+                }
+            }
+            else if (string.Equals(colName, "show_logo_on_receipt", StringComparison.OrdinalIgnoreCase))
+                dto.ShowLogoOnReceipt = reader.GetBoolean(i);
+            else if (string.Equals(colName, "show_address_on_receipt", StringComparison.OrdinalIgnoreCase))
+                dto.ShowAddressOnReceipt = reader.GetBoolean(i);
+            else if (string.Equals(colName, "show_gst_breakdown", StringComparison.OrdinalIgnoreCase))
+                dto.ShowGstBreakdown = reader.GetBoolean(i);
+            else if (string.Equals(colName, "low_stock_alerts_enabled", StringComparison.OrdinalIgnoreCase))
+                dto.LowStockAlertsEnabled = reader.GetBoolean(i);
+            else if (string.Equals(colName, "display_theme", StringComparison.OrdinalIgnoreCase))
+                dto.DisplayTheme = reader.GetString(i);
+            else if (string.Equals(colName, "accent_color", StringComparison.OrdinalIgnoreCase))
                 dto.AccentColor = reader.GetString(i);
-            else if (string.Equals(colName, "updated_by", StringComparison.OrdinalIgnoreCase) && !reader.IsDBNull(i))
+            else if (string.Equals(colName, "updated_by", StringComparison.OrdinalIgnoreCase))
                 dto.UpdatedBy = reader.GetString(i);
-            else if (string.Equals(colName, "created_at", StringComparison.OrdinalIgnoreCase) && !reader.IsDBNull(i))
+            else if (string.Equals(colName, "created_at", StringComparison.OrdinalIgnoreCase))
                 dto.CreatedAt = reader.GetDateTime(i);
+            else if (string.Equals(colName, "updated_at", StringComparison.OrdinalIgnoreCase))
+                dto.UpdatedAt = reader.GetDateTime(i);
         }
 
         return dto;

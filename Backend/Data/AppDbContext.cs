@@ -95,6 +95,8 @@ public class AppDbContext : DbContext
     public DbSet<RestaurantRegistration> RestaurantRegistrations { get; set; }
     public DbSet<DemoRequest> DemoRequests { get; set; }
     public DbSet<TenantSubscription> TenantSubscriptions { get; set; }
+    public DbSet<SubscriptionPlan> SubscriptionPlans { get; set; }
+    public DbSet<CustomPricingQuote> CustomPricingQuotes { get; set; }
     public DbSet<RolePermission> RolePermissions { get; set; }
     public DbSet<PlatformSetting> PlatformSettings { get; set; }
     public DbSet<SaasBillingInvoice> SaasBillingInvoices { get; set; }
@@ -951,11 +953,53 @@ public class AppDbContext : DbContext
         {
             entity.ToTable("tenant_subscriptions");
             entity.HasKey(e => e.TenantSubscriptionId);
+            entity.Property(e => e.MonthlyPriceInr).HasPrecision(12, 2);
             entity.HasIndex(e => new { e.OrganizationId, e.Status });
+            entity.HasIndex(e => e.SubscriptionPlanId);
             entity.HasOne(e => e.Organization)
                   .WithMany(o => o.Subscriptions)
                   .HasForeignKey(e => e.OrganizationId)
                   .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.SubscriptionPlan)
+                  .WithMany(p => p.TenantSubscriptions)
+                  .HasForeignKey(e => e.SubscriptionPlanId)
+                  .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<SubscriptionPlan>(entity =>
+        {
+            entity.ToTable("subscription_plans");
+            entity.HasKey(e => e.SubscriptionPlanId);
+            entity.Property(e => e.MonthlyPriceInr).HasPrecision(12, 2);
+            entity.Property(e => e.AnnualPriceInr).HasPrecision(12, 2);
+            entity.Property(e => e.AnnualDiscountPercent).HasPrecision(5, 2);
+            entity.HasIndex(e => e.PlanKey).IsUnique();
+            entity.HasIndex(e => new { e.IsActive, e.DisplayOrder });
+        });
+
+        modelBuilder.Entity<CustomPricingQuote>(entity =>
+        {
+            entity.ToTable("custom_pricing_quotes");
+            entity.HasKey(e => e.CustomPricingQuoteId);
+            entity.Property(e => e.BasePriceInr).HasPrecision(12, 2);
+            entity.Property(e => e.ExtraBranchesCostInr).HasPrecision(12, 2);
+            entity.Property(e => e.ExtraUsersCostInr).HasPrecision(12, 2);
+            entity.Property(e => e.AddonsCostInr).HasPrecision(12, 2);
+            entity.Property(e => e.DiscountPercent).HasPrecision(5, 2);
+            entity.Property(e => e.MonthlyPriceInr).HasPrecision(12, 2);
+            entity.Property(e => e.AnnualPriceInr).HasPrecision(12, 2);
+            entity.HasIndex(e => e.QuoteCode).IsUnique();
+            entity.HasIndex(e => new { e.OrganizationId, e.Status });
+            entity.HasIndex(e => e.BasePlanId);
+            entity.HasIndex(e => new { e.Status, e.CreatedAt });
+            entity.HasOne(e => e.Organization)
+                  .WithMany()
+                  .HasForeignKey(e => e.OrganizationId)
+                  .OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.BasePlan)
+                  .WithMany(p => p.CustomPricingQuotes)
+                  .HasForeignKey(e => e.BasePlanId)
+                  .OnDelete(DeleteBehavior.SetNull);
         });
 
         modelBuilder.Entity<RolePermission>(entity =>
