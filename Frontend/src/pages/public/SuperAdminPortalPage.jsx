@@ -215,7 +215,7 @@ export default function SuperAdminPortalPage({ session, onLogout, onLoginSuccess
   if (!session || !isSuperAdmin) {
     return (
       <div
-        className="sa-shell"
+        className="sa-shell sa-login-shell"
         data-sa-theme={superAdminTheme}
         style={{
           minHeight: "100vh",
@@ -226,7 +226,7 @@ export default function SuperAdminPortalPage({ session, onLogout, onLoginSuccess
         }}
       >
         <section
-          className="sa-card"
+          className="sa-card sa-login-card"
           style={{
             maxWidth: 440,
             width: "100%",
