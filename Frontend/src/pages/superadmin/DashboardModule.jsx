@@ -280,7 +280,19 @@ export default function DashboardModule({ onNavigateModule }) {
                   </div>
                   {act.createdAt && (
                     <div style={{ fontSize: 11.5, color: "var(--sa-support)", marginTop: 2 }}>
-                      {new Date(act.createdAt).toLocaleString()}
+                      {new Date(
+                        /(Z|[+-]\d{2}:\d{2})$/i.test(String(act.createdAt).trim())
+                          ? act.createdAt
+                          : `${String(act.createdAt).trim()}Z`
+                      ).toLocaleString("en-IN", {
+                        day: "2-digit",
+                        month: "short",
+                        year: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        second: "2-digit",
+                        hour12: true,
+                      })}
                     </div>
                   )}
                 </div>
