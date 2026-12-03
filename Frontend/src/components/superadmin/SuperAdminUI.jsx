@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useDialogAccessibility } from "../../utils/useDialogAccessibility";
 
 export function SaModuleHeader({ title, subtitle, actions }) {
@@ -274,8 +275,17 @@ export const SaDataTable = React.memo(function SaDataTable({
   );
 });
 
-export function SaModal({ isOpen, title, onClose, children }) {
+export function SaModal({ isOpen, title, onClose, children, footer }) {
   const modalRef = useRef(null);
+  const activeTheme = typeof document !== "undefined"
+    ? document.querySelector(".sa-shell[data-sa-theme]")?.getAttribute("data-sa-theme") || "dark"
+    : "dark";
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = previousOverflow; };
+  }, [isOpen]);
   useDialogAccessibility({
     isOpen,
     onClose,
@@ -283,26 +293,28 @@ export function SaModal({ isOpen, title, onClose, children }) {
   });
 
   if (!isOpen) return null;
-  return (
-    <div className="sa-modal-backdrop" role="presentation" onClick={onClose}>
+  return createPortal(
+    <div className="superadmin-modal-overlay sa-modal-backdrop" data-sa-theme={activeTheme} role="presentation" onClick={onClose}>
       <div
         ref={modalRef}
-        className="sa-modal"
+        className="superadmin-modal sa-modal"
         role="dialog"
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
       >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-          <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>{title}</h2>
+        <header className="sa-modal-header">
+          <h2 className="sa-modal-title">{title}</h2>
           <button type="button" className="sa-btn sa-btn-secondary" onClick={onClose} aria-label="Close dialog">
             ✕
           </button>
-        </div>
-        {children}
+        </header>
+        <div className="sa-modal-content">{children}</div>
+        <footer className="sa-modal-footer">{footer}</footer>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 

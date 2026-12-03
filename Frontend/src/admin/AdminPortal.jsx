@@ -1288,10 +1288,8 @@ export function AdminPortal({
   });
   const restaurantLogo = restaurantSettings?.logo || "";
   const restaurantName =
-    restaurantSettings?.restaurantName?.trim() && !/bhanu|avsr/i.test(restaurantSettings.restaurantName)
-      ? restaurantSettings.restaurantName.trim()
-      : "The Rustic Spin";
-  const restaurantTagline = restaurantSettings?.tagline?.trim() || "Restaurant Management & Fine Dining";
+    restaurantSettings?.restaurantName?.trim() || "Restaurant POS";
+  const restaurantTagline = restaurantSettings?.tagline?.trim() || "Restaurant Management";
 
   useEffect(() => {
     const handleSettingsUpdated = (e) => {
@@ -1335,14 +1333,14 @@ export function AdminPortal({
       const mergedSettings = {
         ...localSettings,
         ...cleanServer,
-        restaurantName: cleanServer.restaurantName && !/bhanu|avsr/i.test(cleanServer.restaurantName)
+        restaurantName: cleanServer.restaurantName
           ? cleanServer.restaurantName
-          : (localSettings.restaurantName && !/bhanu|avsr/i.test(localSettings.restaurantName) ? localSettings.restaurantName : "The Rustic Spin"),
+          : (localSettings.restaurantName || "Restaurant POS"),
         tagline: cleanServer.tagline !== undefined && cleanServer.tagline !== ""
           ? cleanServer.tagline
-          : (localSettings.tagline !== undefined ? localSettings.tagline : "Restaurant Management and Fine Dining"),
-        logo: cleanServer.logo || cleanServer.restaurantLogo || localSettings.logo || localSettings.restaurantLogo || "/restaurant-logo.png",
-        restaurantLogo: cleanServer.restaurantLogo || cleanServer.logo || localSettings.restaurantLogo || localSettings.logo || "/restaurant-logo.png",
+          : (localSettings.tagline !== undefined ? localSettings.tagline : "Restaurant Management"),
+        logo: cleanServer.logo || cleanServer.restaurantLogo || localSettings.logo || localSettings.restaurantLogo || "",
+        restaurantLogo: cleanServer.restaurantLogo || cleanServer.logo || localSettings.restaurantLogo || localSettings.logo || "",
         paymentQrs: cleanServer.paymentQrs || localSettings.paymentQrs || [],
         selectedQrId: cleanServer.selectedQrId || localSettings.selectedQrId || "qr-1",
       };

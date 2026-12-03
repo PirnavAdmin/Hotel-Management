@@ -4,8 +4,7 @@ export const PIRNAV_BRAND = {
   name: "PIRNAV",
   company: "PIRNAV Software Solutions",
   email: "contact@pirnav.com",
-  // Drop the official PIRNAV logo image path (e.g. "/pirnav-logo.png") here when available.
-  logoSrc: "",
+  logoSrc: "/pirnav-logo.png",
 };
 
 export const PIRNAV_LOGO_SRC = "/pirnav-logo.png";
@@ -15,7 +14,7 @@ export default function PirnavBrandMark({
   badgeClassName = "saas-brand-mark",
   officialLogo = false,
 }) {
-  if (officialLogo || PIRNAV_BRAND.logoSrc) {
+  if (officialLogo || (!compact && PIRNAV_BRAND.logoSrc)) {
     return (
       <span className={`${badgeClassName} saas-brand-image`}>
         <img

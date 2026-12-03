@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import defaultRestaurantLogo from "../assets/restaurant-logo.png";
+import { apiGetPromotions } from "../api/promotionApi";
 import {
   ArrowLeft,
   ArrowRight,
@@ -1493,8 +1494,79 @@ export function CustomerLandingPage({
     };
   }, [placedOrder]);
 
+  const [activePromos, setActivePromos] = useState([]);
+  const [promoBannerDismissed, setPromoBannerDismissed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    apiGetPromotions()
+      .then((res) => {
+        if (cancelled) return;
+        const list = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
+        const now = new Date();
+        const active = list.filter(
+          (p) =>
+            p &&
+            p.isActive !== false &&
+            (!p.validUntil || new Date(p.validUntil) >= now)
+        );
+        setActivePromos(active);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   return (
     <div className={`customer-site customer-screen-${activeScreen}`}>
+      {activePromos.length > 0 && !promoBannerDismissed && (
+        <div
+          role="region"
+          aria-label="Active Promotions"
+          style={{
+            background: "linear-gradient(90deg, #b91c1c, #dc2626)",
+            color: "#ffffff",
+            padding: "8px 16px",
+            fontSize: 13,
+            fontWeight: 600,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 12,
+            position: "relative",
+            zIndex: 50,
+          }}
+        >
+          <span>
+            🏷️ <strong>{activePromos[0].code || activePromos[0].title || "SPECIAL OFFER"}</strong>
+            {activePromos[0].discountPercentage
+              ? ` — ${activePromos[0].discountPercentage}% OFF`
+              : activePromos[0].discountAmount
+                ? ` — ₹${activePromos[0].discountAmount} OFF`
+                : ""}
+            {activePromos[0].validUntil
+              ? ` (Valid till ${new Date(activePromos[0].validUntil).toLocaleDateString()})`
+              : ""}
+          </span>
+          <button
+            type="button"
+            aria-label="Dismiss promotion banner"
+            onClick={() => setPromoBannerDismissed(true)}
+            style={{
+              background: "transparent",
+              border: "none",
+              color: "#ffffff",
+              cursor: "pointer",
+              fontSize: 16,
+              lineHeight: 1,
+              padding: "0 4px",
+            }}
+          >
+            ×
+          </button>
+        </div>
+      )}
       {/* ── Global Header ─────────────────────────────────── */}
       {activeScreen !== "reservation" &&
         activeScreen !== "auth" &&

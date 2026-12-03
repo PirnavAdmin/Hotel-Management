@@ -113,7 +113,7 @@
 .sa-topbar {
   position: sticky;
   top: 0;
-  z-index: 20;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -486,7 +486,7 @@
 .sa-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: 1000;
   background: rgba(2, 6, 23, 0.78);
   backdrop-filter: blur(4px);
   display: flex;
@@ -494,6 +494,45 @@
   justify-content: center;
   padding: 16px;
   animation: saBackdropFade 0.18s ease-out both;
+}
+
+/* Portal-mounted Super Admin modal backdrop covers the viewport regardless of
+   the app shell's transforms, clipping, or stacking contexts. */
+.superadmin-modal-overlay {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100dvh !important;
+  z-index: 999999 !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(5, 12, 20, 0.72);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+.superadmin-modal {
+  position: relative;
+  z-index: 1000000;
+  width: min(1100px, 94vw);
+  max-height: 92dvh;
+  overflow: hidden;
+  background: #172d3b;
+  border: 1px solid #31566a;
+  border-radius: 20px;
+  box-shadow: 0 25px 80px rgba(0, 0, 0, 0.5);
+}
+.superadmin-modal-overlay[data-sa-theme="dark"] .superadmin-modal {
+  color: #cbd5e1;
+  background: #172d3b;
+  border-color: #31566a;
+}
+.superadmin-modal-overlay[data-sa-theme="light"] .superadmin-modal {
+  color: #1f2937;
+  background: #ffffff;
+  border-color: #cbd5e1;
+  box-shadow: 0 25px 80px rgba(15, 23, 42, .28);
 }
 
 .sa-modal {
@@ -508,6 +547,224 @@
   box-shadow: 0 24px 48px rgba(2, 6, 23, 0.65);
   animation: saModalEnter 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+
+/* Modal content is portaled to body, outside .sa-shell. Keep this shared
+   component styling on the portal itself so the app theme tokens still apply. */
+.superadmin-modal.sa-modal {
+  width: min(1100px, 94vw);
+  max-width: 1100px;
+  max-height: 92dvh;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 20px;
+}
+.sa-modal-header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 70px;
+  padding: 18px 30px;
+  border-bottom: 1px solid var(--sa-border-panel, #31566a);
+}
+.sa-modal-title { margin: 0; color: inherit; font-size: 20px; font-weight: 750; line-height: 1.3; }
+.sa-modal-close { width: 38px; height: 38px; min-height: 38px; padding: 0; border-radius: 50%; }
+.sa-modal-content { min-height: 0; flex: 1 1 auto; overflow: auto; padding: 28px 30px; overscroll-behavior: contain; }
+.sa-modal-footer {
+  position: relative;
+  z-index: 2;
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  min-height: 66px;
+  padding: 12px 30px;
+  border-top: 1px solid var(--sa-border-panel, #31566a);
+}
+.superadmin-modal-overlay[data-sa-theme="light"] .sa-modal-header,
+.superadmin-modal-overlay[data-sa-theme="light"] .sa-modal-footer { border-color: #cbd5e1; background: #fff; }
+.superadmin-modal-overlay[data-sa-theme="dark"] .sa-modal-header,
+.superadmin-modal-overlay[data-sa-theme="dark"] .sa-modal-footer { border-color: #31566a; background: #172d3b; }
+.superadmin-modal-overlay .sa-form-grid { gap: 18px 20px; }
+.superadmin-modal-overlay .sa-field { gap: 8px; min-width: 0; }
+.superadmin-modal-overlay .sa-label { font-size: 14px; font-weight: 600; color: #475569; }
+.superadmin-modal-overlay[data-sa-theme="dark"] .sa-label,
+.superadmin-modal-overlay[data-sa-theme="dark"] .sa-field > label:not(.searchable-select-search) { color: #cbd5e1; }
+.superadmin-modal-overlay[data-sa-theme="dark"] .sa-modal { color: #cbd5e1; background: #172d3b; border-color: #355366; }
+.superadmin-modal-overlay[data-sa-theme="light"] .sa-modal { color: #1e293b; background: #fff; border-color: #cbd5e1; }
+.superadmin-modal-overlay .sa-modal :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea),
+.superadmin-modal-overlay .sa-modal .searchable-select-trigger {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 46px;
+  padding: 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #fff;
+  color: #1e293b !important;
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.superadmin-modal-overlay[data-sa-theme="light"] .sa-modal :is(input, select, textarea) { color-scheme: light; }
+.superadmin-modal-overlay .sa-modal :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea)::placeholder { color: #94a3b8 !important; opacity: 1; }
+.superadmin-modal-overlay[data-sa-theme="light"] .sa-modal select option { color: #1e293b; background: #fff; }
+.superadmin-modal-overlay .sa-modal :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):hover,
+.superadmin-modal-overlay .sa-modal .searchable-select-trigger:hover { border-color: #94a3b8; }
+.superadmin-modal-overlay .sa-modal :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):focus,
+.superadmin-modal-overlay .sa-modal .searchable-select-trigger:focus-visible { outline: none; border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,.18); }
+.superadmin-modal-overlay .sa-modal :is(input, select, textarea):disabled { opacity: .7; cursor: not-allowed; }
+.superadmin-modal-overlay[data-sa-theme="dark"] .sa-modal :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea),
+.superadmin-modal-overlay[data-sa-theme="dark"] .sa-modal .searchable-select-trigger {
+  color: #f1f5f9 !important;
+  background: #102432 !important;
+  border-color: #355366;
+  color-scheme: dark;
+}
+.superadmin-modal-overlay[data-sa-theme="dark"] .sa-modal :is(input:not([type="checkbox"]):not([type="radio"]), textarea)::placeholder { color: #94a3b8 !important; }
+.superadmin-modal-overlay[data-sa-theme="dark"] .sa-modal select option { color: #f1f5f9; background: #102432; }
+.superadmin-modal-overlay .sa-modal input[type="checkbox"],
+.superadmin-modal-overlay .sa-modal input[type="radio"] { accent-color: #2563eb; color-scheme: light; }
+.superadmin-modal-overlay[data-sa-theme="dark"] .sa-modal input[type="checkbox"],
+.superadmin-modal-overlay[data-sa-theme="dark"] .sa-modal input[type="radio"] { accent-color: #60a5fa; color-scheme: dark; }
+.superadmin-modal-overlay .sa-modal [aria-invalid="true"] { border-color: #dc2626 !important; box-shadow: 0 0 0 2px rgba(220,38,38,.14); }
+.superadmin-modal-overlay[data-sa-theme="light"] .sa-modal .sa-field > span[style*="color"] { color: #b91c1c !important; }
+.superadmin-modal-overlay[data-sa-theme="dark"] .sa-modal .sa-field > span[style*="color"] { color: #fca5a5 !important; }
+.superadmin-modal-overlay .sa-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  padding: 10px 16px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.2;
+  opacity: 1;
+  visibility: visible;
+  cursor: pointer;
+}
+.superadmin-modal-overlay .sa-modal-close {
+  width: 38px;
+  height: 38px;
+  min-height: 38px;
+  padding: 0;
+  border-radius: 50%;
+}
+.superadmin-modal-overlay .sa-btn-primary {
+  color: #fff !important;
+  background: #2563eb !important;
+  border-color: #2563eb !important;
+}
+.superadmin-modal-overlay .sa-btn-primary:hover:not(:disabled) {
+  color: #fff !important;
+  background: #1d4ed8 !important;
+  border-color: #1d4ed8 !important;
+}
+.superadmin-modal-overlay[data-sa-theme="dark"] .sa-btn-primary {
+  color: #fff !important;
+  background: #0891b2 !important;
+  border-color: #22d3ee !important;
+}
+.superadmin-modal-overlay[data-sa-theme="dark"] .sa-btn-primary:hover:not(:disabled) {
+  background: #0e7490 !important;
+  border-color: #67e8f9 !important;
+}
+.superadmin-modal-overlay[data-sa-theme="light"] .sa-btn-secondary {
+  color: #1e293b !important;
+  background: #fff !important;
+  border-color: #cbd5e1 !important;
+}
+.superadmin-modal-overlay[data-sa-theme="light"] .sa-btn-secondary:hover:not(:disabled) {
+  background: #f1f5f9 !important;
+  border-color: #94a3b8 !important;
+}
+.superadmin-modal-overlay[data-sa-theme="dark"] .sa-btn-secondary {
+  color: #67e8f9 !important;
+  background: #102432 !important;
+  border-color: #22d3ee !important;
+}
+.superadmin-modal-overlay[data-sa-theme="dark"] .sa-btn-secondary:hover:not(:disabled) {
+  color: #a5f3fc !important;
+  background: #203a4b !important;
+  border-color: #67e8f9 !important;
+}
+.superadmin-modal-overlay[data-sa-theme="light"] .sa-btn-danger {
+  color: #991b1b !important;
+  background: #fee2e2 !important;
+  border-color: #fca5a5 !important;
+}
+.superadmin-modal-overlay[data-sa-theme="light"] .sa-btn-danger:hover:not(:disabled) {
+  background: #fecaca !important;
+  border-color: #f87171 !important;
+}
+.superadmin-modal-overlay[data-sa-theme="dark"] .sa-btn-danger {
+  color: #fca5a5 !important;
+  background: #451f28 !important;
+  border-color: #7f1d1d !important;
+}
+.superadmin-modal-overlay[data-sa-theme="dark"] .sa-btn-danger:hover:not(:disabled) {
+  color: #fecaca !important;
+  background: #5b232b !important;
+  border-color: #ef4444 !important;
+}
+.superadmin-modal-overlay .sa-btn:disabled {
+  opacity: 1;
+  cursor: not-allowed;
+  filter: none;
+  transform: none;
+}
+.superadmin-modal-overlay[data-sa-theme="light"] .sa-btn-primary:disabled {
+  color: #1e3a8a !important;
+  background: #bfdbfe !important;
+  border-color: #93c5fd !important;
+}
+.superadmin-modal-overlay[data-sa-theme="dark"] .sa-btn-primary:disabled {
+  color: #cffafe !important;
+  background: #164e63 !important;
+  border-color: #0e7490 !important;
+}
+.superadmin-modal-overlay[data-sa-theme="light"] .sa-btn-secondary:disabled {
+  color: #64748b !important;
+  background: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+}
+.superadmin-modal-overlay[data-sa-theme="dark"] .sa-btn-secondary:disabled {
+  color: #94a3b8 !important;
+  background: #1e293b !important;
+  border-color: #475569 !important;
+}
+.superadmin-modal-overlay[data-sa-theme="light"] .sa-btn-danger:disabled {
+  color: #991b1b !important;
+  background: #fee2e2 !important;
+  border-color: #fca5a5 !important;
+}
+.superadmin-modal-overlay[data-sa-theme="dark"] .sa-btn-danger:disabled {
+  color: #fca5a5 !important;
+  background: #451f28 !important;
+  border-color: #7f1d1d !important;
+}
+.searchable-select-popover[data-superadmin-modal-theme="light"] { color: #1e293b; background: #fff; border-color: #cbd5e1; }
+.searchable-select-popover[data-superadmin-modal-theme] { z-index: 1000001; }
+.searchable-select-popover[data-superadmin-modal-theme="dark"] { color: #f1f5f9; background: #102432; border-color: #355366; }
+.searchable-select-popover[data-superadmin-modal-theme="light"] .searchable-select-search { color: #475569; border-color: #cbd5e1; }
+.searchable-select-popover[data-superadmin-modal-theme="light"] .searchable-select-search input { color: #1e293b; background: transparent; }
+.searchable-select-popover[data-superadmin-modal-theme="light"] .searchable-select-search input::placeholder { color: #94a3b8; opacity: 1; }
+.searchable-select-popover[data-superadmin-modal-theme="light"] .searchable-select-option { color: #1e293b; }
+.searchable-select-popover[data-superadmin-modal-theme="light"] .searchable-select-option:hover,
+.searchable-select-popover[data-superadmin-modal-theme="light"] .searchable-select-option:focus-visible { background: #f1f5f9; }
+.searchable-select-popover[data-superadmin-modal-theme="dark"] .searchable-select-search { color: #cbd5e1; border-color: #355366; }
+.searchable-select-popover[data-superadmin-modal-theme="dark"] .searchable-select-search input { color: #f1f5f9; background: transparent; }
+.searchable-select-popover[data-superadmin-modal-theme="dark"] .searchable-select-search input::placeholder { color: #94a3b8; opacity: 1; }
+.searchable-select-popover[data-superadmin-modal-theme="dark"] .searchable-select-option { color: #f1f5f9; }
+.searchable-select-popover[data-superadmin-modal-theme="dark"] .searchable-select-option:hover,
+.searchable-select-popover[data-superadmin-modal-theme="dark"] .searchable-select-option:focus-visible { background: #203a4b; }
 
 .sa-table tbody tr {
   transition: background-color 0.14s ease;
@@ -817,6 +1074,52 @@
   background: var(--sa-bg);
 }
 
+/* Lightweight, theme-aware welcome canvas for the Super Admin sign-in card. */
+.sa-login-shell {
+  position:relative;
+  isolation:isolate;
+  overflow-x:hidden;
+  overflow-y:auto;
+  min-height:100vh;
+  min-height:100svh;
+  background-color:#edf3fa!important;
+  background-image:linear-gradient(135deg,#f8fafc 0%,#e8eff8 52%,#e1ebf8 100%)!important;
+}
+.sa-login-shell::before,.sa-login-shell::after { position:absolute; z-index:-1; inset:0; content:""; pointer-events:none; }
+.sa-login-shell::before {
+  background:
+    radial-gradient(ellipse 38rem 25rem at 50% 48%,rgba(59,130,246,.17),rgba(59,130,246,.06) 42%,transparent 74%),
+    radial-gradient(ellipse 42rem 22rem at 8% 4%,rgba(30,58,138,.08),transparent 72%),
+    radial-gradient(ellipse 38rem 28rem at 98% 100%,rgba(37,99,235,.1),transparent 74%),
+    radial-gradient(ellipse 60rem 38rem at 50% 110%,transparent 61%,rgba(30,58,138,.055) 61.2%,transparent 61.8%),
+    radial-gradient(ellipse 76rem 48rem at 50% 110%,transparent 68%,rgba(30,58,138,.04) 68.2%,transparent 68.7%);
+}
+.sa-login-shell::after {
+  opacity:.34;
+  background-image:radial-gradient(rgba(30,58,138,.32) .8px,transparent 1px);
+  background-size:22px 22px;
+  mask-image:linear-gradient(90deg,#000 0%,transparent 42%,transparent 58%,#000 100%);
+}
+.sa-login-card { position:relative; z-index:1; background:#fff; border:1px solid #cbd5e1; box-shadow:0 18px 50px rgba(30,58,138,.12),0 3px 10px rgba(15,23,42,.06); }
+.sa-shell[data-sa-theme="dark"].sa-login-shell {
+  background-color:#111827!important;
+  background-image:linear-gradient(135deg,#18181b 0%,#172033 52%,#14213a 100%)!important;
+}
+.sa-shell[data-sa-theme="dark"].sa-login-shell::before {
+  background:
+    radial-gradient(ellipse 38rem 25rem at 50% 48%,rgba(59,130,246,.2),rgba(59,130,246,.07) 42%,transparent 74%),
+    radial-gradient(ellipse 42rem 22rem at 8% 4%,rgba(59,130,246,.1),transparent 72%),
+    radial-gradient(ellipse 38rem 28rem at 98% 100%,rgba(37,99,235,.12),transparent 74%),
+    radial-gradient(ellipse 60rem 38rem at 50% 110%,transparent 61%,rgba(96,165,250,.06) 61.2%,transparent 61.8%),
+    radial-gradient(ellipse 76rem 48rem at 50% 110%,transparent 68%,rgba(96,165,250,.045) 68.2%,transparent 68.7%);
+}
+.sa-shell[data-sa-theme="dark"].sa-login-shell::after { opacity:.22; background-image:radial-gradient(rgba(147,197,253,.35) .8px,transparent 1px); }
+.sa-shell[data-sa-theme="dark"] .sa-login-card { background:var(--sa-card); border-color:var(--sa-border-panel); box-shadow:0 18px 48px rgba(0,0,0,.32),0 2px 8px rgba(0,0,0,.2); }
+@media (max-width:639px) {
+  .sa-login-shell { padding:16px!important; }
+  .sa-login-shell::after { opacity:.2; background-size:26px 26px; }
+}
+
 .sa-shell[data-sa-theme] { min-height: 100vh; color:var(--sa-text); background:var(--sa-bg); }
 .sa-shell[data-sa-theme] .sa-sidebar { color:var(--sa-text); background:var(--sa-sidebar); border-right:1px solid var(--sa-border); }
 .sa-shell[data-sa-theme] .sa-brand,.sa-shell[data-sa-theme] .sa-nav-btn { color:var(--sa-nav-text,var(--sa-text-secondary)); }
@@ -871,7 +1174,7 @@
 .sa-shell[data-sa-theme="light"] .sa-btn:disabled { opacity:1; color:var(--sa-disabled-text); }
 .sa-shell[data-sa-theme] .sa-card [style*="#94a3b8"],
 .sa-shell[data-sa-theme] .sa-table [style*="#94a3b8"] { color:var(--sa-empty)!important; font-weight:400!important; }
-.sa-shell[data-sa-theme] .sa-modal-backdrop { background:rgba(0,0,0,.4); backdrop-filter:none; -webkit-backdrop-filter:none; }
+.sa-shell[data-sa-theme] .sa-modal-backdrop { background:rgba(5,12,20,.72); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); }
 .sa-shell[data-sa-theme] .sa-modal { border:1px solid var(--sa-border-panel); box-shadow:0 16px 40px rgba(15,23,42,.18); }
 .sa-shell[data-sa-theme="dark"] .sa-modal { box-shadow:0 16px 40px rgba(0,0,0,.34); }
 .sa-shell[data-sa-theme] .sa-modal :is(button,a,input,select,textarea):focus-visible { outline-offset:2px; }

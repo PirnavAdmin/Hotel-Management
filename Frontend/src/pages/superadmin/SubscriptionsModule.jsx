@@ -53,6 +53,7 @@ export default function SubscriptionsModule({ focusContext = null, onClearFocus,
   const [calcUsers, setCalcUsers] = useState(15);
   const [calcCycle, setCalcCycle] = useState("monthly");
   const [calcSelectedFeatures, setCalcSelectedFeatures] = useState(["qr-self-service", "kitchen-kot"]);
+  const [calcManualPrice, setCalcManualPrice] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [dateRange, setDateRange] = useState({ preset: "all", startDate: "", endDate: "", error: "" });
   const [selectedDetails, setSelectedDetails] = useState(null);
@@ -321,7 +322,9 @@ export default function SubscriptionsModule({ focusContext = null, onClearFocus,
           0
         );
         const monthlyTotal = basePrice + extraBranchCost + extraUserCost + featuresCost;
-        const finalMonthly = calcCycle === "annual" ? Math.round(monthlyTotal * 0.8) : monthlyTotal;
+        const autoMonthly = calcCycle === "annual" ? Math.round(monthlyTotal * 0.8) : monthlyTotal;
+        const hasManual = calcManualPrice !== "" && !Number.isNaN(Number(calcManualPrice)) && Number(calcManualPrice) >= 0;
+        const finalMonthly = hasManual ? Number(calcManualPrice) : autoMonthly;
         const annualTotal = finalMonthly * 12;
 
         return (
@@ -387,6 +390,18 @@ export default function SubscriptionsModule({ focusContext = null, onClearFocus,
                     Annual (-20%)
                   </button>
                 </div>
+              </div>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12.5 }}>
+                <span>Manual Price Override (₹/mo)</span>
+                <input
+                  type="number"
+                  min={0}
+                  className="sa-input"
+                  placeholder={`Auto: ₹${autoMonthly.toLocaleString("en-IN")}`}
+                  value={calcManualPrice}
+                  onChange={(e) => setCalcManualPrice(e.target.value)}
+                />
               </div>
             </div>
 
