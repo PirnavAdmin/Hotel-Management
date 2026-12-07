@@ -1,20 +1,126 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  apiArchiveNotification,
+  apiCreateNotification,
+  apiGetNotificationById,
+  apiGetNotifications,
   apiGetPlatformSettings,
   apiGetRegistrations,
   apiGetSaasBillingInvoices,
   apiGetSubscriptions,
+  apiGetTenants,
+  apiMarkAllNotificationsRead,
+  apiMarkNotificationRead,
 } from "../../api/superAdminApi";
+import SaDateRangeFilter from "../../components/superadmin/SaDateRangeFilter";
 import { toLocalYmd } from "../../utils/superAdminExport";
 import {
+  SaConfirmDialog,
+  SaModal,
   SaModuleHeader,
   SaStateBanner,
   SaStatusBadge,
 } from "../../components/superadmin/SuperAdminUI";
 
+const EMPTY_CREATE_FORM = {
+  title: "",
+  message: "",
+  category: "System",
+  severity: "INFO",
+  scope: "Platform",
+  organizationId: "",
+  actionModule: "",
+  dedupeKey: "",
+};
+
+const NOTIFICATION_CATEGORIES = [
+  "Registrations",
+  "Subscriptions",
+  "Billing",
+  "Security",
+  "System",
+  "Announcements",
+];
+
+const ACTION_MODULE_OPTIONS = [
+  { value: "", label: "None" },
+  { value: "registrations", label: "Registrations" },
+  { value: "subscriptions", label: "Subscriptions" },
+  { value: "billing", label: "SaaS Billing" },
+  { value: "tenants", label: "Tenants" },
+  { value: "restaurants", label: "Restaurants & Brands" },
+  { value: "audit-logs", label: "Audit Logs" },
+  { value: "security", label: "Security & Access" },
+  { value: "system-health", label: "System Health" },
+  { value: "support", label: "Support" },
+  { value: "settings", label: "Platform Settings" },
+];
+
+function generateDedupeKey() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `sa-notif-${crypto.randomUUID()}`;
+  }
+  return `sa-notif-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function SeverityBadge({ severity }) {
+  const s = String(severity || "INFO").toUpperCase();
+  const variant =
+    s === "CRITICAL"
+      ? "sa-badge-danger"
+      : s === "WARNING"
+        ? "sa-badge-pending"
+        : "sa-badge-active";
+  return <span className={`sa-badge ${variant}`}>{s}</span>;
+}
+
+function NotificationStatusBadge({ status }) {
+  const s = String(status || "Unread").trim();
+  const low = s.toLowerCase();
+  const variant =
+    low === "unread"
+      ? "sa-badge-pending"
+      : low === "read"
+        ? "sa-badge-active"
+        : "sa-badge-neutral";
+  return <span className={`sa-badge ${variant}`}>{s}</span>;
+}
+
+function validateCreateForm(form) {
+  const errors = {};
+  const title = String(form.title || "").trim();
+  if (title.length < 3 || title.length > 200) {
+    errors.title = "Title must be between 3 and 200 characters.";
+  }
+  const message = String(form.message || "").trim();
+  if (message.length < 3 || message.length > 2000) {
+    errors.message = "Message must be between 3 and 2000 characters.";
+  }
+  if (form.scope === "Tenant" && !form.organizationId) {
+    errors.organizationId = "Select a tenant organization for Tenant-scoped notifications.";
+  }
+  return errors;
+}
+
 export default function NotificationsModule({ onNavigateModule }) {
-  const [category, setCategory] = useState("all");
-  const [state, setState] = useState({
+  const [sectionTab, setSectionTab] = useState("all");
+
+  // Server-backed inbox filter & pagination state
+  const [statusFilter, setStatusFilter] = useState("active");
+  const [severityFilter, setSeverityFilter] = useState("all");
+  const [inboxCategoryFilter, setInboxCategoryFilter] = useState("all");
+  const [orgFilter, setOrgFilter] = useState("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [dateRange, setDateRange] = useState({ preset: "all", startDate: "", endDate: "", error: "" });
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
+  // Notification inbox state
+  const [inboxState, setInboxState] = useState({ loading: true, res: null });
+  const [tenantsList, setTenantsList] = useState([]);
+
+  // Live operational alerts state (preserved)
+  const [alertsState, setAlertsState] = useState({
     loading: true,
     regsRes: null,
     subsRes: null,
@@ -22,40 +128,120 @@ export default function NotificationsModule({ onNavigateModule }) {
     settingsRes: null,
   });
 
-  const load = useCallback(async () => {
-    setState((s) => ({ ...s, loading: true }));
-    const [regsRes, subsRes, billingRes, settingsRes] = await Promise.all([
+  // Modals & action state
+  const [selectedNotification, setSelectedNotification] = useState(null);
+  const [detailState, setDetailState] = useState({ loading: false, res: null });
+  const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [createForm, setCreateForm] = useState(EMPTY_CREATE_FORM);
+  const [createErrors, setCreateErrors] = useState({});
+  const [createBanner, setCreateBanner] = useState(null);
+  const [archiveTarget, setArchiveTarget] = useState(null);
+  const [actionBanner, setActionBanner] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const loadInbox = useCallback(async () => {
+    if (dateRange.error) return;
+    setInboxState((s) => ({ ...s, loading: true }));
+    const res = await apiGetNotifications({
+      status: statusFilter,
+      severity: severityFilter,
+      category: inboxCategoryFilter,
+      organizationId: orgFilter !== "all" ? orgFilter : undefined,
+      search: searchQuery.trim() || undefined,
+      fromDate: dateRange.startDate || undefined,
+      toDate: dateRange.endDate || undefined,
+      page,
+      pageSize,
+    });
+    setInboxState({ loading: false, res });
+  }, [
+    statusFilter,
+    severityFilter,
+    inboxCategoryFilter,
+    orgFilter,
+    searchQuery,
+    dateRange.startDate,
+    dateRange.endDate,
+    dateRange.error,
+    page,
+    pageSize,
+  ]);
+
+  const loadOperationalAlerts = useCallback(async () => {
+    setAlertsState((s) => ({ ...s, loading: true }));
+    const [regsRes, subsRes, billingRes, settingsRes, tenantsRes] = await Promise.all([
       apiGetRegistrations({ status: "all" }),
       apiGetSubscriptions(),
       apiGetSaasBillingInvoices({ status: "all" }),
       apiGetPlatformSettings(),
+      apiGetTenants({ status: "all" }),
     ]);
-    setState({ loading: false, regsRes, subsRes, billingRes, settingsRes });
+    setAlertsState({ loading: false, regsRes, subsRes, billingRes, settingsRes });
+    if (tenantsRes?.success) {
+      const items = Array.isArray(tenantsRes.data)
+        ? tenantsRes.data
+        : Array.isArray(tenantsRes.data?.items)
+          ? tenantsRes.data.items
+          : [];
+      setTenantsList(items);
+    }
   }, []);
 
+  const refreshAll = useCallback(async () => {
+    await Promise.all([loadInbox(), loadOperationalAlerts()]);
+  }, [loadInbox, loadOperationalAlerts]);
+
   useEffect(() => {
-    load();
-  }, [load]);
+    loadInbox();
+  }, [loadInbox]);
+
+  useEffect(() => {
+    loadOperationalAlerts();
+  }, [loadOperationalAlerts]);
+
+  const inboxData = inboxState.res?.success ? inboxState.res.data : null;
+  const notifications = useMemo(() => {
+    if (!inboxData) return [];
+    return Array.isArray(inboxData.items) ? inboxData.items : Array.isArray(inboxData) ? inboxData : [];
+  }, [inboxData]);
+
+  const totalCount = Number(inboxData?.totalCount ?? notifications.length ?? 0);
+  const unreadCount = inboxData && inboxData.unreadCount !== undefined ? Number(inboxData.unreadCount) : null;
+  const totalPages = Math.max(1, Number(inboxData?.totalPages ?? Math.ceil(totalCount / pageSize)));
+
+  const orgOptions = useMemo(() => {
+    const seen = new Set();
+    return tenantsList
+      .map((t) => ({
+        id: String(t.organizationId ?? t.id),
+        name: t.organizationName || `Org #${t.organizationId ?? t.id}`,
+      }))
+      .filter((o) => {
+        if (!o.id || seen.has(o.id)) return false;
+        seen.add(o.id);
+        return true;
+      });
+  }, [tenantsList]);
 
   const registrations = useMemo(() => {
-    if (!state.regsRes?.success) return [];
-    const d = state.regsRes.data;
+    if (!alertsState.regsRes?.success) return [];
+    const d = alertsState.regsRes.data;
     return Array.isArray(d) ? d : Array.isArray(d?.items) ? d.items : [];
-  }, [state.regsRes]);
+  }, [alertsState.regsRes]);
 
   const subscriptions = useMemo(() => {
-    if (!state.subsRes?.success) return [];
-    const d = state.subsRes.data;
+    if (!alertsState.subsRes?.success) return [];
+    const d = alertsState.subsRes.data;
     return Array.isArray(d) ? d : Array.isArray(d?.items) ? d.items : [];
-  }, [state.subsRes]);
+  }, [alertsState.subsRes]);
 
   const invoices = useMemo(() => {
-    if (!state.billingRes?.success) return [];
-    const d = state.billingRes.data;
+    if (!alertsState.billingRes?.success) return [];
+    const d = alertsState.billingRes.data;
     return Array.isArray(d) ? d : Array.isArray(d?.items) ? d.items : [];
-  }, [state.billingRes]);
+  }, [alertsState.billingRes]);
 
-  const settings = state.settingsRes?.success ? state.settingsRes.data : null;
+  const settings = alertsState.settingsRes?.success ? alertsState.settingsRes.data : null;
 
   const regAlerts = useMemo(() => {
     const pending = registrations.filter((r) => String(r.status || "").toLowerCase().includes("pending"));
@@ -112,82 +298,482 @@ export default function NotificationsModule({ onNavigateModule }) {
     return { pending, overdue, failed, paidCount: paid.length, cancelledCount: cancelled.length };
   }, [invoices]);
 
-  const firstErrorRes = [state.regsRes, state.subsRes, state.billingRes, state.settingsRes].find(
-    (r) => r && !r.success
-  );
+  const handleOpenDetails = async (item) => {
+    setSelectedNotification(item);
+    setDetailState({ loading: true, res: null });
+    const res = await apiGetNotificationById(item.notificationId ?? item.id);
+    setDetailState({ loading: false, res });
+    if (res.success && res.data) {
+      setSelectedNotification(res.data);
+    }
+  };
 
-  const showSection = (key) => category === "all" || category === key;
+  const handleMarkRead = async (item) => {
+    if (!item || busy) return;
+    setBusy(true);
+    setActionBanner(null);
+    try {
+      const res = await apiMarkNotificationRead(item.notificationId ?? item.id);
+      if (res.success) {
+        setActionBanner({ success: true, message: `Marked "${item.title}" as read.` });
+        if (selectedNotification && (selectedNotification.notificationId ?? selectedNotification.id) === (item.notificationId ?? item.id)) {
+          setSelectedNotification(res.data || { ...selectedNotification, status: "Read" });
+        }
+        await loadInbox();
+      } else {
+        setActionBanner(res);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    if (busy || !unreadCount) return;
+    setBusy(true);
+    setActionBanner(null);
+    try {
+      const res = await apiMarkAllNotificationsRead({
+        organizationId: orgFilter !== "all" ? Number(orgFilter) : undefined,
+        category: inboxCategoryFilter !== "all" ? inboxCategoryFilter : undefined,
+        severity: severityFilter !== "all" ? severityFilter : undefined,
+      });
+      if (res.success) {
+        const updated = Number(res.data?.updatedCount ?? 0);
+        setActionBanner({
+          success: true,
+          message: updated > 0 ? `Marked ${updated} notification(s) as read.` : "No unread notifications matched.",
+        });
+        await loadInbox();
+      } else {
+        setActionBanner(res);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmArchive = async () => {
+    if (!archiveTarget || busy) return;
+    setBusy(true);
+    setActionBanner(null);
+    try {
+      const res = await apiArchiveNotification(archiveTarget.notificationId ?? archiveTarget.id);
+      if (res.success) {
+        setActionBanner({ success: true, message: `Archived "${archiveTarget.title}".` });
+        if (
+          selectedNotification &&
+          (selectedNotification.notificationId ?? selectedNotification.id) ===
+            (archiveTarget.notificationId ?? archiveTarget.id)
+        ) {
+          setSelectedNotification(null);
+        }
+        setArchiveTarget(null);
+        await loadInbox();
+      } else {
+        setActionBanner(res);
+        setArchiveTarget(null);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openCreateNotificationModal = () => {
+    setCreateForm({
+      ...EMPTY_CREATE_FORM,
+      organizationId: orgFilter !== "all" ? orgFilter : "",
+      scope: orgFilter !== "all" ? "Tenant" : "Platform",
+      dedupeKey: generateDedupeKey(),
+    });
+    setCreateErrors({});
+    setCreateBanner(null);
+    setCreateModalOpen(true);
+  };
+
+  const handleCreateSubmit = async (e) => {
+    e.preventDefault();
+    if (busy) return;
+    const errors = validateCreateForm(createForm);
+    if (Object.keys(errors).length > 0) {
+      setCreateErrors(errors);
+      return;
+    }
+
+    setBusy(true);
+    setCreateBanner(null);
+    setActionBanner(null);
+    try {
+      const payload = {
+        title: createForm.title.trim(),
+        message: createForm.message.trim(),
+        category: createForm.category,
+        severity: createForm.severity,
+        scope: createForm.scope,
+        organizationId: createForm.scope === "Tenant" && createForm.organizationId ? Number(createForm.organizationId) : null,
+        actionModule: createForm.actionModule || null,
+        dedupeKey: createForm.dedupeKey || undefined,
+      };
+      const res = await apiCreateNotification(payload);
+      if (res.success) {
+        setCreateModalOpen(false);
+        setCreateForm(EMPTY_CREATE_FORM);
+        setActionBanner({
+          success: true,
+          message: `Notification "${payload.title}" created.`,
+        });
+        setPage(1);
+        await loadInbox();
+      } else {
+        setCreateBanner(res);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const firstAlertsErrorRes = [
+    alertsState.regsRes,
+    alertsState.subsRes,
+    alertsState.billingRes,
+    alertsState.settingsRes,
+  ].find((r) => r && !r.success);
+
+  const showSection = (key) => sectionTab === "all" || sectionTab === key;
 
   return (
     <div style={{ display: "grid", gap: 18 }}>
       <SaModuleHeader
         title="Notifications & Platform Alerts"
-        subtitle="Live operational alerts from Registrations, Subscriptions, and SaaS Billing, plus platform notification capabilities."
+        subtitle="Persistent Super Admin notification inbox plus live operational alerts from Registrations, Subscriptions, Billing, and Audit/System Health."
         actions={
-          <button type="button" className="sa-btn sa-btn-secondary" onClick={load} disabled={state.loading}>
-            {state.loading ? "Refreshing..." : "Refresh"}
-          </button>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="sa-btn sa-btn-secondary"
+              onClick={refreshAll}
+              disabled={inboxState.loading || alertsState.loading}
+            >
+              {inboxState.loading || alertsState.loading ? "Refreshing..." : "Refresh"}
+            </button>
+            <button
+              type="button"
+              className="sa-btn sa-btn-secondary"
+              onClick={handleMarkAllRead}
+              disabled={busy || !unreadCount}
+            >
+              Mark All Read ({unreadCount ?? 0})
+            </button>
+            <button type="button" className="sa-btn sa-btn-primary" onClick={openCreateNotificationModal}>
+              + New Notification
+            </button>
+          </div>
         }
       />
 
-      <SaStateBanner
-        loading={state.loading}
-        integrationPending={firstErrorRes?.integrationPending}
-        error={firstErrorRes ? firstErrorRes.error : ""}
-        endpoint={firstErrorRes?.endpoint}
-        onRetry={load}
-      />
+      {actionBanner && (
+        <div
+          className={`sa-banner ${
+            actionBanner.success
+              ? "sa-banner-success"
+              : actionBanner.integrationPending
+                ? "sa-banner-pending"
+                : "sa-banner-error"
+          }`}
+          role={actionBanner.success ? "status" : "alert"}
+        >
+          {actionBanner.success ? actionBanner.message : actionBanner.error}
+        </div>
+      )}
 
       <div className="sa-kpi-grid" style={{ marginBottom: 0 }}>
         <div className="sa-card">
+          <div className="sa-kpi-label">Unread Notification Inbox</div>
+          <div className="sa-kpi-value">
+            {inboxState.res?.success && unreadCount !== null ? unreadCount : "Unavailable"}
+          </div>
+        </div>
+        <div className="sa-card">
           <div className="sa-kpi-label">Pending Registrations</div>
-          <div className="sa-kpi-value">{state.regsRes?.success ? regAlerts.pending.length : "Unavailable"}</div>
+          <div className="sa-kpi-value">{alertsState.regsRes?.success ? regAlerts.pending.length : "Unavailable"}</div>
         </div>
         <div className="sa-card">
           <div className="sa-kpi-label">Expiring ≤ 7 Days</div>
-          <div className="sa-kpi-value">{state.subsRes?.success ? subAlerts.expiring7.length : "Unavailable"}</div>
+          <div className="sa-kpi-value">{alertsState.subsRes?.success ? subAlerts.expiring7.length : "Unavailable"}</div>
         </div>
         <div className="sa-card">
           <div className="sa-kpi-label">Expiring 8–30 Days</div>
-          <div className="sa-kpi-value">{state.subsRes?.success ? subAlerts.expiring30.length : "Unavailable"}</div>
+          <div className="sa-kpi-value">{alertsState.subsRes?.success ? subAlerts.expiring30.length : "Unavailable"}</div>
         </div>
         <div className="sa-card">
           <div className="sa-kpi-label">Expired Subscriptions</div>
-          <div className="sa-kpi-value">{state.subsRes?.success ? subAlerts.expired.length : "Unavailable"}</div>
+          <div className="sa-kpi-value">{alertsState.subsRes?.success ? subAlerts.expired.length : "Unavailable"}</div>
         </div>
         <div className="sa-card">
           <div className="sa-kpi-label">Overdue / Failed Invoices</div>
           <div className="sa-kpi-value">
-            {state.billingRes?.success ? `${billingAlerts.overdue.length} / ${billingAlerts.failed.length}` : "Unavailable"}
+            {alertsState.billingRes?.success ? `${billingAlerts.overdue.length} / ${billingAlerts.failed.length}` : "Unavailable"}
           </div>
-        </div>
-        <div className="sa-card">
-          <div className="sa-kpi-label">Unread Notification Inbox</div>
-          <div className="sa-kpi-value" style={{ fontSize: 16, color: "#94a3b8" }}>Unavailable</div>
-          <div style={{ fontSize: 11.5, color: "#64748b", marginTop: 4 }}>Backend dependency</div>
         </div>
       </div>
 
       <div className="sa-toolbar" role="tablist" aria-label="Filter alert categories">
         {[
-          { id: "all", label: "All Categories" },
+          { id: "all", label: "All Sections" },
+          { id: "inbox", label: `Notification Inbox (${totalCount})` },
           { id: "registrations", label: "Registrations" },
           { id: "subscriptions", label: "Subscriptions" },
           { id: "billing", label: "Billing" },
-          { id: "announcements", label: "Announcements & Capabilities" },
+          { id: "announcements", label: "System & Capabilities" },
         ].map((t) => (
           <button
             key={t.id}
             type="button"
             role="tab"
-            aria-selected={category === t.id}
-            className={`sa-btn ${category === t.id ? "sa-btn-primary" : "sa-btn-secondary"}`}
-            onClick={() => setCategory(t.id)}
+            aria-selected={sectionTab === t.id}
+            className={`sa-btn ${sectionTab === t.id ? "sa-btn-primary" : "sa-btn-secondary"}`}
+            onClick={() => setSectionTab(t.id)}
           >
             {t.label}
           </button>
         ))}
       </div>
+
+      {showSection("inbox") && (
+        <section className="sa-card" aria-label="Persistent notification inbox" style={{ display: "grid", gap: 14 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <div>
+              <strong style={{ fontSize: 16 }}>Platform Notification Inbox</strong>
+              <div style={{ fontSize: 12.5, color: "#94a3b8" }}>
+                Persistent notifications with read/unread tracking, severity levels, tenant scoping, and archive controls.
+              </div>
+            </div>
+            <span style={{ fontSize: 12.5, color: "#94a3b8" }}>
+              Unread: <strong>{unreadCount ?? "Unavailable"}</strong> · Matching: <strong>{totalCount}</strong>
+            </span>
+          </div>
+
+          <div className="sa-toolbar" style={{ marginBottom: 0 }}>
+            <input
+              type="search"
+              className="sa-input"
+              style={{ minWidth: 210, flex: "1 1 220px", maxWidth: 320 }}
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Search title, message, or tenant..."
+              aria-label="Search notifications"
+            />
+            <select
+              className="sa-select"
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setPage(1);
+              }}
+              aria-label="Filter notifications by status"
+            >
+              <option value="active">Active (Unread + Read)</option>
+              <option value="Unread">Unread Only</option>
+              <option value="Read">Read Only</option>
+              <option value="Archived">Archived</option>
+              <option value="all">All Statuses</option>
+            </select>
+            <select
+              className="sa-select"
+              value={severityFilter}
+              onChange={(e) => {
+                setSeverityFilter(e.target.value);
+                setPage(1);
+              }}
+              aria-label="Filter notifications by severity"
+            >
+              <option value="all">All Severities</option>
+              <option value="CRITICAL">CRITICAL</option>
+              <option value="WARNING">WARNING</option>
+              <option value="INFO">INFO</option>
+            </select>
+            <select
+              className="sa-select"
+              value={inboxCategoryFilter}
+              onChange={(e) => {
+                setInboxCategoryFilter(e.target.value);
+                setPage(1);
+              }}
+              aria-label="Filter notifications by category"
+            >
+              <option value="all">All Categories</option>
+              {NOTIFICATION_CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+            <select
+              className="sa-select"
+              value={orgFilter}
+              onChange={(e) => {
+                setOrgFilter(e.target.value);
+                setPage(1);
+              }}
+              aria-label="Filter notifications by organization"
+            >
+              <option value="all">All Scopes / Tenants</option>
+              {orgOptions.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.name}
+                </option>
+              ))}
+            </select>
+            <SaDateRangeFilter
+              preset={dateRange.preset}
+              startDate={dateRange.startDate}
+              endDate={dateRange.endDate}
+              onChange={(next) => {
+                setDateRange(next);
+                setPage(1);
+              }}
+              scopeLabel="Server-side date filter"
+              ariaLabel="Filter notifications by date"
+            />
+          </div>
+
+          <SaStateBanner
+            loading={inboxState.loading}
+            integrationPending={inboxState.res?.integrationPending}
+            error={inboxState.res && !inboxState.res.success ? inboxState.res.error : ""}
+            endpoint={inboxState.res?.endpoint}
+            empty={!inboxState.loading && inboxState.res?.success && notifications.length === 0}
+            emptyMessage="No notifications match the selected filters."
+            onRetry={loadInbox}
+          />
+
+          {notifications.length > 0 && (
+            <div style={{ display: "grid", gap: 8 }}>
+              {notifications.map((n) => {
+                const isUnread = String(n.status || "").toLowerCase() === "unread";
+                const isArchived = String(n.status || "").toLowerCase() === "archived";
+                return (
+                  <div
+                    key={n.notificationId ?? n.id}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "flex-start",
+                      gap: 12,
+                      flexWrap: "wrap",
+                      padding: "12px 14px",
+                      borderRadius: 10,
+                      background: isUnread ? "rgba(11, 114, 134, 0.14)" : "rgba(15, 23, 42, 0.45)",
+                      border: isUnread
+                        ? "1px solid rgba(109, 199, 211, 0.42)"
+                        : "1px solid rgba(148, 163, 184, 0.14)",
+                    }}
+                  >
+                    <div style={{ display: "grid", gap: 6, flex: "1 1 320px", minWidth: 0 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        <SeverityBadge severity={n.severity} />
+                        <NotificationStatusBadge status={n.status} />
+                        <span className="sa-badge sa-badge-neutral">{n.category}</span>
+                        <span style={{ fontSize: 12, color: "#94a3b8" }}>
+                          {n.organizationName || (n.organizationId ? `Org #${n.organizationId}` : "Platform")}
+                        </span>
+                        <span style={{ fontSize: 12, color: "#94a3b8" }}>
+                          · {n.createdAt ? new Date(n.createdAt).toLocaleString() : "—"}
+                        </span>
+                      </div>
+                      <div style={{ fontWeight: isUnread ? 800 : 600, fontSize: 14.5 }}>{n.title}</div>
+                      <div style={{ fontSize: 13, color: "#cbd5e1", lineHeight: 1.45 }}>{n.message}</div>
+                    </div>
+
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                      <button
+                        type="button"
+                        className="sa-btn sa-btn-secondary"
+                        onClick={() => handleOpenDetails(n)}
+                      >
+                        Details
+                      </button>
+                      {isUnread && (
+                        <button
+                          type="button"
+                          className="sa-btn sa-btn-primary"
+                          disabled={busy}
+                          onClick={() => handleMarkRead(n)}
+                        >
+                          Mark Read
+                        </button>
+                      )}
+                      {!isArchived && (
+                        <button
+                          type="button"
+                          className="sa-btn sa-btn-secondary"
+                          disabled={busy}
+                          onClick={() => setArchiveTarget(n)}
+                        >
+                          Archive
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="sa-pagination" style={{ marginTop: 4 }}>
+            <span>
+              Showing {notifications.length} of {totalCount} notification(s) (Page {page} of {totalPages})
+            </span>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <select
+                className="sa-select"
+                aria-label="Notifications per page"
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value));
+                  setPage(1);
+                }}
+                style={{ minHeight: 34, padding: "4px 8px", fontSize: 12.5 }}
+              >
+                {[10, 20, 50].map((size) => (
+                  <option key={size} value={size}>
+                    {size} / page
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="sa-btn sa-btn-secondary"
+                disabled={page <= 1 || inboxState.loading}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                className="sa-btn sa-btn-secondary"
+                disabled={page >= totalPages || inboxState.loading}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {firstAlertsErrorRes && (
+        <SaStateBanner
+          loading={false}
+          integrationPending={firstAlertsErrorRes.integrationPending}
+          error={firstAlertsErrorRes.error}
+          endpoint={firstAlertsErrorRes.endpoint}
+          onRetry={loadOperationalAlerts}
+        />
+      )}
 
       {showSection("registrations") && (
         <section className="sa-card" aria-label="Registration alerts">
@@ -241,7 +827,7 @@ export default function NotificationsModule({ onNavigateModule }) {
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
             <strong style={{ fontSize: 15 }}>Subscription Expiry &amp; Expired Alerts</strong>
             <span style={{ fontSize: 12, color: "#94a3b8" }}>
-              Calculated from actual <code>expiresAt</code> dates (cancelled excluded). Reminder delivery requires backend support.
+              Calculated from actual <code>expiresAt</code> dates (cancelled excluded).
             </span>
           </div>
           {subAlerts.expired.length === 0 && subAlerts.expiring7.length === 0 && subAlerts.expiring30.length === 0 ? (
@@ -348,18 +934,24 @@ export default function NotificationsModule({ onNavigateModule }) {
       )}
 
       {showSection("announcements") && (
-        <section className="sa-card" aria-label="Notification and announcement capabilities">
+        <section className="sa-card" aria-label="Notification, audit, and system capabilities">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
-            <strong style={{ fontSize: 15 }}>Platform Announcements &amp; Notification Capabilities</strong>
-            {typeof onNavigateModule === "function" && (
-              <button
-                type="button"
-                className="sa-btn sa-btn-secondary"
-                onClick={() => onNavigateModule("settings")}
-              >
-                Manage in Platform Settings
-              </button>
-            )}
+            <strong style={{ fontSize: 15 }}>Platform Announcements, Audit &amp; Notification Capabilities</strong>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {typeof onNavigateModule === "function" && (
+                <>
+                  <button type="button" className="sa-btn sa-btn-secondary" onClick={() => onNavigateModule("audit-logs")}>
+                    Audit Logs
+                  </button>
+                  <button type="button" className="sa-btn sa-btn-secondary" onClick={() => onNavigateModule("system-health")}>
+                    System Health
+                  </button>
+                  <button type="button" className="sa-btn sa-btn-secondary" onClick={() => onNavigateModule("settings")}>
+                    Manage in Platform Settings
+                  </button>
+                </>
+              )}
+            </div>
           </div>
           <div style={{ display: "grid", gap: 8, fontSize: 13 }}>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
@@ -381,16 +973,295 @@ export default function NotificationsModule({ onNavigateModule }) {
               <SaStatusBadge status={settings ? (settings.maintenanceBannerEnabled ? "Active" : "Inactive") : "Unavailable"} />
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-              <span><strong>Centralized Notification Inbox / Read-Unread / Delivery History:</strong> Requires backend notification APIs</span>
-              <SaStatusBadge status="Unavailable" />
+              <span>
+                <strong>Centralized Notification Inbox / Read-Unread / Archive / Audit Trail:</strong>{" "}
+                API-backed via <code>/api/v1/super-admin/notifications</code>
+              </span>
+              <SaStatusBadge status={inboxState.res?.success ? "Active" : "Pending"} />
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-              <span><strong>Scheduled / Targeted Tenant Announcements:</strong> Requires backend announcement APIs</span>
-              <SaStatusBadge status="Unavailable" />
+              <span>
+                <strong>Real-Time Push Delivery (SignalR Super Admin Channel):</strong>{" "}
+                Future dependency (PosHub is branch-scoped for POS/KOT; notifications use reliable API refresh)
+              </span>
+              <SaStatusBadge status="Pending" />
             </div>
           </div>
         </section>
       )}
+
+      {/* Notification Details Modal */}
+      <SaModal
+        isOpen={Boolean(selectedNotification)}
+        title="Notification Details"
+        onClose={() => {
+          setSelectedNotification(null);
+          setDetailState({ loading: false, res: null });
+        }}
+        footer={
+          selectedNotification && (
+            <>
+              {selectedNotification.actionModule && typeof onNavigateModule === "function" && (
+                <button
+                  type="button"
+                  className="sa-btn sa-btn-secondary"
+                  onClick={() => {
+                    const mod = selectedNotification.actionModule;
+                    const recId = selectedNotification.actionRecordId;
+                    setSelectedNotification(null);
+                    onNavigateModule(mod, recId ? { recordId: recId, organizationId: selectedNotification.organizationId } : null);
+                  }}
+                >
+                  Open {selectedNotification.actionModule}
+                </button>
+              )}
+              {String(selectedNotification.status || "").toLowerCase() === "unread" && (
+                <button
+                  type="button"
+                  className="sa-btn sa-btn-primary"
+                  disabled={busy}
+                  onClick={() => handleMarkRead(selectedNotification)}
+                >
+                  {busy ? "Updating..." : "Mark as Read"}
+                </button>
+              )}
+              {String(selectedNotification.status || "").toLowerCase() !== "archived" && (
+                <button
+                  type="button"
+                  className="sa-btn sa-btn-danger"
+                  disabled={busy}
+                  onClick={() => setArchiveTarget(selectedNotification)}
+                >
+                  Archive
+                </button>
+              )}
+            </>
+          )
+        }
+      >
+        {selectedNotification && (
+          <div style={{ display: "grid", gap: 12, fontSize: 14 }}>
+            {detailState.loading && (
+              <div style={{ fontSize: 12.5, color: "#94a3b8" }}>Loading latest notification details...</div>
+            )}
+            {detailState.res && !detailState.res.success && (
+              <div className="sa-banner sa-banner-error" role="alert" style={{ marginBottom: 0 }}>
+                {detailState.res.error}
+              </div>
+            )}
+
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <SeverityBadge severity={selectedNotification.severity} />
+              <NotificationStatusBadge status={selectedNotification.status} />
+              <span className="sa-badge sa-badge-neutral">{selectedNotification.category}</span>
+            </div>
+
+            <div style={{ fontSize: 17, fontWeight: 800 }}>{selectedNotification.title}</div>
+            <div style={{ whiteSpace: "pre-wrap", lineHeight: 1.55 }}>{selectedNotification.message}</div>
+
+            <div
+              style={{
+                borderTop: "1px solid rgba(148,163,184,0.2)",
+                paddingTop: 10,
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                gap: 8,
+                fontSize: 13,
+              }}
+            >
+              <div>
+                <strong>Scope:</strong> {selectedNotification.scope || "Platform"}
+              </div>
+              <div>
+                <strong>Organization:</strong>{" "}
+                {selectedNotification.organizationName || "Platform-Wide"}
+              </div>
+              <div>
+                <strong>Source:</strong> {selectedNotification.sourceType || "AdminManual"}
+                {selectedNotification.sourceRecordId ? ` (#${selectedNotification.sourceRecordId})` : ""}
+              </div>
+              <div>
+                <strong>Created:</strong>{" "}
+                {selectedNotification.createdAt ? new Date(selectedNotification.createdAt).toLocaleString() : "—"}
+              </div>
+              <div>
+                <strong>Read At:</strong>{" "}
+                {selectedNotification.readAt ? new Date(selectedNotification.readAt).toLocaleString() : "Not read yet"}
+              </div>
+              <div>
+                <strong>Archived At:</strong>{" "}
+                {selectedNotification.archivedAt ? new Date(selectedNotification.archivedAt).toLocaleString() : "—"}
+              </div>
+            </div>
+          </div>
+        )}
+      </SaModal>
+
+      {/* Create Administrative Notification Modal */}
+      <SaModal
+        isOpen={createModalOpen}
+        title="Create Administrative Notification"
+        onClose={() => {
+          if (!busy) setCreateModalOpen(false);
+        }}
+      >
+        <form onSubmit={handleCreateSubmit} className="sa-form-grid" noValidate>
+          {createBanner && !createBanner.success && (
+            <div
+              className={`sa-banner sa-field-full ${createBanner.integrationPending ? "sa-banner-pending" : "sa-banner-error"}`}
+              role="alert"
+              style={{ marginBottom: 0 }}
+            >
+              {createBanner.error}
+            </div>
+          )}
+
+          <div className="sa-field sa-field-full">
+            <label className="sa-label" htmlFor="sa-notif-title">Title *</label>
+            <input
+              id="sa-notif-title"
+              className="sa-input"
+              required
+              value={createForm.title}
+              onChange={(e) => setCreateForm((p) => ({ ...p, title: e.target.value }))}
+              placeholder="e.g. Scheduled Gateway Maintenance"
+            />
+            {createErrors.title && <span style={{ color: "#fca5a5", fontSize: 12 }}>{createErrors.title}</span>}
+          </div>
+
+          <div className="sa-field">
+            <label className="sa-label" htmlFor="sa-notif-category">Category</label>
+            <select
+              id="sa-notif-category"
+              className="sa-select"
+              value={createForm.category}
+              onChange={(e) => setCreateForm((p) => ({ ...p, category: e.target.value }))}
+            >
+              {NOTIFICATION_CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="sa-field">
+            <label className="sa-label" htmlFor="sa-notif-severity">Severity</label>
+            <select
+              id="sa-notif-severity"
+              className="sa-select"
+              value={createForm.severity}
+              onChange={(e) => setCreateForm((p) => ({ ...p, severity: e.target.value }))}
+            >
+              <option value="INFO">INFO</option>
+              <option value="WARNING">WARNING</option>
+              <option value="CRITICAL">CRITICAL</option>
+            </select>
+          </div>
+
+          <div className="sa-field">
+            <label className="sa-label" htmlFor="sa-notif-scope">Scope</label>
+            <select
+              id="sa-notif-scope"
+              className="sa-select"
+              value={createForm.scope}
+              onChange={(e) =>
+                setCreateForm((p) => ({
+                  ...p,
+                  scope: e.target.value,
+                  organizationId: e.target.value === "Platform" ? "" : p.organizationId,
+                }))
+              }
+            >
+              <option value="Platform">Platform-Wide</option>
+              <option value="Tenant">Tenant-Specific</option>
+            </select>
+          </div>
+
+          <div className="sa-field">
+            <label className="sa-label" htmlFor="sa-notif-module">Linked Module (Optional)</label>
+            <select
+              id="sa-notif-module"
+              className="sa-select"
+              value={createForm.actionModule}
+              onChange={(e) => setCreateForm((p) => ({ ...p, actionModule: e.target.value }))}
+            >
+              {ACTION_MODULE_OPTIONS.map((opt) => (
+                <option key={opt.value || "none"} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {createForm.scope === "Tenant" && (
+            <div className="sa-field sa-field-full">
+              <label className="sa-label" htmlFor="sa-notif-org">Target Tenant / Organization *</label>
+              <select
+                id="sa-notif-org"
+                className="sa-select"
+                value={createForm.organizationId}
+                onChange={(e) => setCreateForm((p) => ({ ...p, organizationId: e.target.value }))}
+              >
+                <option value="">Select organization...</option>
+                {orgOptions.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.name} (#{o.id})
+                  </option>
+                ))}
+              </select>
+              {createErrors.organizationId && (
+                <span style={{ color: "#fca5a5", fontSize: 12 }}>{createErrors.organizationId}</span>
+              )}
+            </div>
+          )}
+
+          <div className="sa-field sa-field-full">
+            <label className="sa-label" htmlFor="sa-notif-message">Message *</label>
+            <textarea
+              id="sa-notif-message"
+              className="sa-textarea"
+              required
+              value={createForm.message}
+              onChange={(e) => setCreateForm((p) => ({ ...p, message: e.target.value }))}
+              placeholder="Provide actionable alert details for platform administrators..."
+            />
+            {createErrors.message && <span style={{ color: "#fca5a5", fontSize: 12 }}>{createErrors.message}</span>}
+          </div>
+
+          <div className="sa-field sa-field-full" style={{ flexDirection: "row", justifyContent: "flex-end", gap: 10 }}>
+            <button
+              type="button"
+              className="sa-btn sa-btn-secondary"
+              disabled={busy}
+              onClick={() => setCreateModalOpen(false)}
+            >
+              Cancel
+            </button>
+            <button type="submit" className="sa-btn sa-btn-primary" disabled={busy}>
+              {busy ? "Creating..." : "Create Notification"}
+            </button>
+          </div>
+        </form>
+      </SaModal>
+
+      {/* Archive / Dismiss Confirmation Dialog */}
+      <SaConfirmDialog
+        isOpen={Boolean(archiveTarget)}
+        title="Archive Notification"
+        message={
+          archiveTarget
+            ? `Are you sure you want to archive "${archiveTarget.title}"? Archived notifications are moved out of the active inbox and recorded in the audit log.`
+            : ""
+        }
+        confirmLabel="Archive Notification"
+        danger
+        busy={busy}
+        onCancel={() => {
+          if (!busy) setArchiveTarget(null);
+        }}
+        onConfirm={handleConfirmArchive}
+      />
     </div>
   );
 }

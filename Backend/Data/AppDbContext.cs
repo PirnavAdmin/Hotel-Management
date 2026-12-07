@@ -105,6 +105,7 @@ public class AppDbContext : DbContext
     public DbSet<Brand> Brands { get; set; }
     public DbSet<BrandTenant> BrandTenants { get; set; }
     public DbSet<BrandRestaurant> BrandRestaurants { get; set; }
+    public DbSet<PlatformNotification> PlatformNotifications { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -1105,6 +1106,20 @@ public class AppDbContext : DbContext
             entity.HasOne(e => e.Restaurant)
                   .WithMany()
                   .HasForeignKey(e => e.RestaurantId)
+                  .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<PlatformNotification>(entity =>
+        {
+            entity.ToTable("platform_notifications");
+            entity.HasKey(e => e.NotificationId);
+            entity.HasIndex(e => e.DedupeKey).IsUnique();
+            entity.HasIndex(e => new { e.Status, e.Severity, e.Category, e.CreatedAt });
+            entity.HasIndex(e => new { e.OrganizationId, e.Status, e.CreatedAt });
+            entity.HasIndex(e => new { e.TargetUserId, e.Status });
+            entity.HasOne(e => e.Organization)
+                  .WithMany()
+                  .HasForeignKey(e => e.OrganizationId)
                   .OnDelete(DeleteBehavior.Restrict);
         });
     }

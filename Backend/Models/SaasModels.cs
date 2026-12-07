@@ -790,3 +790,88 @@ public class BrandRestaurant
     public Organization? Organization { get; set; }
     public Restaurant? Restaurant { get; set; }
 }
+
+[Table("platform_notifications")]
+public class PlatformNotification
+{
+    [Key]
+    [Column("notification_id")]
+    public long NotificationId { get; set; }
+
+    [Required]
+    [MaxLength(30)]
+    [Column("scope")]
+    public string Scope { get; set; } = "Platform";
+
+    [Column("organization_id")]
+    public long? OrganizationId { get; set; }
+
+    [Column("target_user_id")]
+    public long? TargetUserId { get; set; }
+
+    [Required]
+    [MaxLength(200)]
+    [Column("title")]
+    public string Title { get; set; } = string.Empty;
+
+    [Required]
+    [MaxLength(2000)]
+    [Column("message")]
+    public string Message { get; set; } = string.Empty;
+
+    [Required]
+    [MaxLength(50)]
+    [Column("category")]
+    public string Category { get; set; } = "System";
+
+    [Required]
+    [MaxLength(20)]
+    [Column("severity")]
+    public string Severity { get; set; } = "INFO";
+
+    [Required]
+    [MaxLength(20)]
+    [Column("status")]
+    public string Status { get; set; } = "Unread";
+
+    [MaxLength(60)]
+    [Column("source_type")]
+    public string? SourceType { get; set; }
+
+    [Column("source_record_id")]
+    public long? SourceRecordId { get; set; }
+
+    [MaxLength(60)]
+    [Column("action_module")]
+    public string? ActionModule { get; set; }
+
+    [Column("action_record_id")]
+    public long? ActionRecordId { get; set; }
+
+    [MaxLength(120)]
+    [Column("dedupe_key")]
+    public string? DedupeKey { get; set; }
+
+    [Column("created_by_user_id")]
+    public long? CreatedByUserId { get; set; }
+
+    [Column("read_by_user_id")]
+    public long? ReadByUserId { get; set; }
+
+    [Column("read_at")]
+    public DateTime? ReadAt { get; set; }
+
+    [Column("archived_by_user_id")]
+    public long? ArchivedByUserId { get; set; }
+
+    [Column("archived_at")]
+    public DateTime? ArchivedAt { get; set; }
+
+    [Column("created_at")]
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    [Column("updated_at")]
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+
+    public Organization? Organization { get; set; }
+}

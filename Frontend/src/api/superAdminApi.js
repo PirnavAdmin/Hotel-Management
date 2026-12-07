@@ -400,3 +400,40 @@ export async function apiGetSystemHealth() {
   const res = await apiClient(endpoint);
   return wrapSuperAdminResponse(res, endpoint, "platform system health");
 }
+
+// 14. Platform Notifications & Alerts
+export async function apiGetNotifications(params = {}) {
+  const endpoint = `/api/v1/super-admin/notifications${buildQuery(params)}`;
+  const res = await apiClient(endpoint);
+  return wrapSuperAdminResponse(res, "/api/v1/super-admin/notifications", "platform notifications");
+}
+
+export async function apiGetNotificationById(notificationId, params = {}) {
+  const endpoint = `/api/v1/super-admin/notifications/${encodeURIComponent(notificationId)}${buildQuery(params)}`;
+  const res = await apiClient(endpoint);
+  return wrapSuperAdminResponse(res, "/api/v1/super-admin/notifications", "notification details");
+}
+
+export async function apiCreateNotification(payload) {
+  const endpoint = "/api/v1/super-admin/notifications";
+  const res = await apiClient(endpoint, { method: "POST", body: JSON.stringify(payload) });
+  return wrapSuperAdminResponse(res, endpoint, "create notification");
+}
+
+export async function apiMarkNotificationRead(notificationId, params = {}) {
+  const endpoint = `/api/v1/super-admin/notifications/${encodeURIComponent(notificationId)}/read${buildQuery(params)}`;
+  const res = await apiClient(endpoint, { method: "PATCH", body: JSON.stringify({}) });
+  return wrapSuperAdminResponse(res, endpoint, "mark notification read");
+}
+
+export async function apiMarkAllNotificationsRead(payload = {}) {
+  const endpoint = "/api/v1/super-admin/notifications/read-all";
+  const res = await apiClient(endpoint, { method: "POST", body: JSON.stringify(payload) });
+  return wrapSuperAdminResponse(res, endpoint, "mark all notifications read");
+}
+
+export async function apiArchiveNotification(notificationId, params = {}) {
+  const endpoint = `/api/v1/super-admin/notifications/${encodeURIComponent(notificationId)}/archive${buildQuery(params)}`;
+  const res = await apiClient(endpoint, { method: "PATCH", body: JSON.stringify({}) });
+  return wrapSuperAdminResponse(res, endpoint, "archive notification");
+}

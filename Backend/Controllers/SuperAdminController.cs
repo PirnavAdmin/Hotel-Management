@@ -257,6 +257,29 @@ public class SuperAdminController : ControllerBase
         public string? Reason { get; set; }
     }
 
+    public sealed class NotificationCreateDto
+    {
+        public string? Scope { get; set; }
+        public long? OrganizationId { get; set; }
+        public long? TargetUserId { get; set; }
+        public string? Title { get; set; }
+        public string? Message { get; set; }
+        public string? Category { get; set; }
+        public string? Severity { get; set; }
+        public string? SourceType { get; set; }
+        public long? SourceRecordId { get; set; }
+        public string? ActionModule { get; set; }
+        public long? ActionRecordId { get; set; }
+        public string? DedupeKey { get; set; }
+    }
+
+    public sealed class NotificationReadAllDto
+    {
+        public long? OrganizationId { get; set; }
+        public string? Category { get; set; }
+        public string? Severity { get; set; }
+    }
+
     public sealed class PlatformSettingsDto
     {
         public string? PlatformName { get; set; }
@@ -4006,6 +4029,807 @@ public class SuperAdminController : ControllerBase
         catch
         {
             return StatusCode(500, new { success = false, message = "An unexpected error occurred while updating brand status." });
+        }
+    }
+
+    // ============================================================
+    // 13. PLATFORM NOTIFICATIONS & ALERTS
+    // ============================================================
+
+    private static readonly Dictionary<string, string> CanonicalNotificationSeverities =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["INFO"] = "INFO",
+            ["WARNING"] = "WARNING",
+            ["CRITICAL"] = "CRITICAL",
+        };
+
+    private static readonly Dictionary<string, string> CanonicalNotificationCategories =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Registrations"] = "Registrations",
+            ["Subscriptions"] = "Subscriptions",
+            ["Billing"] = "Billing",
+            ["Security"] = "Security",
+            ["System"] = "System",
+            ["Announcements"] = "Announcements",
+        };
+
+    private static readonly Dictionary<string, string> CanonicalNotificationStatuses =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Unread"] = "Unread",
+            ["Read"] = "Read",
+            ["Archived"] = "Archived",
+        };
+
+    private static readonly HashSet<string> AllowedNotificationActionModules =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            "dashboard",
+            "tenants",
+            "restaurants",
+            "registrations",
+            "demo-requests",
+            "users",
+            "branches",
+            "roles",
+            "subscriptions",
+            "billing",
+            "audit-logs",
+            "security",
+            "notifications",
+            "system-health",
+            "support",
+            "settings",
+        };
+
+    private (bool Ok, long? OrganizationId, string? ErrorMessage) ResolveRequestedNotificationOrgScope(long? queryOrganizationId)
+    {
+        string? rawHeader = Request?.Headers["X-Organization-Id"].FirstOrDefault();
+        long? headerOrgId = null;
+
+        if (!string.IsNullOrWhiteSpace(rawHeader))
+        {
+            if (!long.TryParse(rawHeader.Trim(), out long parsed) || parsed <= 0)
+            {
+                return (false, null, "Invalid X-Organization-Id header.");
+            }
+            headerOrgId = parsed;
+        }
+
+        if (queryOrganizationId.HasValue && queryOrganizationId.Value <= 0)
+        {
+            return (false, null, "organizationId must be a positive integer.");
+        }
+
+        if (queryOrganizationId.HasValue && headerOrgId.HasValue && queryOrganizationId.Value != headerOrgId.Value)
+        {
+            return (false, null, "Conflicting organizationId query and X-Organization-Id header.");
+        }
+
+        return (true, queryOrganizationId ?? headerOrgId, null);
+    }
+
+    private IActionResult? AuthorizeNotificationAccess(PlatformNotification notification, long? scopedOrganizationId)
+    {
+        long? actorId = GetCurrentUserId();
+        if (notification.TargetUserId.HasValue && (!actorId.HasValue || notification.TargetUserId.Value != actorId.Value))
+        {
+            return StatusCode(403, new
+            {
+                success = false,
+                message = "You are not authorized to access a notification targeted to another administrator."
+            });
+        }
+
+        if (scopedOrganizationId.HasValue && notification.OrganizationId != scopedOrganizationId.Value)
+        {
+            return StatusCode(403, new
+            {
+                success = false,
+                message = "Cross-tenant notification access denied: notification does not belong to the requested organization."
+            });
+        }
+
+        return null;
+    }
+
+    private static object MapNotificationResponse(PlatformNotification n)
+    {
+        return new
+        {
+            id = n.NotificationId,
+            notificationId = n.NotificationId,
+            scope = n.Scope,
+            organizationId = n.OrganizationId,
+            organizationName = n.Organization?.Name ?? (n.OrganizationId.HasValue ? $"Organization #{n.OrganizationId.Value}" : "Platform"),
+            targetUserId = n.TargetUserId,
+            title = n.Title,
+            message = n.Message,
+            category = n.Category,
+            severity = n.Severity,
+            status = n.Status,
+            isRead = string.Equals(n.Status, "Read", StringComparison.OrdinalIgnoreCase),
+            isArchived = string.Equals(n.Status, "Archived", StringComparison.OrdinalIgnoreCase),
+            sourceType = n.SourceType ?? "",
+            sourceRecordId = n.SourceRecordId,
+            actionModule = n.ActionModule ?? "",
+            actionRecordId = n.ActionRecordId,
+            dedupeKey = n.DedupeKey ?? "",
+            createdByUserId = n.CreatedByUserId,
+            readByUserId = n.ReadByUserId,
+            readAt = n.ReadAt,
+            archivedByUserId = n.ArchivedByUserId,
+            archivedAt = n.ArchivedAt,
+            createdAt = n.CreatedAt,
+            updatedAt = n.UpdatedAt
+        };
+    }
+
+    private IQueryable<PlatformNotification> BuildEligibleNotificationsQuery(long? scopedOrganizationId)
+    {
+        long? actorId = GetCurrentUserId();
+        var query = _context.PlatformNotifications
+            .AsNoTracking()
+            .Include(n => n.Organization)
+            .Where(n => n.TargetUserId == null || (actorId.HasValue && n.TargetUserId == actorId.Value));
+
+        if (scopedOrganizationId.HasValue)
+        {
+            long orgId = scopedOrganizationId.Value;
+            query = query.Where(n => n.OrganizationId == orgId);
+        }
+
+        return query;
+    }
+
+    [HttpGet("notifications")]
+    public async Task<IActionResult> GetNotifications(
+        [FromQuery] string? status = null,
+        [FromQuery] string? severity = null,
+        [FromQuery] string? category = null,
+        [FromQuery] string? scope = null,
+        [FromQuery] long? organizationId = null,
+        [FromQuery] string? search = null,
+        [FromQuery] string? fromDate = null,
+        [FromQuery] string? toDate = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20)
+    {
+        var orgScope = ResolveRequestedNotificationOrgScope(organizationId);
+        if (!orgScope.Ok)
+        {
+            return BadRequest(new { success = false, message = orgScope.ErrorMessage });
+        }
+
+        var query = BuildEligibleNotificationsQuery(orgScope.OrganizationId);
+
+        if (!string.IsNullOrWhiteSpace(status) && !string.Equals(status.Trim(), "all", StringComparison.OrdinalIgnoreCase))
+        {
+            string trimmedStatus = status.Trim();
+            if (string.Equals(trimmedStatus, "active", StringComparison.OrdinalIgnoreCase))
+            {
+                query = query.Where(n => n.Status != "Archived");
+            }
+            else if (CanonicalNotificationStatuses.TryGetValue(trimmedStatus, out string? normalizedStatus))
+            {
+                query = query.Where(n => n.Status == normalizedStatus);
+            }
+            else
+            {
+                return BadRequest(new { success = false, message = "status must be Unread, Read, Archived, active, or all." });
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(severity) && !string.Equals(severity.Trim(), "all", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!CanonicalNotificationSeverities.TryGetValue(severity.Trim(), out string? normalizedSeverity))
+            {
+                return BadRequest(new { success = false, message = "severity must be INFO, WARNING, CRITICAL, or all." });
+            }
+            query = query.Where(n => n.Severity == normalizedSeverity);
+        }
+
+        if (!string.IsNullOrWhiteSpace(category) && !string.Equals(category.Trim(), "all", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!CanonicalNotificationCategories.TryGetValue(category.Trim(), out string? normalizedCategory))
+            {
+                return BadRequest(new { success = false, message = "Unsupported notification category filter." });
+            }
+            query = query.Where(n => n.Category == normalizedCategory);
+        }
+
+        if (!string.IsNullOrWhiteSpace(scope) && !string.Equals(scope.Trim(), "all", StringComparison.OrdinalIgnoreCase))
+        {
+            string trimmedScope = scope.Trim();
+            if (string.Equals(trimmedScope, "Platform", StringComparison.OrdinalIgnoreCase))
+            {
+                query = query.Where(n => n.Scope == "Platform");
+            }
+            else if (string.Equals(trimmedScope, "Tenant", StringComparison.OrdinalIgnoreCase))
+            {
+                query = query.Where(n => n.Scope == "Tenant");
+            }
+            else
+            {
+                return BadRequest(new { success = false, message = "scope must be Platform, Tenant, or all." });
+            }
+        }
+
+        DateTime? parsedFromUtc = null;
+        if (!string.IsNullOrWhiteSpace(fromDate))
+        {
+            if (!DateTime.TryParse(fromDate.Trim(), System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal,
+                out DateTime fromDt))
+            {
+                return BadRequest(new { success = false, message = "fromDate must be a valid ISO or yyyy-MM-dd date." });
+            }
+            parsedFromUtc = fromDt.Date;
+            query = query.Where(n => n.CreatedAt >= parsedFromUtc.Value);
+        }
+
+        DateTime? parsedToUtc = null;
+        if (!string.IsNullOrWhiteSpace(toDate))
+        {
+            if (!DateTime.TryParse(toDate.Trim(), System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal,
+                out DateTime toDt))
+            {
+                return BadRequest(new { success = false, message = "toDate must be a valid ISO or yyyy-MM-dd date." });
+            }
+            parsedToUtc = toDt.Date.AddDays(1).AddTicks(-1);
+            query = query.Where(n => n.CreatedAt <= parsedToUtc.Value);
+        }
+
+        if (parsedFromUtc.HasValue && parsedToUtc.HasValue && parsedFromUtc.Value > parsedToUtc.Value)
+        {
+            return BadRequest(new { success = false, message = "fromDate cannot be after toDate." });
+        }
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            string q = search.Trim().ToLowerInvariant();
+            query = query.Where(n =>
+                n.Title.ToLower().Contains(q) ||
+                n.Message.ToLower().Contains(q) ||
+                n.Category.ToLower().Contains(q) ||
+                (n.SourceType != null && n.SourceType.ToLower().Contains(q)) ||
+                (n.Organization != null && n.Organization.Name.ToLower().Contains(q)));
+        }
+
+        int safePage = Math.Max(1, page);
+        int safePageSize = Math.Clamp(pageSize, 1, 100);
+
+        int totalCount = await query.CountAsync();
+        int unreadCount = await BuildEligibleNotificationsQuery(orgScope.OrganizationId)
+            .CountAsync(n => n.Status == "Unread");
+
+        var items = await query
+            .OrderByDescending(n => n.CreatedAt)
+            .ThenByDescending(n => n.NotificationId)
+            .Skip((safePage - 1) * safePageSize)
+            .Take(safePageSize)
+            .ToListAsync();
+
+        int totalPages = totalCount == 0 ? 1 : (int)Math.Ceiling((double)totalCount / safePageSize);
+
+        return Ok(new
+        {
+            success = true,
+            data = new
+            {
+                items = items.Select(MapNotificationResponse),
+                totalCount,
+                unreadCount,
+                page = safePage,
+                pageSize = safePageSize,
+                totalPages
+            }
+        });
+    }
+
+    [HttpGet("notifications/{id:long}")]
+    public async Task<IActionResult> GetNotificationById(long id, [FromQuery] long? organizationId = null)
+    {
+        var orgScope = ResolveRequestedNotificationOrgScope(organizationId);
+        if (!orgScope.Ok)
+        {
+            return BadRequest(new { success = false, message = orgScope.ErrorMessage });
+        }
+
+        var entity = await _context.PlatformNotifications
+            .AsNoTracking()
+            .Include(n => n.Organization)
+            .FirstOrDefaultAsync(n => n.NotificationId == id);
+
+        if (entity == null)
+        {
+            return NotFound(new { success = false, message = "Notification not found." });
+        }
+
+        var authError = AuthorizeNotificationAccess(entity, orgScope.OrganizationId);
+        if (authError != null)
+        {
+            return authError;
+        }
+
+        return Ok(new { success = true, data = MapNotificationResponse(entity) });
+    }
+
+    [HttpPost("notifications")]
+    public async Task<IActionResult> CreateNotification([FromBody] NotificationCreateDto? dto)
+    {
+        if (dto == null)
+        {
+            return BadRequest(new { success = false, message = "Notification payload is required." });
+        }
+
+        string title = (dto.Title ?? string.Empty).Trim();
+        string message = (dto.Message ?? string.Empty).Trim();
+        if (title.Length < 3 || title.Length > 200)
+        {
+            return BadRequest(new { success = false, message = "title is required (3-200 characters)." });
+        }
+        if (message.Length < 3 || message.Length > 2000)
+        {
+            return BadRequest(new { success = false, message = "message is required (3-2000 characters)." });
+        }
+
+        string rawCategory = string.IsNullOrWhiteSpace(dto.Category) ? "System" : dto.Category.Trim();
+        if (!CanonicalNotificationCategories.TryGetValue(rawCategory, out string? category))
+        {
+            return BadRequest(new { success = false, message = "category must be Registrations, Subscriptions, Billing, Security, System, or Announcements." });
+        }
+
+        string rawSeverity = string.IsNullOrWhiteSpace(dto.Severity) ? "INFO" : dto.Severity.Trim();
+        if (!CanonicalNotificationSeverities.TryGetValue(rawSeverity, out string? severity))
+        {
+            return BadRequest(new { success = false, message = "severity must be INFO, WARNING, or CRITICAL." });
+        }
+
+        string scope = string.IsNullOrWhiteSpace(dto.Scope)
+            ? (dto.OrganizationId.HasValue ? "Tenant" : "Platform")
+            : dto.Scope.Trim();
+
+        if (string.Equals(scope, "Platform", StringComparison.OrdinalIgnoreCase))
+        {
+            scope = "Platform";
+            if (dto.OrganizationId.HasValue)
+            {
+                return BadRequest(new { success = false, message = "Platform-scoped notifications cannot specify an organizationId." });
+            }
+        }
+        else if (string.Equals(scope, "Tenant", StringComparison.OrdinalIgnoreCase))
+        {
+            scope = "Tenant";
+            if (!dto.OrganizationId.HasValue || dto.OrganizationId.Value <= 0)
+            {
+                return BadRequest(new { success = false, message = "Tenant-scoped notifications require a valid positive organizationId." });
+            }
+        }
+        else
+        {
+            return BadRequest(new { success = false, message = "scope must be Platform or Tenant." });
+        }
+
+        if (dto.OrganizationId.HasValue)
+        {
+            bool orgExists = await _context.Organizations
+                .AsNoTracking()
+                .AnyAsync(o => o.OrganizationId == dto.OrganizationId.Value && o.DeletedAt == null);
+            if (!orgExists)
+            {
+                return BadRequest(new { success = false, message = "Associated tenant organization was not found." });
+            }
+        }
+
+        if (dto.TargetUserId.HasValue)
+        {
+            if (dto.TargetUserId.Value <= 0)
+            {
+                return BadRequest(new { success = false, message = "targetUserId must be a positive integer." });
+            }
+            bool targetUserExists = await _context.Users
+                .AsNoTracking()
+                .AnyAsync(u => u.UserId == dto.TargetUserId.Value && u.DeletedAt == null && u.IsActive);
+            if (!targetUserExists)
+            {
+                return BadRequest(new { success = false, message = "Target user account was not found or is inactive." });
+            }
+        }
+
+        string? actionModule = string.IsNullOrWhiteSpace(dto.ActionModule) ? null : dto.ActionModule.Trim().ToLowerInvariant();
+        if (actionModule != null && !AllowedNotificationActionModules.Contains(actionModule))
+        {
+            return BadRequest(new { success = false, message = "Unsupported actionModule target." });
+        }
+
+        if (dto.ActionRecordId.HasValue && dto.ActionRecordId.Value <= 0)
+        {
+            return BadRequest(new { success = false, message = "actionRecordId must be a positive integer." });
+        }
+
+        if (dto.SourceRecordId.HasValue && dto.SourceRecordId.Value <= 0)
+        {
+            return BadRequest(new { success = false, message = "sourceRecordId must be a positive integer." });
+        }
+
+        // Cross-tenant record link validation when tenant-scoped
+        if (dto.OrganizationId.HasValue && dto.ActionRecordId.HasValue && actionModule != null)
+        {
+            long orgId = dto.OrganizationId.Value;
+            long recId = dto.ActionRecordId.Value;
+            bool crossTenantMismatch = actionModule switch
+            {
+                "subscriptions" => await _context.TenantSubscriptions.AsNoTracking()
+                    .AnyAsync(s => s.TenantSubscriptionId == recId && s.OrganizationId != orgId),
+                "billing" => await _context.SaasBillingInvoices.AsNoTracking()
+                    .AnyAsync(i => i.SaasBillingInvoiceId == recId && i.OrganizationId != orgId),
+                "support" => await _context.SupportTickets.AsNoTracking()
+                    .AnyAsync(t => t.SupportTicketId == recId && t.OrganizationId != orgId),
+                "restaurants" => await _context.Restaurants.AsNoTracking()
+                    .AnyAsync(r => r.RestaurantId == recId && r.OrganizationId != orgId),
+                "registrations" => await _context.RestaurantRegistrations.AsNoTracking()
+                    .AnyAsync(r => r.RestaurantRegistrationId == recId && r.ProvisionedOrganizationId.HasValue && r.ProvisionedOrganizationId != orgId),
+                _ => false
+            };
+
+            if (crossTenantMismatch)
+            {
+                return StatusCode(403, new
+                {
+                    success = false,
+                    message = "Cross-tenant association rejected: referenced record belongs to a different organization."
+                });
+            }
+        }
+
+        string? dedupeKey = !string.IsNullOrWhiteSpace(dto.DedupeKey)
+            ? dto.DedupeKey.Trim()
+            : Request?.Headers["X-Idempotency-Key"].FirstOrDefault()?.Trim();
+
+        if (!string.IsNullOrEmpty(dedupeKey))
+        {
+            if (dedupeKey.Length > 120)
+            {
+                return BadRequest(new { success = false, message = "dedupeKey cannot exceed 120 characters." });
+            }
+
+            var existing = await _context.PlatformNotifications
+                .AsNoTracking()
+                .Include(n => n.Organization)
+                .FirstOrDefaultAsync(n => n.DedupeKey == dedupeKey);
+            if (existing != null)
+            {
+                return Ok(new
+                {
+                    success = true,
+                    deduplicated = true,
+                    message = "Existing notification returned for duplicate submission / retry.",
+                    data = MapNotificationResponse(existing)
+                });
+            }
+        }
+        else
+        {
+            dedupeKey = null;
+        }
+
+        bool useTxn = _context.Database.IsRelational();
+        var strategy = _context.Database.CreateExecutionStrategy();
+
+        return await strategy.ExecuteAsync<IActionResult>(async () =>
+        {
+            if (useTxn)
+            {
+                _context.ChangeTracker.Clear();
+            }
+
+            await using var tx = useTxn ? await _context.Database.BeginTransactionAsync() : null;
+            try
+            {
+                DateTime now = DateTime.UtcNow;
+                long? actorId = GetCurrentUserId();
+
+                var entity = new PlatformNotification
+                {
+                    Scope = scope,
+                    OrganizationId = dto.OrganizationId,
+                    TargetUserId = dto.TargetUserId,
+                    Title = title,
+                    Message = message,
+                    Category = category,
+                    Severity = severity,
+                    Status = "Unread",
+                    SourceType = string.IsNullOrWhiteSpace(dto.SourceType) ? "AdminManual" : dto.SourceType.Trim(),
+                    SourceRecordId = dto.SourceRecordId,
+                    ActionModule = actionModule,
+                    ActionRecordId = dto.ActionRecordId,
+                    DedupeKey = dedupeKey,
+                    CreatedByUserId = actorId,
+                    CreatedAt = now,
+                    UpdatedAt = now
+                };
+
+                _context.PlatformNotifications.Add(entity);
+                await _context.SaveChangesAsync();
+                await RecordAuditAsync("CREATE", "platform_notifications", entity.NotificationId,
+                    $"Created notification [{entity.Severity}/{entity.Category}] '{entity.Title}' scope={entity.Scope} org={entity.OrganizationId?.ToString() ?? "Platform"}");
+                await _context.SaveChangesAsync();
+
+                if (tx != null)
+                {
+                    await tx.CommitAsync();
+                }
+
+                var hydrated = await _context.PlatformNotifications
+                    .AsNoTracking()
+                    .Include(n => n.Organization)
+                    .FirstOrDefaultAsync(n => n.NotificationId == entity.NotificationId);
+
+                return StatusCode(201, new
+                {
+                    success = true,
+                    deduplicated = false,
+                    message = "Notification created successfully.",
+                    data = MapNotificationResponse(hydrated ?? entity)
+                });
+            }
+            catch (DbUpdateException)
+            {
+                if (tx != null) await tx.RollbackAsync();
+                if (!string.IsNullOrEmpty(dedupeKey))
+                {
+                    var existing = await _context.PlatformNotifications
+                        .AsNoTracking()
+                        .Include(n => n.Organization)
+                        .FirstOrDefaultAsync(n => n.DedupeKey == dedupeKey);
+                    if (existing != null)
+                    {
+                        return Ok(new
+                        {
+                            success = true,
+                            deduplicated = true,
+                            message = "Existing notification returned for duplicate submission / retry.",
+                            data = MapNotificationResponse(existing)
+                        });
+                    }
+                }
+                return Conflict(new { success = false, message = "Unable to create notification due to a duplicate key or constraint conflict." });
+            }
+            catch
+            {
+                if (tx != null) await tx.RollbackAsync();
+                return StatusCode(500, new { success = false, message = "An unexpected error occurred while creating the notification." });
+            }
+        });
+    }
+
+    [HttpPatch("notifications/{id:long}/read")]
+    public async Task<IActionResult> MarkNotificationRead(long id, [FromQuery] long? organizationId = null)
+    {
+        var orgScope = ResolveRequestedNotificationOrgScope(organizationId);
+        if (!orgScope.Ok)
+        {
+            return BadRequest(new { success = false, message = orgScope.ErrorMessage });
+        }
+
+        var entity = await _context.PlatformNotifications
+            .Include(n => n.Organization)
+            .FirstOrDefaultAsync(n => n.NotificationId == id);
+
+        if (entity == null)
+        {
+            return NotFound(new { success = false, message = "Notification not found." });
+        }
+
+        var authError = AuthorizeNotificationAccess(entity, orgScope.OrganizationId);
+        if (authError != null)
+        {
+            return authError;
+        }
+
+        if (string.Equals(entity.Status, "Archived", StringComparison.OrdinalIgnoreCase))
+        {
+            return Conflict(new { success = false, message = "Archived notifications cannot be marked as read." });
+        }
+
+        try
+        {
+            DateTime now = DateTime.UtcNow;
+            if (!string.Equals(entity.Status, "Read", StringComparison.OrdinalIgnoreCase))
+            {
+                entity.Status = "Read";
+                entity.ReadAt ??= now;
+                entity.ReadByUserId ??= GetCurrentUserId();
+                entity.UpdatedAt = now;
+
+                await _context.SaveChangesAsync();
+                await RecordAuditAsync("UPDATE", "platform_notifications", entity.NotificationId,
+                    $"Marked notification #{entity.NotificationId} as Read");
+                await _context.SaveChangesAsync();
+            }
+
+            return Ok(new
+            {
+                success = true,
+                message = "Notification marked as read.",
+                data = MapNotificationResponse(entity)
+            });
+        }
+        catch
+        {
+            return StatusCode(500, new { success = false, message = "An unexpected error occurred while updating the notification." });
+        }
+    }
+
+    [HttpPost("notifications/read-all")]
+    [HttpPatch("notifications/read-all")]
+    public async Task<IActionResult> MarkAllNotificationsRead(
+        [FromBody] NotificationReadAllDto? dto = null,
+        [FromQuery] long? organizationId = null,
+        [FromQuery] string? category = null,
+        [FromQuery] string? severity = null)
+    {
+        long? requestedOrgId = organizationId ?? dto?.OrganizationId;
+        var orgScope = ResolveRequestedNotificationOrgScope(requestedOrgId);
+        if (!orgScope.Ok)
+        {
+            return BadRequest(new { success = false, message = orgScope.ErrorMessage });
+        }
+
+        string? filterCategory = !string.IsNullOrWhiteSpace(category) ? category.Trim() : dto?.Category?.Trim();
+        string? normalizedCategory = null;
+        if (!string.IsNullOrWhiteSpace(filterCategory) && !string.Equals(filterCategory, "all", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!CanonicalNotificationCategories.TryGetValue(filterCategory, out normalizedCategory))
+            {
+                return BadRequest(new { success = false, message = "Unsupported notification category filter." });
+            }
+        }
+
+        string? filterSeverity = !string.IsNullOrWhiteSpace(severity) ? severity.Trim() : dto?.Severity?.Trim();
+        string? normalizedSeverity = null;
+        if (!string.IsNullOrWhiteSpace(filterSeverity) && !string.Equals(filterSeverity, "all", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!CanonicalNotificationSeverities.TryGetValue(filterSeverity, out normalizedSeverity))
+            {
+                return BadRequest(new { success = false, message = "severity must be INFO, WARNING, CRITICAL, or all." });
+            }
+        }
+
+        bool useTxn = _context.Database.IsRelational();
+        var strategy = _context.Database.CreateExecutionStrategy();
+
+        return await strategy.ExecuteAsync<IActionResult>(async () =>
+        {
+            if (useTxn)
+            {
+                _context.ChangeTracker.Clear();
+            }
+
+            await using var tx = useTxn ? await _context.Database.BeginTransactionAsync() : null;
+            try
+            {
+                long? actorId = GetCurrentUserId();
+                var query = _context.PlatformNotifications
+                    .Where(n => n.Status == "Unread" &&
+                                (n.TargetUserId == null || (actorId.HasValue && n.TargetUserId == actorId.Value)));
+
+                if (orgScope.OrganizationId.HasValue)
+                {
+                    long orgId = orgScope.OrganizationId.Value;
+                    query = query.Where(n => n.OrganizationId == orgId);
+                }
+                if (normalizedCategory != null)
+                {
+                    query = query.Where(n => n.Category == normalizedCategory);
+                }
+                if (normalizedSeverity != null)
+                {
+                    query = query.Where(n => n.Severity == normalizedSeverity);
+                }
+
+                var targets = await query.ToListAsync();
+                DateTime now = DateTime.UtcNow;
+
+                foreach (var n in targets)
+                {
+                    n.Status = "Read";
+                    n.ReadAt ??= now;
+                    n.ReadByUserId ??= actorId;
+                    n.UpdatedAt = now;
+                }
+
+                if (targets.Count > 0)
+                {
+                    await _context.SaveChangesAsync();
+                    await RecordAuditAsync("UPDATE", "platform_notifications", null,
+                        $"Marked {targets.Count} notification(s) as Read (org={orgScope.OrganizationId?.ToString() ?? "All"})");
+                    await _context.SaveChangesAsync();
+                }
+
+                if (tx != null)
+                {
+                    await tx.CommitAsync();
+                }
+
+                int remainingUnread = await BuildEligibleNotificationsQuery(orgScope.OrganizationId)
+                    .CountAsync(n => n.Status == "Unread");
+
+                return Ok(new
+                {
+                    success = true,
+                    message = targets.Count > 0
+                        ? $"Marked {targets.Count} notification(s) as read."
+                        : "No unread notifications matched the current scope.",
+                    data = new
+                    {
+                        updatedCount = targets.Count,
+                        unreadCount = remainingUnread
+                    }
+                });
+            }
+            catch
+            {
+                if (tx != null) await tx.RollbackAsync();
+                return StatusCode(500, new { success = false, message = "An unexpected error occurred while marking notifications as read." });
+            }
+        });
+    }
+
+    [HttpPatch("notifications/{id:long}/archive")]
+    public async Task<IActionResult> ArchiveNotification(long id, [FromQuery] long? organizationId = null)
+    {
+        var orgScope = ResolveRequestedNotificationOrgScope(organizationId);
+        if (!orgScope.Ok)
+        {
+            return BadRequest(new { success = false, message = orgScope.ErrorMessage });
+        }
+
+        var entity = await _context.PlatformNotifications
+            .Include(n => n.Organization)
+            .FirstOrDefaultAsync(n => n.NotificationId == id);
+
+        if (entity == null)
+        {
+            return NotFound(new { success = false, message = "Notification not found." });
+        }
+
+        var authError = AuthorizeNotificationAccess(entity, orgScope.OrganizationId);
+        if (authError != null)
+        {
+            return authError;
+        }
+
+        try
+        {
+            DateTime now = DateTime.UtcNow;
+            if (!string.Equals(entity.Status, "Archived", StringComparison.OrdinalIgnoreCase))
+            {
+                entity.Status = "Archived";
+                entity.ArchivedAt ??= now;
+                entity.ArchivedByUserId ??= GetCurrentUserId();
+                entity.UpdatedAt = now;
+
+                await _context.SaveChangesAsync();
+                await RecordAuditAsync("UPDATE", "platform_notifications", entity.NotificationId,
+                    $"Archived notification #{entity.NotificationId}");
+                await _context.SaveChangesAsync();
+            }
+
+            return Ok(new
+            {
+                success = true,
+                message = "Notification archived.",
+                data = MapNotificationResponse(entity)
+            });
+        }
+        catch
+        {
+            return StatusCode(500, new { success = false, message = "An unexpected error occurred while archiving the notification." });
         }
     }
 }
