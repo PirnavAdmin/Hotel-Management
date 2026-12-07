@@ -216,13 +216,14 @@ export default function SuperAdminPortalPage({ session, onLogout, onLoginSuccess
     return (
       <div
         className="sa-shell sa-login-shell"
-        data-sa-theme={superAdminTheme}
+        data-sa-theme="dark"
         style={{
           minHeight: "100vh",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
           padding: 24,
+          background: "radial-gradient(circle at top, #132a46 0%, #0b1526 70%)",
         }}
       >
         <section
@@ -236,7 +237,7 @@ export default function SuperAdminPortalPage({ session, onLogout, onLoginSuccess
           }}
         >
           <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 10 }}>
-            <PirnavBrandMark badgeClassName="sa-brand-badge" />
+            <PirnavBrandMark compact badgeClassName="sa-brand-badge" />
             <strong style={{ fontSize: 18, whiteSpace: "nowrap" }}>{PIRNAV_BRAND.name} Super Admin</strong>
           </div>
 

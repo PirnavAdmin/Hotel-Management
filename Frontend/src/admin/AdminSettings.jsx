@@ -46,13 +46,13 @@ const DEFAULT_PAYMENT_QRS = [
 
 const getInitialSettings = (initialSettings) => {
   const baseDefaults = {
-    restaurantName: "The Rustic Spin",
-    tagline: "Restaurant Management and Fine Dining",
+    restaurantName: "Restaurant POS",
+    tagline: "Restaurant Management",
     phone: "",
     address: "",
     gstin: "",
-    logo: "/restaurant-logo.png",
-    restaurantLogo: "/restaurant-logo.png",
+    logo: "",
+    restaurantLogo: "",
     logoBg: "",
     taxRate: 5,
     serviceChargeRate: 5,

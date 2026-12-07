@@ -299,26 +299,21 @@ const readRestaurantSettings = () => {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === "object") {
-        if (!parsed.restaurantName || /bhanu|avsr/i.test(parsed.restaurantName)) {
-          parsed.restaurantName = "The Rustic Spin";
-          if (!parsed.tagline || /bhanu/i.test(parsed.tagline)) {
-            parsed.tagline = "Restaurant Management and Fine Dining";
-          }
+        if (!parsed.restaurantName) {
+          parsed.restaurantName = "Restaurant POS";
         }
-        if (!parsed.logo && !parsed.restaurantLogo) {
-          parsed.logo = DEFAULT_RESTAURANT_LOGO;
-          parsed.restaurantLogo = DEFAULT_RESTAURANT_LOGO;
+        if (!parsed.tagline) {
+          parsed.tagline = "Restaurant Management";
         }
-        try { localStorage.setItem(RESTAURANT_SETTINGS_KEY, JSON.stringify(parsed)); } catch {}
         return parsed;
       }
     }
   } catch {}
   return {
-    restaurantName: "The Rustic Spin",
-    tagline: "Restaurant Management and Fine Dining",
-    logo: DEFAULT_RESTAURANT_LOGO,
-    restaurantLogo: DEFAULT_RESTAURANT_LOGO,
+    restaurantName: "Restaurant POS",
+    tagline: "Restaurant Management",
+    logo: "",
+    restaurantLogo: "",
   };
 };
 

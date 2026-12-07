@@ -1,4 +1,5 @@
 export const LEGACY_RESTAURANT_SETTINGS_KEY = "avsr_restaurant_settings_v1";
+export const GOURMET_RESTAURANT_SETTINGS_KEY = "gourmet_pos_settings_v1";
 export const SCOPED_SETTINGS_PREFIX = "pirnav_restaurant_settings_";
 
 export const NEUTRAL_BRANDING = {
@@ -57,6 +58,7 @@ export function writeScopedBranding(scope = {}, settings = {}) {
 export function clearTenantBrandingCache() {
   try {
     localStorage.removeItem(LEGACY_RESTAURANT_SETTINGS_KEY);
+    localStorage.removeItem(GOURMET_RESTAURANT_SETTINGS_KEY);
     const keysToRemove = [];
     for (let i = 0; i < localStorage.length; i += 1) {
       const k = localStorage.key(i);

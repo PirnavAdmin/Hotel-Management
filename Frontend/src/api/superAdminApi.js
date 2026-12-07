@@ -1,4 +1,4 @@
-import { apiClient, apiUrl } from "./apiConfig";
+import { apiClient } from "./apiConfig";
 import { apiGetUsers, apiCreateUser, apiUpdateUser, apiUpdateUserPassword } from "./userApi";
 import { apiGetRoles, apiCreateRole } from "./roleApi";
 import { apiGetAuditLogs } from "./auditApi";
@@ -152,87 +152,6 @@ export async function apiSaveBranch(branchId, payload) {
   return wrapSuperAdminResponse(res, "/api/v1/super-admin/branches", branchId ? "update branch" : "create branch");
 }
 
-// 5b. Multi-Brand Management
-export async function apiGetBrands(params = {}) {
-  const endpoint = `/api/v1/super-admin/brands${buildQuery(params)}`;
-  const res = await apiClient(endpoint);
-  return wrapSuperAdminResponse(res, "/api/v1/super-admin/brands", "brand directory");
-}
-
-export async function apiGetBrandById(brandId) {
-  const endpoint = `/api/v1/super-admin/brands/${encodeURIComponent(brandId)}`;
-  const res = await apiClient(endpoint);
-  return wrapSuperAdminResponse(res, endpoint, "brand details");
-}
-
-export async function apiCreateBrand(payload) {
-  const endpoint = "/api/v1/super-admin/brands";
-  const res = await apiClient(endpoint, { method: "POST", body: JSON.stringify(payload) });
-  return wrapSuperAdminResponse(res, endpoint, "create brand");
-}
-
-export async function apiUpdateBrand(brandId, payload) {
-  const endpoint = `/api/v1/super-admin/brands/${encodeURIComponent(brandId)}`;
-  const res = await apiClient(endpoint, { method: "PUT", body: JSON.stringify(payload) });
-  return wrapSuperAdminResponse(res, endpoint, "update brand");
-}
-
-export async function apiSetBrandStatus(brandId, status, reason = "") {
-  const endpoint = `/api/v1/super-admin/brands/${encodeURIComponent(brandId)}/status`;
-  const res = await apiClient(endpoint, {
-    method: "PATCH",
-    body: JSON.stringify({ status, reason }),
-  });
-  return wrapSuperAdminResponse(res, endpoint, "update brand status");
-}
-
-export async function apiUploadBrandLogo(file) {
-  const formData = new FormData();
-  formData.append("file", file);
-  const token =
-    typeof localStorage !== "undefined" ? localStorage.getItem("avsr_jwt_token") : null;
-
-  try {
-    const response = await fetch(apiUrl("/api/v1/upload"), {
-      method: "POST",
-      headers: {
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      body: formData,
-    });
-    const text = await response.text();
-    let data = null;
-    try {
-      data = text ? JSON.parse(text) : null;
-    } catch {
-      // ignore non-JSON body
-    }
-    if (!response.ok || data?.success === false) {
-      return {
-        success: false,
-        error: data?.message || data?.error || `Logo upload failed (HTTP ${response.status}).`,
-      };
-    }
-    const imageUrl = data?.imageUrl || data?.url || data?.data?.imageUrl || data?.data?.url || "";
-    if (!imageUrl || typeof imageUrl !== "string") {
-      return {
-        success: false,
-        error: "Upload completed but the server did not return a logo URL.",
-      };
-    }
-    return {
-      success: true,
-      imageUrl,
-      fullUrl: data?.url || apiUrl(imageUrl),
-    };
-  } catch (err) {
-    return {
-      success: false,
-      error: err?.message || "Failed to upload logo image.",
-    };
-  }
-}
-
 // 6. Roles & Permissions (reuses confirmed GET /api/v1/roles + super-admin matrix endpoint)
 export async function apiGetPlatformRoles() {
   const res = await apiGetRoles();
@@ -268,7 +187,7 @@ export async function apiSaveRolePermissions(roleKey, permissionsPayload) {
   return wrapSuperAdminResponse(res, endpoint, "save role permissions");
 }
 
-// 7. Subscription Management, Plan Catalog & Custom Pricing
+// 7. Subscription Management
 export async function apiGetSubscriptions(params = {}) {
   const endpoint = `/api/v1/super-admin/subscriptions${buildQuery(params)}`;
   const res = await apiClient(endpoint);
@@ -281,52 +200,130 @@ export async function apiUpdateTenantSubscription(subscriptionId, payload) {
   return wrapSuperAdminResponse(res, endpoint, "update subscription plan");
 }
 
-export async function apiGetSubscriptionPlans(params = {}) {
-  const endpoint = `/api/v1/super-admin/plans${buildQuery(params)}`;
+export async function apiGetPlans() {
+  const endpoint = "/api/v1/super-admin/plans";
   const res = await apiClient(endpoint);
-  return wrapSuperAdminResponse(res, "/api/v1/super-admin/plans", "subscription plans");
+  return wrapSuperAdminResponse(res, endpoint, "subscription plans");
 }
 
-export async function apiCreateSubscriptionPlan(payload) {
+export async function apiCreatePlan(payload) {
   const endpoint = "/api/v1/super-admin/plans";
   const res = await apiClient(endpoint, { method: "POST", body: JSON.stringify(payload) });
   return wrapSuperAdminResponse(res, endpoint, "create subscription plan");
 }
 
-export async function apiUpdateSubscriptionPlan(planId, payload) {
+export async function apiUpdatePlan(planId, payload) {
   const endpoint = `/api/v1/super-admin/plans/${encodeURIComponent(planId)}`;
   const res = await apiClient(endpoint, { method: "PUT", body: JSON.stringify(payload) });
   return wrapSuperAdminResponse(res, endpoint, "update subscription plan");
 }
 
-export async function apiSetSubscriptionPlanStatus(planId, payload) {
+export async function apiSetPlanStatus(planId, status) {
   const endpoint = `/api/v1/super-admin/plans/${encodeURIComponent(planId)}/status`;
-  const res = await apiClient(endpoint, { method: "PATCH", body: JSON.stringify(payload) });
-  return wrapSuperAdminResponse(res, endpoint, "update subscription plan status");
+  const res = await apiClient(endpoint, { method: "PATCH", body: JSON.stringify({ status }) });
+  return wrapSuperAdminResponse(res, endpoint, "update plan status");
 }
 
-export async function apiGetCustomPricingQuotes(params = {}) {
-  const endpoint = `/api/v1/super-admin/custom-pricing${buildQuery(params)}`;
+export async function apiGetCustomPricing() {
+  const endpoint = "/api/v1/super-admin/custom-pricing";
   const res = await apiClient(endpoint);
-  return wrapSuperAdminResponse(res, "/api/v1/super-admin/custom-pricing", "custom pricing quotes");
+  return wrapSuperAdminResponse(res, endpoint, "custom pricing quotes");
 }
 
-export async function apiCreateCustomPricingQuote(payload) {
+export async function apiSaveCustomPricing(payload) {
   const endpoint = "/api/v1/super-admin/custom-pricing";
   const res = await apiClient(endpoint, { method: "POST", body: JSON.stringify(payload) });
-  return wrapSuperAdminResponse(res, endpoint, "create custom pricing quote");
+  return wrapSuperAdminResponse(res, endpoint, "save custom pricing");
 }
 
-export async function apiUpdateCustomPricingQuote(quoteId, payload) {
+export async function apiUpdateCustomPricing(quoteId, payload) {
   const endpoint = `/api/v1/super-admin/custom-pricing/${encodeURIComponent(quoteId)}`;
   const res = await apiClient(endpoint, { method: "PUT", body: JSON.stringify(payload) });
-  return wrapSuperAdminResponse(res, endpoint, "update custom pricing quote");
+  return wrapSuperAdminResponse(res, endpoint, "update custom pricing");
 }
 
-export async function apiSetCustomPricingQuoteStatus(quoteId, payload) {
+export async function apiSetCustomPricingStatus(quoteId, status) {
   const endpoint = `/api/v1/super-admin/custom-pricing/${encodeURIComponent(quoteId)}/status`;
-  const res = await apiClient(endpoint, { method: "PATCH", body: JSON.stringify(payload) });
-  return wrapSuperAdminResponse(res, endpoint, "update custom pricing quote status");
+  const res = await apiClient(endpoint, { method: "PATCH", body: JSON.stringify({ status }) });
+  return wrapSuperAdminResponse(res, endpoint, "update custom pricing status");
+}
+
+export async function apiGetSessions(params = {}) {
+  const endpoint = `/api/v1/super-admin/sessions${buildQuery(params)}`;
+  const res = await apiClient(endpoint);
+  return wrapSuperAdminResponse(res, endpoint, "active sessions");
+}
+
+export async function apiGetSessionDetails(sessionId) {
+  const endpoint = `/api/v1/super-admin/sessions/${encodeURIComponent(sessionId)}`;
+  const res = await apiClient(endpoint);
+  return wrapSuperAdminResponse(res, endpoint, "session details");
+}
+
+export async function apiRevokeSession(sessionId, reason = "") {
+  const endpoint = `/api/v1/super-admin/sessions/${encodeURIComponent(sessionId)}/revoke`;
+  const res = await apiClient(endpoint, { method: "POST", body: JSON.stringify({ reason }) });
+  return wrapSuperAdminResponse(res, endpoint, "revoke session");
+}
+
+export async function apiRevokeUserSessions(userId, reason = "") {
+  const endpoint = `/api/v1/super-admin/users/${encodeURIComponent(userId)}/revoke-sessions`;
+  const res = await apiClient(endpoint, { method: "POST", body: JSON.stringify({ reason }) });
+  return wrapSuperAdminResponse(res, endpoint, "revoke user sessions");
+}
+
+export async function apiGetBrands(params = {}) {
+  const endpoint = `/api/v1/super-admin/brands${buildQuery(params)}`;
+  const res = await apiClient(endpoint);
+  return wrapSuperAdminResponse(res, endpoint, "brands");
+}
+
+export async function apiGetBrand(brandId) {
+  const endpoint = `/api/v1/super-admin/brands/${encodeURIComponent(brandId)}`;
+  const res = await apiClient(endpoint);
+  return wrapSuperAdminResponse(res, endpoint, "brand details");
+}
+
+export async function apiCreateBrand(payload) {
+  const endpoint = "/api/v1/super-admin/brands";
+  const res = await apiClient(endpoint, { method: "POST", body: JSON.stringify(payload) });
+  return wrapSuperAdminResponse(res, endpoint, "create brand");
+}
+
+export async function apiUpdateBrand(brandId, payload) {
+  const endpoint = `/api/v1/super-admin/brands/${encodeURIComponent(brandId)}`;
+  const res = await apiClient(endpoint, { method: "PUT", body: JSON.stringify(payload) });
+  return wrapSuperAdminResponse(res, endpoint, "update brand");
+}
+
+export async function apiSetBrandStatus(brandId, status) {
+  const endpoint = `/api/v1/super-admin/brands/${encodeURIComponent(brandId)}/status`;
+  const res = await apiClient(endpoint, { method: "PATCH", body: JSON.stringify({ status }) });
+  return wrapSuperAdminResponse(res, endpoint, "update brand status");
+}
+
+export async function apiGetNotifications(params = {}) {
+  const endpoint = `/api/v1/super-admin/notifications${buildQuery(params)}`;
+  const res = await apiClient(endpoint);
+  return wrapSuperAdminResponse(res, endpoint, "notifications");
+}
+
+export async function apiMarkNotificationRead(notificationId) {
+  const endpoint = `/api/v1/super-admin/notifications/${encodeURIComponent(notificationId)}/read`;
+  const res = await apiClient(endpoint, { method: "PATCH" });
+  return wrapSuperAdminResponse(res, endpoint, "mark notification read");
+}
+
+export async function apiMarkAllNotificationsRead() {
+  const endpoint = "/api/v1/super-admin/notifications/read-all";
+  const res = await apiClient(endpoint, { method: "POST" });
+  return wrapSuperAdminResponse(res, endpoint, "mark all notifications read");
+}
+
+export async function apiArchiveNotification(notificationId) {
+  const endpoint = `/api/v1/super-admin/notifications/${encodeURIComponent(notificationId)}/archive`;
+  const res = await apiClient(endpoint, { method: "PATCH" });
+  return wrapSuperAdminResponse(res, endpoint, "archive notification");
 }
 
 // 8. SaaS Billing Management
@@ -399,74 +396,4 @@ export async function apiGetSystemHealth() {
   const endpoint = "/api/v1/super-admin/system-health";
   const res = await apiClient(endpoint);
   return wrapSuperAdminResponse(res, endpoint, "platform system health");
-}
-
-// 14. Platform Notifications & Alerts
-export async function apiGetNotifications(params = {}) {
-  const endpoint = `/api/v1/super-admin/notifications${buildQuery(params)}`;
-  const res = await apiClient(endpoint);
-  return wrapSuperAdminResponse(res, "/api/v1/super-admin/notifications", "platform notifications");
-}
-
-export async function apiGetNotificationById(notificationId, params = {}) {
-  const endpoint = `/api/v1/super-admin/notifications/${encodeURIComponent(notificationId)}${buildQuery(params)}`;
-  const res = await apiClient(endpoint);
-  return wrapSuperAdminResponse(res, "/api/v1/super-admin/notifications", "notification details");
-}
-
-export async function apiCreateNotification(payload) {
-  const endpoint = "/api/v1/super-admin/notifications";
-  const res = await apiClient(endpoint, { method: "POST", body: JSON.stringify(payload) });
-  return wrapSuperAdminResponse(res, endpoint, "create notification");
-}
-
-export async function apiMarkNotificationRead(notificationId, params = {}) {
-  const endpoint = `/api/v1/super-admin/notifications/${encodeURIComponent(notificationId)}/read${buildQuery(params)}`;
-  const res = await apiClient(endpoint, { method: "PATCH", body: JSON.stringify({}) });
-  return wrapSuperAdminResponse(res, endpoint, "mark notification read");
-}
-
-export async function apiMarkAllNotificationsRead(payload = {}) {
-  const endpoint = "/api/v1/super-admin/notifications/read-all";
-  const res = await apiClient(endpoint, { method: "POST", body: JSON.stringify(payload) });
-  return wrapSuperAdminResponse(res, endpoint, "mark all notifications read");
-}
-
-export async function apiArchiveNotification(notificationId, params = {}) {
-  const endpoint = `/api/v1/super-admin/notifications/${encodeURIComponent(notificationId)}/archive${buildQuery(params)}`;
-  const res = await apiClient(endpoint, { method: "PATCH", body: JSON.stringify({}) });
-  return wrapSuperAdminResponse(res, endpoint, "archive notification");
-}
-
-// ---------------------------------------------------------------------------
-// 15. Session Management & Account Security (Phase 3.79)
-// ---------------------------------------------------------------------------
-export async function apiGetSessions(params = {}) {
-  const endpoint = `/api/v1/super-admin/sessions${buildQuery(params)}`;
-  const res = await apiClient(endpoint);
-  return wrapSuperAdminResponse(res, endpoint, "load user sessions");
-}
-
-export async function apiGetSessionById(sessionId, params = {}) {
-  const endpoint = `/api/v1/super-admin/sessions/${encodeURIComponent(sessionId)}${buildQuery(params)}`;
-  const res = await apiClient(endpoint);
-  return wrapSuperAdminResponse(res, endpoint, "load session details");
-}
-
-export async function apiRevokeSession(sessionId, payload = {}, params = {}) {
-  const endpoint = `/api/v1/super-admin/sessions/${encodeURIComponent(sessionId)}/revoke${buildQuery(params)}`;
-  const res = await apiClient(endpoint, {
-    method: "PATCH",
-    body: JSON.stringify(payload),
-  });
-  return wrapSuperAdminResponse(res, endpoint, "revoke session");
-}
-
-export async function apiRevokeUserSessions(userId, payload = {}, params = {}) {
-  const endpoint = `/api/v1/super-admin/users/${encodeURIComponent(userId)}/revoke-sessions${buildQuery(params)}`;
-  const res = await apiClient(endpoint, {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-  return wrapSuperAdminResponse(res, endpoint, "revoke all user sessions");
 }
