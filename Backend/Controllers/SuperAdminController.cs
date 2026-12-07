@@ -234,6 +234,29 @@ public class SuperAdminController : ControllerBase
         public string? Status { get; set; }
     }
 
+    public sealed class BrandUpsertDto
+    {
+        public string? BrandName { get; set; }
+        public string? BrandKey { get; set; }
+        public string? Slug { get; set; }
+        public string? Description { get; set; }
+        public string? LogoUrl { get; set; }
+        public string? ContactEmail { get; set; }
+        public string? ContactPhone { get; set; }
+        public string? Status { get; set; }
+        public long? OrganizationId { get; set; }
+        public long[]? OrganizationIds { get; set; }
+        public long? RestaurantId { get; set; }
+        public long[]? RestaurantIds { get; set; }
+    }
+
+    public sealed class BrandStatusDto
+    {
+        public string? Status { get; set; }
+        public bool? IsActive { get; set; }
+        public string? Reason { get; set; }
+    }
+
     public sealed class PlatformSettingsDto
     {
         public string? PlatformName { get; set; }
@@ -3280,5 +3303,709 @@ public class SuperAdminController : ControllerBase
                 }
             }
         });
+    }
+
+    // ============================================================
+    // 12. MULTI-BRAND MANAGEMENT
+    // ============================================================
+
+    private static (bool Ok, string? ErrorMessage, string? BrandName, string? BrandKey, string? Description, string? LogoUrl, string? ContactEmail, string? ContactPhone, string? Status)
+        ValidateAndNormalizeBrandInput(BrandUpsertDto dto, bool isCreate)
+    {
+        string? brandName = dto.BrandName?.Trim();
+        if (isCreate)
+        {
+            if (string.IsNullOrWhiteSpace(brandName) || brandName.Length < 2 || brandName.Length > 160)
+            {
+                return (false, "brandName is required (2-160 characters).", null, null, null, null, null, null, null);
+            }
+        }
+        else if (dto.BrandName != null)
+        {
+            if (string.IsNullOrWhiteSpace(brandName) || brandName.Length < 2 || brandName.Length > 160)
+            {
+                return (false, "brandName must be 2-160 characters.", null, null, null, null, null, null, null);
+            }
+        }
+
+        string? rawKey = dto.BrandKey ?? dto.Slug;
+        string? brandKey = rawKey?.Trim().ToLowerInvariant();
+        if (isCreate)
+        {
+            if (string.IsNullOrWhiteSpace(brandKey) || !Regex.IsMatch(brandKey, @"^[a-z0-9][a-z0-9-]{1,78}$"))
+            {
+                return (false, "brandKey is required and must be 2-79 lowercase alphanumeric or hyphen characters.", null, null, null, null, null, null, null);
+            }
+        }
+        else if (rawKey != null)
+        {
+            if (string.IsNullOrWhiteSpace(brandKey) || !Regex.IsMatch(brandKey, @"^[a-z0-9][a-z0-9-]{1,78}$"))
+            {
+                return (false, "brandKey must be 2-79 lowercase alphanumeric or hyphen characters.", null, null, null, null, null, null, null);
+            }
+        }
+
+        string? description = dto.Description?.Trim();
+        if (description != null && description.Length > 500)
+        {
+            return (false, "description cannot exceed 500 characters.", null, null, null, null, null, null, null);
+        }
+
+        string? logoUrl = dto.LogoUrl?.Trim();
+        if (!string.IsNullOrEmpty(logoUrl))
+        {
+            if (logoUrl.Length > 1000)
+            {
+                return (false, "logoUrl cannot exceed 1000 characters.", null, null, null, null, null, null, null);
+            }
+            bool isSafeRelative = logoUrl.StartsWith("/", StringComparison.Ordinal) && !logoUrl.StartsWith("//", StringComparison.Ordinal);
+            bool isSafeHttp = Uri.TryCreate(logoUrl, UriKind.Absolute, out Uri? parsedUri) &&
+                              (string.Equals(parsedUri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) ||
+                               string.Equals(parsedUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase));
+            if ((!isSafeRelative && !isSafeHttp) || logoUrl.Any(char.IsWhiteSpace))
+            {
+                return (false, "logoUrl must be a valid http(s) URL or relative path starting with '/'.", null, null, null, null, null, null, null);
+            }
+        }
+
+        string? contactEmail = dto.ContactEmail?.Trim().ToLowerInvariant();
+        if (!string.IsNullOrEmpty(contactEmail))
+        {
+            if (contactEmail.Length > 150)
+            {
+                return (false, "contactEmail cannot exceed 150 characters.", null, null, null, null, null, null, null);
+            }
+            try
+            {
+                var addr = new System.Net.Mail.MailAddress(contactEmail);
+                if (!string.Equals(addr.Address, contactEmail, StringComparison.OrdinalIgnoreCase) || !contactEmail.Contains('.'))
+                {
+                    return (false, "contactEmail must be a valid email address.", null, null, null, null, null, null, null);
+                }
+            }
+            catch
+            {
+                return (false, "contactEmail must be a valid email address.", null, null, null, null, null, null, null);
+            }
+        }
+
+        string? contactPhone = dto.ContactPhone?.Trim();
+        if (!string.IsNullOrEmpty(contactPhone))
+        {
+            if (contactPhone.Length > 25 || !Regex.IsMatch(contactPhone, @"^[+0-9()\-\s]{7,25}$"))
+            {
+                return (false, "contactPhone must be 7-25 valid phone characters.", null, null, null, null, null, null, null);
+            }
+        }
+
+        string? status = null;
+        if (!string.IsNullOrWhiteSpace(dto.Status))
+        {
+            string trimmedStatus = dto.Status.Trim();
+            if (string.Equals(trimmedStatus, "Active", StringComparison.OrdinalIgnoreCase))
+            {
+                status = "Active";
+            }
+            else if (string.Equals(trimmedStatus, "Inactive", StringComparison.OrdinalIgnoreCase))
+            {
+                status = "Inactive";
+            }
+            else
+            {
+                return (false, "status must be 'Active' or 'Inactive'.", null, null, null, null, null, null, null);
+            }
+        }
+        else if (isCreate)
+        {
+            status = "Active";
+        }
+
+        return (true, null, brandName, brandKey, description, logoUrl, contactEmail, contactPhone, status);
+    }
+
+    private async Task<(bool Ok, string? ErrorMessage, long? PrimaryOrganizationId, List<long> OrganizationIds, List<Restaurant> Restaurants)>
+        ResolveAndValidateBrandAssociationsAsync(
+            BrandUpsertDto dto,
+            Brand? existingBrand = null)
+    {
+        bool orgSelectionProvided = dto.OrganizationId.HasValue || dto.OrganizationIds != null;
+        bool restSelectionProvided = dto.RestaurantId.HasValue || dto.RestaurantIds != null;
+
+        if (dto.OrganizationId.HasValue && dto.OrganizationId.Value <= 0)
+        {
+            return (false, "organizationId must be a positive integer.", null, new List<long>(), new List<Restaurant>());
+        }
+        if (dto.OrganizationIds != null && dto.OrganizationIds.Any(id => id <= 0))
+        {
+            return (false, "All organizationIds must be positive integers.", null, new List<long>(), new List<Restaurant>());
+        }
+        if (dto.RestaurantId.HasValue && dto.RestaurantId.Value <= 0)
+        {
+            return (false, "restaurantId must be a positive integer.", null, new List<long>(), new List<Restaurant>());
+        }
+        if (dto.RestaurantIds != null && dto.RestaurantIds.Any(id => id <= 0))
+        {
+            return (false, "All restaurantIds must be positive integers.", null, new List<long>(), new List<Restaurant>());
+        }
+
+        var requestedOrgIds = new List<long>();
+        if (orgSelectionProvided)
+        {
+            if (dto.OrganizationId.HasValue) requestedOrgIds.Add(dto.OrganizationId.Value);
+            if (dto.OrganizationIds != null) requestedOrgIds.AddRange(dto.OrganizationIds);
+        }
+        else if (existingBrand != null)
+        {
+            requestedOrgIds.AddRange(existingBrand.BrandTenants.Select(bt => bt.OrganizationId));
+            if (requestedOrgIds.Count == 0 && existingBrand.OrganizationId.HasValue)
+            {
+                requestedOrgIds.Add(existingBrand.OrganizationId.Value);
+            }
+        }
+        requestedOrgIds = requestedOrgIds.Distinct().ToList();
+
+        var requestedRestIds = new List<long>();
+        if (restSelectionProvided)
+        {
+            if (dto.RestaurantId.HasValue) requestedRestIds.Add(dto.RestaurantId.Value);
+            if (dto.RestaurantIds != null) requestedRestIds.AddRange(dto.RestaurantIds);
+        }
+        else if (existingBrand != null)
+        {
+            requestedRestIds.AddRange(existingBrand.BrandRestaurants.Select(br => br.RestaurantId));
+        }
+        requestedRestIds = requestedRestIds.Distinct().ToList();
+
+        if (requestedOrgIds.Count > 0)
+        {
+            var validOrgIds = await _context.Organizations
+                .AsNoTracking()
+                .Where(o => o.DeletedAt == null && requestedOrgIds.Contains(o.OrganizationId))
+                .Select(o => o.OrganizationId)
+                .ToListAsync();
+
+            var missingOrgs = requestedOrgIds.Except(validOrgIds).ToList();
+            if (missingOrgs.Count > 0)
+            {
+                return (false, "One or more associated tenant/organization IDs were not found.", null, new List<long>(), new List<Restaurant>());
+            }
+        }
+
+        var matchedRestaurants = new List<Restaurant>();
+        if (requestedRestIds.Count > 0)
+        {
+            matchedRestaurants = await _context.Restaurants
+                .AsNoTracking()
+                .Include(r => r.Organization)
+                .Where(r => r.DeletedAt == null && r.Organization != null && r.Organization.DeletedAt == null && requestedRestIds.Contains(r.RestaurantId))
+                .ToListAsync();
+
+            var foundRestIds = matchedRestaurants.Select(r => r.RestaurantId).ToHashSet();
+            if (requestedRestIds.Any(id => !foundRestIds.Contains(id)))
+            {
+                return (false, "One or more associated restaurant IDs were not found or belong to an inactive/deleted organization.", null, new List<long>(), new List<Restaurant>());
+            }
+        }
+
+        if (requestedOrgIds.Count > 0)
+        {
+            var orgSet = requestedOrgIds.ToHashSet();
+            var crossTenantRest = matchedRestaurants.FirstOrDefault(r => !orgSet.Contains(r.OrganizationId));
+            if (crossTenantRest != null)
+            {
+                return (false,
+                    $"Invalid cross-tenant association: restaurant '{crossTenantRest.Name}' (#{crossTenantRest.RestaurantId}) belongs to organization #{crossTenantRest.OrganizationId}, which is not among the selected tenant(s).",
+                    null, new List<long>(), new List<Restaurant>());
+            }
+        }
+        else if (matchedRestaurants.Count > 0)
+        {
+            var distinctRestOrgs = matchedRestaurants.Select(r => r.OrganizationId).Distinct().ToList();
+            if (distinctRestOrgs.Count > 1)
+            {
+                return (false,
+                    "Invalid cross-tenant association: associated restaurants belong to different organizations. Specify matching organizationIds explicitly or select restaurants from a single tenant.",
+                    null, new List<long>(), new List<Restaurant>());
+            }
+            requestedOrgIds.Add(distinctRestOrgs[0]);
+        }
+
+        long? primaryOrgId = dto.OrganizationId.HasValue
+            ? dto.OrganizationId.Value
+            : (requestedOrgIds.Count > 0 ? requestedOrgIds[0] : (long?)null);
+
+        return (true, null, primaryOrgId, requestedOrgIds, matchedRestaurants);
+    }
+
+    private static object MapBrandResponse(Brand brand)
+    {
+        var tenants = brand.BrandTenants
+            .OrderBy(bt => bt.OrganizationId)
+            .Select(bt => new
+            {
+                id = bt.OrganizationId,
+                organizationId = bt.OrganizationId,
+                organizationName = bt.Organization != null ? bt.Organization.Name : $"Organization #{bt.OrganizationId}",
+                status = bt.Organization?.Status ?? "Unknown"
+            })
+            .ToArray();
+
+        if (tenants.Length == 0 && brand.OrganizationId.HasValue)
+        {
+            tenants = new[]
+            {
+                new
+                {
+                    id = brand.OrganizationId.Value,
+                    organizationId = brand.OrganizationId.Value,
+                    organizationName = brand.Organization != null ? brand.Organization.Name : $"Organization #{brand.OrganizationId.Value}",
+                    status = brand.Organization?.Status ?? "Unknown"
+                }
+            };
+        }
+
+        var restaurants = brand.BrandRestaurants
+            .OrderBy(br => br.RestaurantId)
+            .Select(br => new
+            {
+                id = br.RestaurantId,
+                restaurantId = br.RestaurantId,
+                restaurantName = br.Restaurant != null ? br.Restaurant.Name : $"Restaurant #{br.RestaurantId}",
+                code = br.Restaurant?.Code ?? "",
+                organizationId = br.OrganizationId,
+                organizationName = br.Organization != null ? br.Organization.Name : "",
+                status = br.Restaurant?.Status ?? "Unknown"
+            })
+            .ToArray();
+
+        return new
+        {
+            id = brand.BrandId,
+            brandId = brand.BrandId,
+            brandName = brand.BrandName,
+            brandKey = brand.BrandKey,
+            slug = brand.BrandKey,
+            description = brand.Description ?? "",
+            logoUrl = brand.LogoUrl ?? "",
+            contactEmail = brand.ContactEmail ?? "",
+            contactPhone = brand.ContactPhone ?? "",
+            status = brand.Status,
+            isActive = string.Equals(brand.Status, "Active", StringComparison.OrdinalIgnoreCase),
+            organizationId = brand.OrganizationId,
+            organizationName = brand.Organization?.Name ?? tenants.FirstOrDefault()?.organizationName ?? "",
+            organizationIds = tenants.Select(t => t.organizationId).ToArray(),
+            tenants,
+            restaurantIds = restaurants.Select(r => r.restaurantId).ToArray(),
+            restaurants,
+            tenantCount = tenants.Length,
+            restaurantCount = restaurants.Length,
+            createdByUserId = brand.CreatedByUserId,
+            updatedByUserId = brand.UpdatedByUserId,
+            createdAt = brand.CreatedAt,
+            updatedAt = brand.UpdatedAt
+        };
+    }
+
+    private async Task<Brand?> LoadBrandGraphAsync(long id, bool asNoTracking = true)
+    {
+        IQueryable<Brand> query = _context.Brands
+            .Include(b => b.Organization)
+            .Include(b => b.BrandTenants)
+                .ThenInclude(bt => bt.Organization)
+            .Include(b => b.BrandRestaurants)
+                .ThenInclude(br => br.Restaurant)
+            .Include(b => b.BrandRestaurants)
+                .ThenInclude(br => br.Organization);
+
+        if (asNoTracking)
+        {
+            query = query.AsNoTracking();
+        }
+
+        return await query.FirstOrDefaultAsync(b => b.BrandId == id && b.DeletedAt == null);
+    }
+
+    [HttpGet("brands")]
+    public async Task<IActionResult> GetBrands(
+        [FromQuery] string? status = null,
+        [FromQuery] long? organizationId = null,
+        [FromQuery] long? restaurantId = null,
+        [FromQuery] string? search = null)
+    {
+        var query = _context.Brands
+            .AsNoTracking()
+            .Include(b => b.Organization)
+            .Include(b => b.BrandTenants)
+                .ThenInclude(bt => bt.Organization)
+            .Include(b => b.BrandRestaurants)
+                .ThenInclude(br => br.Restaurant)
+            .Include(b => b.BrandRestaurants)
+                .ThenInclude(br => br.Organization)
+            .Where(b => b.DeletedAt == null);
+
+        if (!string.IsNullOrWhiteSpace(status) && !string.Equals(status, "all", StringComparison.OrdinalIgnoreCase))
+        {
+            string normalizedStatus = status.Trim();
+            if (string.Equals(normalizedStatus, "Active", StringComparison.OrdinalIgnoreCase))
+            {
+                query = query.Where(b => b.Status == "Active");
+            }
+            else if (string.Equals(normalizedStatus, "Inactive", StringComparison.OrdinalIgnoreCase))
+            {
+                query = query.Where(b => b.Status == "Inactive");
+            }
+            else
+            {
+                return BadRequest(new { success = false, message = "status filter must be 'Active', 'Inactive', or 'all'." });
+            }
+        }
+
+        if (organizationId.HasValue && organizationId.Value > 0)
+        {
+            long orgId = organizationId.Value;
+            query = query.Where(b => b.OrganizationId == orgId || b.BrandTenants.Any(bt => bt.OrganizationId == orgId));
+        }
+
+        if (restaurantId.HasValue && restaurantId.Value > 0)
+        {
+            long restId = restaurantId.Value;
+            query = query.Where(b => b.BrandRestaurants.Any(br => br.RestaurantId == restId));
+        }
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            string q = search.Trim().ToLowerInvariant();
+            query = query.Where(b =>
+                b.BrandName.ToLower().Contains(q) ||
+                b.BrandKey.ToLower().Contains(q) ||
+                (b.Description != null && b.Description.ToLower().Contains(q)) ||
+                (b.ContactEmail != null && b.ContactEmail.ToLower().Contains(q)));
+        }
+
+        var brands = await query
+            .OrderByDescending(b => b.UpdatedAt)
+            .ThenBy(b => b.BrandId)
+            .ToListAsync();
+
+        return Ok(new { success = true, data = brands.Select(MapBrandResponse) });
+    }
+
+    [HttpGet("brands/{id:long}")]
+    public async Task<IActionResult> GetBrandById(long id)
+    {
+        var brand = await LoadBrandGraphAsync(id, asNoTracking: true);
+        if (brand == null)
+        {
+            return NotFound(new { success = false, message = "Brand not found." });
+        }
+
+        return Ok(new { success = true, data = MapBrandResponse(brand) });
+    }
+
+    [HttpPost("brands")]
+    public async Task<IActionResult> CreateBrand([FromBody] BrandUpsertDto? dto)
+    {
+        if (dto == null)
+        {
+            return BadRequest(new { success = false, message = "Brand payload is required." });
+        }
+
+        var validated = ValidateAndNormalizeBrandInput(dto, isCreate: true);
+        if (!validated.Ok)
+        {
+            return BadRequest(new { success = false, message = validated.ErrorMessage });
+        }
+
+        bool duplicateKey = await _context.Brands.AnyAsync(b => b.BrandKey == validated.BrandKey);
+        if (duplicateKey)
+        {
+            return Conflict(new { success = false, message = $"Brand key '{validated.BrandKey}' already exists." });
+        }
+
+        var associations = await ResolveAndValidateBrandAssociationsAsync(dto);
+        if (!associations.Ok)
+        {
+            return BadRequest(new { success = false, message = associations.ErrorMessage });
+        }
+
+        bool useTxn = _context.Database.IsRelational();
+        var strategy = _context.Database.CreateExecutionStrategy();
+
+        return await strategy.ExecuteAsync<IActionResult>(async () =>
+        {
+            if (useTxn)
+            {
+                _context.ChangeTracker.Clear();
+            }
+
+            await using var tx = useTxn ? await _context.Database.BeginTransactionAsync() : null;
+            try
+            {
+                DateTime now = DateTime.UtcNow;
+                long? actorId = GetCurrentUserId();
+
+                var brand = new Brand
+                {
+                    OrganizationId = associations.PrimaryOrganizationId,
+                    BrandName = validated.BrandName!,
+                    BrandKey = validated.BrandKey!,
+                    Description = string.IsNullOrWhiteSpace(validated.Description) ? null : validated.Description,
+                    LogoUrl = string.IsNullOrWhiteSpace(validated.LogoUrl) ? null : validated.LogoUrl,
+                    ContactEmail = string.IsNullOrWhiteSpace(validated.ContactEmail) ? null : validated.ContactEmail,
+                    ContactPhone = string.IsNullOrWhiteSpace(validated.ContactPhone) ? null : validated.ContactPhone,
+                    Status = validated.Status ?? "Active",
+                    CreatedByUserId = actorId,
+                    UpdatedByUserId = actorId,
+                    CreatedAt = now,
+                    UpdatedAt = now
+                };
+
+                _context.Brands.Add(brand);
+                await _context.SaveChangesAsync();
+
+                foreach (long orgId in associations.OrganizationIds)
+                {
+                    _context.BrandTenants.Add(new BrandTenant
+                    {
+                        BrandId = brand.BrandId,
+                        OrganizationId = orgId,
+                        CreatedAt = now
+                    });
+                }
+
+                foreach (var rest in associations.Restaurants)
+                {
+                    _context.BrandRestaurants.Add(new BrandRestaurant
+                    {
+                        BrandId = brand.BrandId,
+                        OrganizationId = rest.OrganizationId,
+                        RestaurantId = rest.RestaurantId,
+                        CreatedAt = now
+                    });
+                }
+
+                await _context.SaveChangesAsync();
+                await RecordAuditAsync("CREATE", "brands", brand.BrandId,
+                    $"Created brand {brand.BrandKey} ({brand.BrandName}); tenants={associations.OrganizationIds.Count}; restaurants={associations.Restaurants.Count}");
+                await _context.SaveChangesAsync();
+
+                if (tx != null)
+                {
+                    await tx.CommitAsync();
+                }
+
+                var hydrated = await LoadBrandGraphAsync(brand.BrandId, asNoTracking: true);
+                return StatusCode(201, new
+                {
+                    success = true,
+                    message = "Brand created successfully.",
+                    data = MapBrandResponse(hydrated ?? brand)
+                });
+            }
+            catch (DbUpdateException)
+            {
+                if (tx != null) await tx.RollbackAsync();
+                return Conflict(new { success = false, message = "Unable to create brand due to a duplicate key or invalid association." });
+            }
+            catch
+            {
+                if (tx != null) await tx.RollbackAsync();
+                return StatusCode(500, new { success = false, message = "An unexpected error occurred while creating the brand." });
+            }
+        });
+    }
+
+    [HttpPut("brands/{id:long}")]
+    public async Task<IActionResult> UpdateBrand(long id, [FromBody] BrandUpsertDto? dto)
+    {
+        if (dto == null)
+        {
+            return BadRequest(new { success = false, message = "Brand payload is required." });
+        }
+
+        var validated = ValidateAndNormalizeBrandInput(dto, isCreate: false);
+        if (!validated.Ok)
+        {
+            return BadRequest(new { success = false, message = validated.ErrorMessage });
+        }
+
+        var existingSnapshot = await LoadBrandGraphAsync(id, asNoTracking: true);
+        if (existingSnapshot == null)
+        {
+            return NotFound(new { success = false, message = "Brand not found." });
+        }
+
+        if (validated.BrandKey != null && !string.Equals(validated.BrandKey, existingSnapshot.BrandKey, StringComparison.OrdinalIgnoreCase))
+        {
+            bool collision = await _context.Brands.AnyAsync(b => b.BrandKey == validated.BrandKey && b.BrandId != id);
+            if (collision)
+            {
+                return Conflict(new { success = false, message = $"Brand key '{validated.BrandKey}' already exists." });
+            }
+        }
+
+        var associations = await ResolveAndValidateBrandAssociationsAsync(dto, existingSnapshot);
+        if (!associations.Ok)
+        {
+            return BadRequest(new { success = false, message = associations.ErrorMessage });
+        }
+
+        bool orgSelectionProvided = dto.OrganizationId.HasValue || dto.OrganizationIds != null;
+        bool restSelectionProvided = dto.RestaurantId.HasValue || dto.RestaurantIds != null;
+        bool useTxn = _context.Database.IsRelational();
+        var strategy = _context.Database.CreateExecutionStrategy();
+
+        return await strategy.ExecuteAsync<IActionResult>(async () =>
+        {
+            if (useTxn)
+            {
+                _context.ChangeTracker.Clear();
+            }
+
+            await using var tx = useTxn ? await _context.Database.BeginTransactionAsync() : null;
+            try
+            {
+                var entity = await LoadBrandGraphAsync(id, asNoTracking: false);
+                if (entity == null)
+                {
+                    if (tx != null) await tx.RollbackAsync();
+                    return NotFound(new { success = false, message = "Brand not found." });
+                }
+
+                DateTime now = DateTime.UtcNow;
+                if (validated.BrandName != null) entity.BrandName = validated.BrandName;
+                if (validated.BrandKey != null) entity.BrandKey = validated.BrandKey;
+                if (dto.Description != null) entity.Description = string.IsNullOrWhiteSpace(validated.Description) ? null : validated.Description;
+                if (dto.LogoUrl != null) entity.LogoUrl = string.IsNullOrWhiteSpace(validated.LogoUrl) ? null : validated.LogoUrl;
+                if (dto.ContactEmail != null) entity.ContactEmail = string.IsNullOrWhiteSpace(validated.ContactEmail) ? null : validated.ContactEmail;
+                if (dto.ContactPhone != null) entity.ContactPhone = string.IsNullOrWhiteSpace(validated.ContactPhone) ? null : validated.ContactPhone;
+                if (validated.Status != null) entity.Status = validated.Status;
+
+                entity.OrganizationId = associations.PrimaryOrganizationId;
+                entity.UpdatedByUserId = GetCurrentUserId();
+                entity.UpdatedAt = now;
+
+                if (orgSelectionProvided || restSelectionProvided)
+                {
+                    var currentTenants = entity.BrandTenants.ToList();
+                    if (currentTenants.Count > 0)
+                    {
+                        _context.BrandTenants.RemoveRange(currentTenants);
+                    }
+                    foreach (long orgId in associations.OrganizationIds)
+                    {
+                        _context.BrandTenants.Add(new BrandTenant
+                        {
+                            BrandId = entity.BrandId,
+                            OrganizationId = orgId,
+                            CreatedAt = now
+                        });
+                    }
+                }
+
+                if (restSelectionProvided)
+                {
+                    var currentRests = entity.BrandRestaurants.ToList();
+                    if (currentRests.Count > 0)
+                    {
+                        _context.BrandRestaurants.RemoveRange(currentRests);
+                    }
+                    foreach (var rest in associations.Restaurants)
+                    {
+                        _context.BrandRestaurants.Add(new BrandRestaurant
+                        {
+                            BrandId = entity.BrandId,
+                            OrganizationId = rest.OrganizationId,
+                            RestaurantId = rest.RestaurantId,
+                            CreatedAt = now
+                        });
+                    }
+                }
+
+                await _context.SaveChangesAsync();
+                await RecordAuditAsync("UPDATE", "brands", entity.BrandId,
+                    $"Updated brand {entity.BrandKey} ({entity.BrandName}); status={entity.Status}; tenants={associations.OrganizationIds.Count}; restaurants={associations.Restaurants.Count}");
+                await _context.SaveChangesAsync();
+
+                if (tx != null)
+                {
+                    await tx.CommitAsync();
+                }
+
+                var hydrated = await LoadBrandGraphAsync(entity.BrandId, asNoTracking: true);
+                return Ok(new
+                {
+                    success = true,
+                    message = "Brand updated successfully.",
+                    data = MapBrandResponse(hydrated ?? entity)
+                });
+            }
+            catch (DbUpdateException)
+            {
+                if (tx != null) await tx.RollbackAsync();
+                return Conflict(new { success = false, message = "Unable to update brand due to a duplicate key or invalid association." });
+            }
+            catch
+            {
+                if (tx != null) await tx.RollbackAsync();
+                return StatusCode(500, new { success = false, message = "An unexpected error occurred while updating the brand." });
+            }
+        });
+    }
+
+    [HttpPatch("brands/{id:long}/status")]
+    public async Task<IActionResult> SetBrandStatus(long id, [FromBody] BrandStatusDto? dto)
+    {
+        if (dto == null)
+        {
+            return BadRequest(new { success = false, message = "Status payload is required." });
+        }
+
+        string? nextStatus = null;
+        if (!string.IsNullOrWhiteSpace(dto.Status))
+        {
+            string s = dto.Status.Trim();
+            if (string.Equals(s, "Active", StringComparison.OrdinalIgnoreCase)) nextStatus = "Active";
+            else if (string.Equals(s, "Inactive", StringComparison.OrdinalIgnoreCase)) nextStatus = "Inactive";
+        }
+        else if (dto.IsActive.HasValue)
+        {
+            nextStatus = dto.IsActive.Value ? "Active" : "Inactive";
+        }
+
+        if (nextStatus == null)
+        {
+            return BadRequest(new { success = false, message = "Valid status ('Active' or 'Inactive') is required." });
+        }
+
+        var entity = await _context.Brands.FirstOrDefaultAsync(b => b.BrandId == id && b.DeletedAt == null);
+        if (entity == null)
+        {
+            return NotFound(new { success = false, message = "Brand not found." });
+        }
+
+        try
+        {
+            entity.Status = nextStatus;
+            entity.UpdatedByUserId = GetCurrentUserId();
+            entity.UpdatedAt = DateTime.UtcNow;
+
+            await _context.SaveChangesAsync();
+            await RecordAuditAsync("UPDATE", "brands", entity.BrandId,
+                $"Set brand {entity.BrandKey} status={entity.Status}; reason={dto.Reason?.Trim() ?? ""}");
+            await _context.SaveChangesAsync();
+
+            var hydrated = await LoadBrandGraphAsync(entity.BrandId, asNoTracking: true);
+            return Ok(new
+            {
+                success = true,
+                message = $"Brand marked as {entity.Status}.",
+                data = MapBrandResponse(hydrated ?? entity)
+            });
+        }
+        catch
+        {
+            return StatusCode(500, new { success = false, message = "An unexpected error occurred while updating brand status." });
+        }
     }
 }

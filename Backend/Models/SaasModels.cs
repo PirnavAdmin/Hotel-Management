@@ -680,3 +680,113 @@ public class SupportTicketNote
 
     public SupportTicket? Ticket { get; set; }
 }
+
+[Table("brands")]
+public class Brand
+{
+    [Key]
+    [Column("brand_id")]
+    public long BrandId { get; set; }
+
+    [Column("organization_id")]
+    public long? OrganizationId { get; set; }
+
+    [Required]
+    [MaxLength(160)]
+    [Column("brand_name")]
+    public string BrandName { get; set; } = string.Empty;
+
+    [Required]
+    [MaxLength(80)]
+    [Column("brand_key")]
+    public string BrandKey { get; set; } = string.Empty;
+
+    [MaxLength(500)]
+    [Column("description")]
+    public string? Description { get; set; }
+
+    [MaxLength(1000)]
+    [Column("logo_url")]
+    public string? LogoUrl { get; set; }
+
+    [MaxLength(150)]
+    [Column("contact_email")]
+    public string? ContactEmail { get; set; }
+
+    [MaxLength(25)]
+    [Column("contact_phone")]
+    public string? ContactPhone { get; set; }
+
+    [Required]
+    [MaxLength(30)]
+    [Column("status")]
+    public string Status { get; set; } = "Active";
+
+    [Column("created_by_user_id")]
+    public long? CreatedByUserId { get; set; }
+
+    [Column("updated_by_user_id")]
+    public long? UpdatedByUserId { get; set; }
+
+    [Column("created_at")]
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    [Column("updated_at")]
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+
+    [Column("deleted_at")]
+    public DateTime? DeletedAt { get; set; }
+
+    public Organization? Organization { get; set; }
+    public ICollection<BrandTenant> BrandTenants { get; set; } = new List<BrandTenant>();
+    public ICollection<BrandRestaurant> BrandRestaurants { get; set; } = new List<BrandRestaurant>();
+}
+
+[Table("brand_tenants")]
+public class BrandTenant
+{
+    [Key]
+    [Column("brand_tenant_id")]
+    public long BrandTenantId { get; set; }
+
+    [Required]
+    [Column("brand_id")]
+    public long BrandId { get; set; }
+
+    [Required]
+    [Column("organization_id")]
+    public long OrganizationId { get; set; }
+
+    [Column("created_at")]
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    public Brand? Brand { get; set; }
+    public Organization? Organization { get; set; }
+}
+
+[Table("brand_restaurants")]
+public class BrandRestaurant
+{
+    [Key]
+    [Column("brand_restaurant_id")]
+    public long BrandRestaurantId { get; set; }
+
+    [Required]
+    [Column("brand_id")]
+    public long BrandId { get; set; }
+
+    [Required]
+    [Column("organization_id")]
+    public long OrganizationId { get; set; }
+
+    [Required]
+    [Column("restaurant_id")]
+    public long RestaurantId { get; set; }
+
+    [Column("created_at")]
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    public Brand? Brand { get; set; }
+    public Organization? Organization { get; set; }
+    public Restaurant? Restaurant { get; set; }
+}

@@ -1,4 +1,4 @@
-import { apiClient } from "./apiConfig";
+import { apiClient, apiUrl } from "./apiConfig";
 import { apiGetUsers, apiCreateUser, apiUpdateUser, apiUpdateUserPassword } from "./userApi";
 import { apiGetRoles, apiCreateRole } from "./roleApi";
 import { apiGetAuditLogs } from "./auditApi";
@@ -150,6 +150,87 @@ export async function apiSaveBranch(branchId, payload) {
     body: JSON.stringify(payload),
   });
   return wrapSuperAdminResponse(res, "/api/v1/super-admin/branches", branchId ? "update branch" : "create branch");
+}
+
+// 5b. Multi-Brand Management
+export async function apiGetBrands(params = {}) {
+  const endpoint = `/api/v1/super-admin/brands${buildQuery(params)}`;
+  const res = await apiClient(endpoint);
+  return wrapSuperAdminResponse(res, "/api/v1/super-admin/brands", "brand directory");
+}
+
+export async function apiGetBrandById(brandId) {
+  const endpoint = `/api/v1/super-admin/brands/${encodeURIComponent(brandId)}`;
+  const res = await apiClient(endpoint);
+  return wrapSuperAdminResponse(res, endpoint, "brand details");
+}
+
+export async function apiCreateBrand(payload) {
+  const endpoint = "/api/v1/super-admin/brands";
+  const res = await apiClient(endpoint, { method: "POST", body: JSON.stringify(payload) });
+  return wrapSuperAdminResponse(res, endpoint, "create brand");
+}
+
+export async function apiUpdateBrand(brandId, payload) {
+  const endpoint = `/api/v1/super-admin/brands/${encodeURIComponent(brandId)}`;
+  const res = await apiClient(endpoint, { method: "PUT", body: JSON.stringify(payload) });
+  return wrapSuperAdminResponse(res, endpoint, "update brand");
+}
+
+export async function apiSetBrandStatus(brandId, status, reason = "") {
+  const endpoint = `/api/v1/super-admin/brands/${encodeURIComponent(brandId)}/status`;
+  const res = await apiClient(endpoint, {
+    method: "PATCH",
+    body: JSON.stringify({ status, reason }),
+  });
+  return wrapSuperAdminResponse(res, endpoint, "update brand status");
+}
+
+export async function apiUploadBrandLogo(file) {
+  const formData = new FormData();
+  formData.append("file", file);
+  const token =
+    typeof localStorage !== "undefined" ? localStorage.getItem("avsr_jwt_token") : null;
+
+  try {
+    const response = await fetch(apiUrl("/api/v1/upload"), {
+      method: "POST",
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: formData,
+    });
+    const text = await response.text();
+    let data = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      // ignore non-JSON body
+    }
+    if (!response.ok || data?.success === false) {
+      return {
+        success: false,
+        error: data?.message || data?.error || `Logo upload failed (HTTP ${response.status}).`,
+      };
+    }
+    const imageUrl = data?.imageUrl || data?.url || data?.data?.imageUrl || data?.data?.url || "";
+    if (!imageUrl || typeof imageUrl !== "string") {
+      return {
+        success: false,
+        error: "Upload completed but the server did not return a logo URL.",
+      };
+    }
+    return {
+      success: true,
+      imageUrl,
+      fullUrl: data?.url || apiUrl(imageUrl),
+    };
+  } catch (err) {
+    return {
+      success: false,
+      error: err?.message || "Failed to upload logo image.",
+    };
+  }
 }
 
 // 6. Roles & Permissions (reuses confirmed GET /api/v1/roles + super-admin matrix endpoint)

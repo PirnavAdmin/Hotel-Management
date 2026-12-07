@@ -102,6 +102,9 @@ public class AppDbContext : DbContext
     public DbSet<SaasBillingInvoice> SaasBillingInvoices { get; set; }
     public DbSet<SupportTicket> SupportTickets { get; set; }
     public DbSet<SupportTicketNote> SupportTicketNotes { get; set; }
+    public DbSet<Brand> Brands { get; set; }
+    public DbSet<BrandTenant> BrandTenants { get; set; }
+    public DbSet<BrandRestaurant> BrandRestaurants { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -1053,6 +1056,56 @@ public class AppDbContext : DbContext
                   .WithMany(t => t.Notes)
                   .HasForeignKey(e => e.SupportTicketId)
                   .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Brand>(entity =>
+        {
+            entity.ToTable("brands");
+            entity.HasKey(e => e.BrandId);
+            entity.HasIndex(e => e.BrandKey).IsUnique();
+            entity.HasIndex(e => e.OrganizationId);
+            entity.HasIndex(e => e.Status);
+            entity.HasOne(e => e.Organization)
+                  .WithMany()
+                  .HasForeignKey(e => e.OrganizationId)
+                  .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<BrandTenant>(entity =>
+        {
+            entity.ToTable("brand_tenants");
+            entity.HasKey(e => e.BrandTenantId);
+            entity.HasIndex(e => new { e.BrandId, e.OrganizationId }).IsUnique();
+            entity.HasIndex(e => e.OrganizationId);
+            entity.HasOne(e => e.Brand)
+                  .WithMany(b => b.BrandTenants)
+                  .HasForeignKey(e => e.BrandId)
+                  .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.Organization)
+                  .WithMany()
+                  .HasForeignKey(e => e.OrganizationId)
+                  .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<BrandRestaurant>(entity =>
+        {
+            entity.ToTable("brand_restaurants");
+            entity.HasKey(e => e.BrandRestaurantId);
+            entity.HasIndex(e => new { e.BrandId, e.RestaurantId }).IsUnique();
+            entity.HasIndex(e => e.OrganizationId);
+            entity.HasIndex(e => e.RestaurantId);
+            entity.HasOne(e => e.Brand)
+                  .WithMany(b => b.BrandRestaurants)
+                  .HasForeignKey(e => e.BrandId)
+                  .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.Organization)
+                  .WithMany()
+                  .HasForeignKey(e => e.OrganizationId)
+                  .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.Restaurant)
+                  .WithMany()
+                  .HasForeignKey(e => e.RestaurantId)
+                  .OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

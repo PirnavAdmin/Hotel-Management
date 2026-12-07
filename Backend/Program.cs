@@ -55,6 +55,13 @@ if (args.Length > 0 && args.Contains("--run-tenant-settings-tests"))
     return;
 }
 
+if (args.Length > 0 && args.Contains("--run-phase377-tests"))
+{
+    var exitCode = await Phase377MultiBrandTests.RunAsync(args);
+    Environment.Exit(exitCode);
+    return;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Respect URLs configured via launchSettings.json, ASPNETCORE_URLS (e.g. Docker), or --urls;
