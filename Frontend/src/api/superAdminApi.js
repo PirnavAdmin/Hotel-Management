@@ -260,6 +260,8 @@ export async function apiGetSessionDetails(sessionId) {
   return wrapSuperAdminResponse(res, endpoint, "session details");
 }
 
+export const apiGetSessionById = apiGetSessionDetails;
+
 export async function apiRevokeSession(sessionId, reason = "") {
   const endpoint = `/api/v1/super-admin/sessions/${encodeURIComponent(sessionId)}/revoke`;
   const res = await apiClient(endpoint, { method: "POST", body: JSON.stringify({ reason }) });
@@ -324,6 +326,20 @@ export async function apiArchiveNotification(notificationId) {
   const endpoint = `/api/v1/super-admin/notifications/${encodeURIComponent(notificationId)}/archive`;
   const res = await apiClient(endpoint, { method: "PATCH" });
   return wrapSuperAdminResponse(res, endpoint, "archive notification");
+}
+
+export async function apiGetNotificationDetails(notificationId) {
+  const endpoint = `/api/v1/super-admin/notifications/${encodeURIComponent(notificationId)}`;
+  const res = await apiClient(endpoint);
+  return wrapSuperAdminResponse(res, endpoint, "notification details");
+}
+
+export const apiGetNotificationById = apiGetNotificationDetails;
+
+export async function apiCreateNotification(payload) {
+  const endpoint = "/api/v1/super-admin/notifications";
+  const res = await apiClient(endpoint, { method: "POST", body: JSON.stringify(payload) });
+  return wrapSuperAdminResponse(res, endpoint, "create notification");
 }
 
 // 8. SaaS Billing Management
