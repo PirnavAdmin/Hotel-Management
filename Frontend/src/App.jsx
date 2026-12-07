@@ -1495,16 +1495,19 @@ export function App() {
     setPosSession(null);
     saveRouteSession(SESSION_KEY_POS, null);
     logoutUser();
+    navigate("/login", { replace: true });
   };
   const handleKotLogout = () => {
     setKotSession(null);
     saveRouteSession(SESSION_KEY_KOT, null);
     logoutUser();
+    navigate("/login", { replace: true });
   };
   const handleAdminLogout = () => {
     setAdminSession(null);
     saveRouteSession(SESSION_KEY_ADMIN, null);
     logoutUser();
+    navigate("/login", { replace: true });
   };
 
   useEffect(() => {
@@ -1519,6 +1522,7 @@ export function App() {
     const handleAuthExpired = () => {
       clearAllInMemorySessions();
       logoutUser();
+      navigate("/login", { replace: true });
     };
     const handleAuthChanged = () => {
       let hasToken = false;
@@ -1535,7 +1539,21 @@ export function App() {
       window.removeEventListener("avsr-auth-expired", handleAuthExpired);
       window.removeEventListener("avsr-auth-changed", handleAuthChanged);
     };
-  }, []);
+  }, [navigate]);
+
+  // A protected workspace URL without a valid restored session must land on
+  // the shared staff login page, including when reached through browser Back.
+  useEffect(() => {
+    if (authRestorePending) return;
+    const protectedRouteWithoutSession =
+      (isAdminRoute && !adminSession) ||
+      (isKotRoute && !kotSession) ||
+      (isPosLoginRoute && !posSession) ||
+      (isSuperAdminRoute && !(adminSession || posSession || kotSession));
+    if (protectedRouteWithoutSession && location.pathname !== "/login") {
+      navigate("/login", { replace: true });
+    }
+  }, [authRestorePending, adminSession, kotSession, posSession, isAdminRoute, isKotRoute, isPosLoginRoute, isSuperAdminRoute, location.pathname, navigate]);
 
   // Modals state
   const [isAdminOpen, setIsAdminOpen] = useState(false);
