@@ -280,6 +280,18 @@ public class SuperAdminController : ControllerBase
         public string? Severity { get; set; }
     }
 
+    public sealed class SessionRevokeDto
+    {
+        public string? Reason { get; set; }
+    }
+
+    public sealed class RevokeUserSessionsDto
+    {
+        public string? Reason { get; set; }
+        public long? OrganizationId { get; set; }
+        public bool ExcludeCurrentSession { get; set; }
+    }
+
     public sealed class PlatformSettingsDto
     {
         public string? PlatformName { get; set; }
@@ -4831,5 +4843,455 @@ public class SuperAdminController : ControllerBase
         {
             return StatusCode(500, new { success = false, message = "An unexpected error occurred while archiving the notification." });
         }
+    }
+
+    // ============================================================
+    // 14. SESSION MANAGEMENT & ACCOUNT SECURITY
+    // ============================================================
+
+    private static object MapUserSessionResponse(UserSession s, DateTime utcNow, string? currentSid)
+    {
+        string effectiveStatus = SessionSecurityService.ComputeEffectiveStatus(s, utcNow);
+        return new
+        {
+            id = s.UserSessionId,
+            sessionId = s.UserSessionId,
+            sessionKeyPrefix = s.SessionKey.Length > 8 ? $"{s.SessionKey.Substring(0, 8)}..." : s.SessionKey,
+            userId = s.UserId,
+            username = s.User?.UserName ?? $"user_{s.UserId}",
+            fullName = s.User?.FullName ?? s.User?.UserName ?? $"User #{s.UserId}",
+            email = s.User?.Email ?? "",
+            roleName = s.RoleName,
+            organizationId = s.OrganizationId,
+            organizationName = s.Organization?.Name ?? (s.OrganizationId.HasValue ? $"Organization #{s.OrganizationId.Value}" : "Platform"),
+            restaurantId = s.RestaurantId,
+            branchId = s.BranchId,
+            ipAddress = s.IpAddress ?? "Unavailable",
+            deviceSummary = s.DeviceSummary ?? "Unavailable",
+            userAgent = s.UserAgent ?? "",
+            status = effectiveStatus,
+            isCurrentSession = !string.IsNullOrWhiteSpace(currentSid) &&
+                               string.Equals(s.SessionKey, currentSid, StringComparison.Ordinal),
+            createdAt = s.CreatedAt,
+            lastActivityAt = s.LastActivityAt,
+            expiresAt = s.ExpiresAt,
+            revokedAt = s.RevokedAt,
+            revokedByUserId = s.RevokedByUserId,
+            revokedByUsername = s.RevokedByUser?.UserName ?? (s.RevokedByUserId.HasValue ? $"User #{s.RevokedByUserId.Value}" : null),
+            revocationReason = s.RevocationReason ?? ""
+        };
+    }
+
+    private async Task<bool> UserBelongsToOrganizationAsync(long userId, long organizationId)
+    {
+        bool hasWorkspace = await _context.UserWorkspaceAccesses
+            .AsNoTracking()
+            .AnyAsync(w => w.UserId == userId && w.OrganizationId == organizationId && w.IsActive);
+        if (hasWorkspace) return true;
+
+        var user = await _context.Users
+            .AsNoTracking()
+            .FirstOrDefaultAsync(u => u.UserId == userId && u.DeletedAt == null);
+        if (user?.BranchId != null)
+        {
+            bool branchMatch = await _context.Branches
+                .AsNoTracking()
+                .Include(b => b.Restaurant)
+                .AnyAsync(b => b.BranchId == user.BranchId.Value &&
+                               b.DeletedAt == null &&
+                               b.Restaurant != null &&
+                               b.Restaurant.OrganizationId == organizationId);
+            if (branchMatch) return true;
+        }
+
+        return await _context.UserSessions
+            .AsNoTracking()
+            .AnyAsync(s => s.UserId == userId && s.OrganizationId == organizationId);
+    }
+
+    [HttpGet("sessions")]
+    public async Task<IActionResult> GetSessions(
+        [FromQuery] long? userId = null,
+        [FromQuery] long? organizationId = null,
+        [FromQuery] string? status = null,
+        [FromQuery] string? search = null,
+        [FromQuery] string? fromDate = null,
+        [FromQuery] string? toDate = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20)
+    {
+        var orgScope = ResolveRequestedNotificationOrgScope(organizationId);
+        if (!orgScope.Ok)
+        {
+            return BadRequest(new { success = false, message = orgScope.ErrorMessage });
+        }
+
+        if (userId.HasValue && userId.Value <= 0)
+        {
+            return BadRequest(new { success = false, message = "userId must be a positive integer." });
+        }
+
+        DateTime utcNow = DateTime.UtcNow;
+        var baseQuery = _context.UserSessions
+            .AsNoTracking()
+            .Include(s => s.User)
+            .Include(s => s.Organization)
+            .Include(s => s.RevokedByUser)
+            .AsQueryable();
+
+        if (orgScope.OrganizationId.HasValue)
+        {
+            long orgId = orgScope.OrganizationId.Value;
+            baseQuery = baseQuery.Where(s => s.OrganizationId == orgId);
+        }
+
+        if (userId.HasValue)
+        {
+            long targetUid = userId.Value;
+            baseQuery = baseQuery.Where(s => s.UserId == targetUid);
+        }
+
+        int activeCount = await baseQuery.CountAsync(s => s.RevokedAt == null && s.Status == "Active" && s.ExpiresAt > utcNow);
+        int revokedCount = await baseQuery.CountAsync(s => s.RevokedAt != null || s.Status == "Revoked");
+        int expiredCount = await baseQuery.CountAsync(s => s.RevokedAt == null && s.Status != "Revoked" && (s.Status == "Expired" || s.ExpiresAt <= utcNow));
+
+        var query = baseQuery;
+
+        if (!string.IsNullOrWhiteSpace(status) && !string.Equals(status.Trim(), "all", StringComparison.OrdinalIgnoreCase))
+        {
+            string normStatus = status.Trim();
+            if (string.Equals(normStatus, "Active", StringComparison.OrdinalIgnoreCase))
+            {
+                query = query.Where(s => s.RevokedAt == null && s.Status == "Active" && s.ExpiresAt > utcNow);
+            }
+            else if (string.Equals(normStatus, "Revoked", StringComparison.OrdinalIgnoreCase))
+            {
+                query = query.Where(s => s.RevokedAt != null || s.Status == "Revoked");
+            }
+            else if (string.Equals(normStatus, "Expired", StringComparison.OrdinalIgnoreCase))
+            {
+                query = query.Where(s => s.RevokedAt == null && s.Status != "Revoked" && (s.Status == "Expired" || s.ExpiresAt <= utcNow));
+            }
+            else
+            {
+                return BadRequest(new { success = false, message = "status must be Active, Revoked, Expired, or all." });
+            }
+        }
+
+        DateTime? parsedFromUtc = null;
+        if (!string.IsNullOrWhiteSpace(fromDate))
+        {
+            if (!DateTime.TryParse(fromDate.Trim(), System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal,
+                out DateTime fromDt))
+            {
+                return BadRequest(new { success = false, message = "fromDate must be a valid ISO or yyyy-MM-dd date." });
+            }
+            parsedFromUtc = fromDt.Date;
+            query = query.Where(s => s.CreatedAt >= parsedFromUtc.Value);
+        }
+
+        DateTime? parsedToUtc = null;
+        if (!string.IsNullOrWhiteSpace(toDate))
+        {
+            if (!DateTime.TryParse(toDate.Trim(), System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal,
+                out DateTime toDt))
+            {
+                return BadRequest(new { success = false, message = "toDate must be a valid ISO or yyyy-MM-dd date." });
+            }
+            parsedToUtc = toDt.Date.AddDays(1).AddTicks(-1);
+            query = query.Where(s => s.CreatedAt <= parsedToUtc.Value);
+        }
+
+        if (parsedFromUtc.HasValue && parsedToUtc.HasValue && parsedFromUtc.Value > parsedToUtc.Value)
+        {
+            return BadRequest(new { success = false, message = "fromDate cannot be after toDate." });
+        }
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            string q = search.Trim().ToLowerInvariant();
+            query = query.Where(s =>
+                s.RoleName.ToLower().Contains(q) ||
+                (s.IpAddress != null && s.IpAddress.ToLower().Contains(q)) ||
+                (s.DeviceSummary != null && s.DeviceSummary.ToLower().Contains(q)) ||
+                (s.User != null && (
+                    s.User.UserName.ToLower().Contains(q) ||
+                    (s.User.FullName != null && s.User.FullName.ToLower().Contains(q)) ||
+                    s.User.Email.ToLower().Contains(q))) ||
+                (s.Organization != null && s.Organization.Name.ToLower().Contains(q)));
+        }
+
+        int safePage = Math.Max(1, page);
+        int safePageSize = Math.Clamp(pageSize, 1, 100);
+        int totalCount = await query.CountAsync();
+        int totalPages = totalCount == 0 ? 1 : (int)Math.Ceiling((double)totalCount / safePageSize);
+
+        var items = await query
+            .OrderByDescending(s => s.LastActivityAt)
+            .ThenByDescending(s => s.UserSessionId)
+            .Skip((safePage - 1) * safePageSize)
+            .Take(safePageSize)
+            .ToListAsync();
+
+        string? currentSid = User.FindFirstValue("sid");
+
+        return Ok(new
+        {
+            success = true,
+            data = new
+            {
+                items = items.Select(s => MapUserSessionResponse(s, utcNow, currentSid)),
+                totalCount,
+                activeCount,
+                revokedCount,
+                expiredCount,
+                page = safePage,
+                pageSize = safePageSize,
+                totalPages
+            }
+        });
+    }
+
+    [HttpGet("sessions/{id:long}")]
+    public async Task<IActionResult> GetSessionById(long id, [FromQuery] long? organizationId = null)
+    {
+        var orgScope = ResolveRequestedNotificationOrgScope(organizationId);
+        if (!orgScope.Ok)
+        {
+            return BadRequest(new { success = false, message = orgScope.ErrorMessage });
+        }
+
+        var session = await _context.UserSessions
+            .AsNoTracking()
+            .Include(s => s.User)
+            .Include(s => s.Organization)
+            .Include(s => s.RevokedByUser)
+            .FirstOrDefaultAsync(s => s.UserSessionId == id);
+
+        if (session == null)
+        {
+            return NotFound(new { success = false, message = "Session not found." });
+        }
+
+        if (orgScope.OrganizationId.HasValue && session.OrganizationId != orgScope.OrganizationId.Value)
+        {
+            return StatusCode(403, new
+            {
+                success = false,
+                message = "Cross-tenant session access denied: session does not belong to the requested organization."
+            });
+        }
+
+        return Ok(new
+        {
+            success = true,
+            data = MapUserSessionResponse(session, DateTime.UtcNow, User.FindFirstValue("sid"))
+        });
+    }
+
+    [HttpPatch("sessions/{id:long}/revoke")]
+    public async Task<IActionResult> RevokeSession(
+        long id,
+        [FromBody] SessionRevokeDto? dto,
+        [FromQuery] long? organizationId = null)
+    {
+        var orgScope = ResolveRequestedNotificationOrgScope(organizationId);
+        if (!orgScope.Ok)
+        {
+            return BadRequest(new { success = false, message = orgScope.ErrorMessage });
+        }
+
+        string reason = (dto?.Reason ?? string.Empty).Trim();
+        if (reason.Length < 3 || reason.Length > 500)
+        {
+            return BadRequest(new { success = false, message = "Revocation reason is required (3-500 characters)." });
+        }
+
+        var session = await _context.UserSessions
+            .Include(s => s.User)
+            .Include(s => s.Organization)
+            .Include(s => s.RevokedByUser)
+            .FirstOrDefaultAsync(s => s.UserSessionId == id);
+
+        if (session == null)
+        {
+            return NotFound(new { success = false, message = "Session not found." });
+        }
+
+        if (orgScope.OrganizationId.HasValue && session.OrganizationId != orgScope.OrganizationId.Value)
+        {
+            return StatusCode(403, new
+            {
+                success = false,
+                message = "Cross-tenant session revocation denied: session does not belong to the requested organization."
+            });
+        }
+
+        if (session.RevokedAt != null || string.Equals(session.Status, "Revoked", StringComparison.OrdinalIgnoreCase))
+        {
+            return Conflict(new { success = false, message = "Session is already revoked." });
+        }
+
+        bool useTxn = _context.Database.IsRelational();
+        var strategy = _context.Database.CreateExecutionStrategy();
+
+        return await strategy.ExecuteAsync<IActionResult>(async () =>
+        {
+            if (useTxn) _context.ChangeTracker.Clear();
+            await using var tx = useTxn ? await _context.Database.BeginTransactionAsync() : null;
+            try
+            {
+                var tracked = useTxn
+                    ? await _context.UserSessions
+                        .Include(s => s.User)
+                        .Include(s => s.Organization)
+                        .Include(s => s.RevokedByUser)
+                        .FirstAsync(s => s.UserSessionId == id)
+                    : session;
+
+                DateTime utcNow = DateTime.UtcNow;
+                long? actorId = GetCurrentUserId();
+
+                tracked.Status = "Revoked";
+                tracked.RevokedAt = utcNow;
+                tracked.RevokedByUserId = actorId;
+                tracked.RevocationReason = reason;
+                tracked.UpdatedAt = utcNow;
+
+                await _context.SaveChangesAsync();
+                await RecordAuditAsync("REVOKE", "user_sessions", tracked.UserSessionId,
+                    $"Revoked session #{tracked.UserSessionId} for userId={tracked.UserId} ({tracked.User?.UserName ?? "unknown"}); reason={reason}");
+                await _context.SaveChangesAsync();
+
+                if (tx != null) await tx.CommitAsync();
+
+                var hydrated = await _context.UserSessions
+                    .AsNoTracking()
+                    .Include(s => s.User)
+                    .Include(s => s.Organization)
+                    .Include(s => s.RevokedByUser)
+                    .FirstOrDefaultAsync(s => s.UserSessionId == id);
+
+                return Ok(new
+                {
+                    success = true,
+                    message = "Session revoked successfully.",
+                    data = MapUserSessionResponse(hydrated ?? tracked, utcNow, User.FindFirstValue("sid"))
+                });
+            }
+            catch
+            {
+                if (tx != null) await tx.RollbackAsync();
+                return StatusCode(500, new { success = false, message = "An unexpected error occurred while revoking the session." });
+            }
+        });
+    }
+
+    [HttpPost("users/{userId:long}/revoke-sessions")]
+    public async Task<IActionResult> RevokeAllUserSessions(
+        long userId,
+        [FromBody] RevokeUserSessionsDto? dto,
+        [FromQuery] long? organizationId = null)
+    {
+        var orgScope = ResolveRequestedNotificationOrgScope(organizationId ?? dto?.OrganizationId);
+        if (!orgScope.Ok)
+        {
+            return BadRequest(new { success = false, message = orgScope.ErrorMessage });
+        }
+
+        string reason = (dto?.Reason ?? string.Empty).Trim();
+        if (reason.Length < 3 || reason.Length > 500)
+        {
+            return BadRequest(new { success = false, message = "Revocation reason is required (3-500 characters)." });
+        }
+
+        var targetUser = await _context.Users
+            .AsNoTracking()
+            .FirstOrDefaultAsync(u => u.UserId == userId && u.DeletedAt == null);
+
+        if (targetUser == null)
+        {
+            return NotFound(new { success = false, message = "User not found." });
+        }
+
+        if (orgScope.OrganizationId.HasValue && !await UserBelongsToOrganizationAsync(userId, orgScope.OrganizationId.Value))
+        {
+            return StatusCode(403, new
+            {
+                success = false,
+                message = "Cross-tenant session revocation denied: target user does not belong to the requested organization."
+            });
+        }
+
+        bool useTxn = _context.Database.IsRelational();
+        var strategy = _context.Database.CreateExecutionStrategy();
+
+        return await strategy.ExecuteAsync<IActionResult>(async () =>
+        {
+            if (useTxn) _context.ChangeTracker.Clear();
+            await using var tx = useTxn ? await _context.Database.BeginTransactionAsync() : null;
+            try
+            {
+                string? excludeSid = dto?.ExcludeCurrentSession == true ? User.FindFirstValue("sid") : null;
+                long? actorId = GetCurrentUserId();
+                DateTime utcNow = DateTime.UtcNow;
+
+                var query = _context.UserSessions
+                    .Where(s => s.UserId == userId && s.RevokedAt == null && s.Status == "Active" && s.ExpiresAt > utcNow);
+
+                if (orgScope.OrganizationId.HasValue)
+                {
+                    long orgId = orgScope.OrganizationId.Value;
+                    query = query.Where(s => s.OrganizationId == orgId);
+                }
+
+                if (!string.IsNullOrWhiteSpace(excludeSid))
+                {
+                    query = query.Where(s => s.SessionKey != excludeSid);
+                }
+
+                var targets = await query.ToListAsync();
+                foreach (var s in targets)
+                {
+                    s.Status = "Revoked";
+                    s.RevokedAt = utcNow;
+                    s.RevokedByUserId = actorId;
+                    s.RevocationReason = reason;
+                    s.UpdatedAt = utcNow;
+                }
+
+                if (targets.Count > 0)
+                {
+                    await _context.SaveChangesAsync();
+                }
+
+                await RecordAuditAsync("REVOKE_ALL", "user_sessions", userId,
+                    $"Revoked {targets.Count} active session(s) for userId={userId} ({targetUser.UserName}); reason={reason}");
+                await _context.SaveChangesAsync();
+
+                if (tx != null) await tx.CommitAsync();
+
+                return Ok(new
+                {
+                    success = true,
+                    message = targets.Count > 0
+                        ? $"Revoked {targets.Count} active session(s) for {targetUser.UserName}."
+                        : $"No active sessions remained for {targetUser.UserName}.",
+                    data = new
+                    {
+                        userId,
+                        username = targetUser.UserName,
+                        revokedCount = targets.Count
+                    }
+                });
+            }
+            catch
+            {
+                if (tx != null) await tx.RollbackAsync();
+                return StatusCode(500, new { success = false, message = "An unexpected error occurred while revoking user sessions." });
+            }
+        });
     }
 }

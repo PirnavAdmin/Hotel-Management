@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Data.Common;
+using System.Security.Claims;
 using System.Threading.Tasks;
 using HMS.Data;
 using HMS.DTOs;
@@ -156,6 +157,16 @@ public class UsersController : ControllerBase
             };
 
             await _spService.ExecuteNonQueryAsync("sp_UpdateUserPassword", parameters);
+
+            string? actorRaw = User?.FindFirstValue("userId")
+                ?? User?.FindFirstValue(ClaimTypes.NameIdentifier)
+                ?? User?.FindFirstValue("sub");
+            long? actorId = long.TryParse(actorRaw, out long parsedActor) && parsedActor > 0 ? parsedActor : null;
+            await SessionSecurityService.RevokeUserSessionsAsync(
+                _context,
+                user.UserId,
+                actorId,
+                "Password changed by administrator");
 
             await _realtimeSync.PublishAsync(new RealtimeEvent
             {

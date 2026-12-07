@@ -437,3 +437,36 @@ export async function apiArchiveNotification(notificationId, params = {}) {
   const res = await apiClient(endpoint, { method: "PATCH", body: JSON.stringify({}) });
   return wrapSuperAdminResponse(res, endpoint, "archive notification");
 }
+
+// ---------------------------------------------------------------------------
+// 15. Session Management & Account Security (Phase 3.79)
+// ---------------------------------------------------------------------------
+export async function apiGetSessions(params = {}) {
+  const endpoint = `/api/v1/super-admin/sessions${buildQuery(params)}`;
+  const res = await apiClient(endpoint);
+  return wrapSuperAdminResponse(res, endpoint, "load user sessions");
+}
+
+export async function apiGetSessionById(sessionId, params = {}) {
+  const endpoint = `/api/v1/super-admin/sessions/${encodeURIComponent(sessionId)}${buildQuery(params)}`;
+  const res = await apiClient(endpoint);
+  return wrapSuperAdminResponse(res, endpoint, "load session details");
+}
+
+export async function apiRevokeSession(sessionId, payload = {}, params = {}) {
+  const endpoint = `/api/v1/super-admin/sessions/${encodeURIComponent(sessionId)}/revoke${buildQuery(params)}`;
+  const res = await apiClient(endpoint, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+  return wrapSuperAdminResponse(res, endpoint, "revoke session");
+}
+
+export async function apiRevokeUserSessions(userId, payload = {}, params = {}) {
+  const endpoint = `/api/v1/super-admin/users/${encodeURIComponent(userId)}/revoke-sessions${buildQuery(params)}`;
+  const res = await apiClient(endpoint, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  return wrapSuperAdminResponse(res, endpoint, "revoke all user sessions");
+}

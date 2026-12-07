@@ -135,7 +135,10 @@ public class TenantWorkspaceController : ControllerBase
                     overrideOrganizationId: org.OrganizationId,
                     overrideRestaurantId: rest.RestaurantId,
                     overrideBranchId: branch.BranchId,
-                    workspaceSwitchedAtTicks: switchedAtTicks);
+                    workspaceSwitchedAtTicks: switchedAtTicks,
+                    existingSessionKey: User.FindFirstValue("sid"),
+                    ipAddress: HttpContext?.Connection?.RemoteIpAddress?.ToString(),
+                    userAgent: Request?.Headers["User-Agent"].FirstOrDefault());
             }
         }
 

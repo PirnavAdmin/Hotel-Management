@@ -186,7 +186,10 @@ public class AuthService
         }
     }
 
-    public async Task<LoginResponseDto> LoginAsync(LoginRequestDto request)
+    public async Task<LoginResponseDto> LoginAsync(
+        LoginRequestDto request,
+        string? ipAddress = null,
+        string? userAgent = null)
     {
         var loginValue = (request.UsernameOrEmail ?? "").Trim();
         var normUser = loginValue.ToLower();
@@ -310,7 +313,7 @@ public class AuthService
         }
         catch { }
 
-        var token = GenerateJwtToken(user);
+        var token = GenerateJwtToken(user, ipAddress: ipAddress, userAgent: userAgent);
         var effectiveFullName = normUser.Contains("pirnav") ? "pirnav" : (user.FullName ?? user.UserName);
         if (effectiveFullName.Contains("SURESH REDDY", StringComparison.OrdinalIgnoreCase))
         {
@@ -576,6 +579,15 @@ public class AuthService
         await _spService.ExecuteNonQueryAsync("sp_UpdateUserPassword", parameters);
         await _spService.ExecuteNonQueryAsync("sp_InvalidatePreviousPasswordResetTokens", new Dictionary<string, object?> { { "p_user_id", user.UserId } });
 
+        if (_dbContext != null)
+        {
+            await SessionSecurityService.RevokeUserSessionsAsync(
+                _dbContext,
+                user.UserId,
+                user.UserId,
+                "Password reset via OTP");
+        }
+
         return new { success = true, message = "Password reset successfully." };
     }
 
@@ -584,7 +596,10 @@ public class AuthService
         long? overrideOrganizationId = null,
         long? overrideRestaurantId = null,
         long? overrideBranchId = null,
-        long? workspaceSwitchedAtTicks = null)
+        long? workspaceSwitchedAtTicks = null,
+        string? existingSessionKey = null,
+        string? ipAddress = null,
+        string? userAgent = null)
     {
         var jwtKey = _configuration["Jwt:Key"];
         var jwtIssuer = _configuration["Jwt:Issuer"];
@@ -678,9 +693,17 @@ public class AuthService
             catch { }
         }
 
+        string sessionKey = !string.IsNullOrWhiteSpace(existingSessionKey)
+            ? existingSessionKey.Trim()
+            : Guid.NewGuid().ToString("N");
+        DateTime now = DateTime.UtcNow;
+        DateTime expiresAt = now.AddMinutes(expiryMinutes);
+
         var claims = new List<Claim>
         {
             new Claim(JwtRegisteredClaimNames.Sub, user.UserId.ToString()),
+            new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("N")),
+            new Claim("sid", sessionKey),
             new Claim(ClaimTypes.Name, user.UserName),
             new Claim(JwtRegisteredClaimNames.UniqueName, user.UserName),
             new Claim(ClaimTypes.Email, user.Email),
@@ -705,9 +728,55 @@ public class AuthService
             claims.Add(new Claim("permissions", perm));
         }
 
+        if (_dbContext != null)
+        {
+            long? orgIdLong = long.TryParse(organizationId, out long parsedOrgId) && parsedOrgId > 0 ? parsedOrgId : null;
+            long? restIdLong = WorkspaceContextService.TryParseRestaurantId(restaurantId, out long? parsedRestId) ? parsedRestId : null;
+
+            UserSession? existingSession = !string.IsNullOrWhiteSpace(existingSessionKey)
+                ? _dbContext.UserSessions.FirstOrDefault(s =>
+                    s.SessionKey == sessionKey &&
+                    s.UserId == user.UserId &&
+                    s.RevokedAt == null &&
+                    s.Status == "Active")
+                : null;
+
+            if (existingSession != null)
+            {
+                existingSession.OrganizationId = orgIdLong;
+                existingSession.RestaurantId = restIdLong;
+                existingSession.BranchId = resolvedBranchId;
+                existingSession.LastActivityAt = now;
+                existingSession.ExpiresAt = expiresAt;
+                existingSession.UpdatedAt = now;
+            }
+            else
+            {
+                _dbContext.UserSessions.Add(new UserSession
+                {
+                    SessionKey = sessionKey,
+                    UserId = user.UserId,
+                    OrganizationId = orgIdLong,
+                    RestaurantId = restIdLong,
+                    BranchId = resolvedBranchId,
+                    RoleName = user.Role?.RoleName ?? "User",
+                    IpAddress = SessionSecurityService.Truncate(ipAddress, 64),
+                    UserAgent = SessionSecurityService.Truncate(userAgent, 512),
+                    DeviceSummary = SessionSecurityService.ParseDeviceSummary(userAgent),
+                    Status = "Active",
+                    CreatedAt = now,
+                    LastActivityAt = now,
+                    ExpiresAt = expiresAt,
+                    UpdatedAt = now
+                });
+            }
+
+            _dbContext.SaveChanges();
+        }
+
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey));
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
-        var token = new JwtSecurityToken(issuer: jwtIssuer, audience: jwtAudience, claims: claims, expires: DateTime.UtcNow.AddMinutes(expiryMinutes), signingCredentials: credentials);
+        var token = new JwtSecurityToken(issuer: jwtIssuer, audience: jwtAudience, claims: claims, expires: expiresAt, signingCredentials: credentials);
         return new JwtSecurityTokenHandler().WriteToken(token);
     }
 

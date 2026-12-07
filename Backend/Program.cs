@@ -69,6 +69,13 @@ if (args.Length > 0 && args.Contains("--run-phase378-tests"))
     return;
 }
 
+if (args.Length > 0 && args.Contains("--run-phase379-tests"))
+{
+    var exitCode = await Phase379SessionSecurityTests.RunAsync(args);
+    Environment.Exit(exitCode);
+    return;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Respect URLs configured via launchSettings.json, ASPNETCORE_URLS (e.g. Docker), or --urls;
@@ -267,6 +274,7 @@ builder.Services
                 var scope = context.Principal?.FindFirstValue("tokenScope");
                 if (!string.Equals(scope, CustomerAuthService.CustomerAuthScope, StringComparison.OrdinalIgnoreCase))
                 {
+                    await SessionSecurityService.ValidateStaffJwtSessionAsync(context);
                     return;
                 }
 
@@ -355,7 +363,10 @@ builder.Services
                 string msg = context.HttpContext.Items.TryGetValue("CustomerRevokedMessage", out var revObj) &&
                              revObj is string revokedMsg
                     ? revokedMsg
-                    : "Authentication required. Missing, invalid, expired, or revoked access token.";
+                    : (context.HttpContext.Items.TryGetValue("SessionRevokedMessage", out var sessRevObj) &&
+                       sessRevObj is string sessRevokedMsg
+                        ? sessRevokedMsg
+                        : "Authentication required. Missing, invalid, expired, or revoked access token.");
 
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 context.Response.ContentType = "application/json";

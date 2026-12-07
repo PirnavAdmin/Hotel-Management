@@ -106,6 +106,7 @@ public class AppDbContext : DbContext
     public DbSet<BrandTenant> BrandTenants { get; set; }
     public DbSet<BrandRestaurant> BrandRestaurants { get; set; }
     public DbSet<PlatformNotification> PlatformNotifications { get; set; }
+    public DbSet<UserSession> UserSessions { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -1121,6 +1122,28 @@ public class AppDbContext : DbContext
                   .WithMany()
                   .HasForeignKey(e => e.OrganizationId)
                   .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<UserSession>(entity =>
+        {
+            entity.ToTable("user_sessions");
+            entity.HasKey(e => e.UserSessionId);
+            entity.HasIndex(e => e.SessionKey).IsUnique();
+            entity.HasIndex(e => new { e.UserId, e.Status, e.ExpiresAt });
+            entity.HasIndex(e => new { e.OrganizationId, e.Status, e.CreatedAt });
+            entity.HasIndex(e => new { e.Status, e.CreatedAt });
+            entity.HasOne(e => e.User)
+                  .WithMany()
+                  .HasForeignKey(e => e.UserId)
+                  .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.Organization)
+                  .WithMany()
+                  .HasForeignKey(e => e.OrganizationId)
+                  .OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.RevokedByUser)
+                  .WithMany()
+                  .HasForeignKey(e => e.RevokedByUserId)
+                  .OnDelete(DeleteBehavior.SetNull);
         });
     }
 }

@@ -1,145 +1,519 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { apiGetPlatformAuditLogs, apiGetSuperAdminUsers } from "../../api/superAdminApi";
 import {
+  apiGetPlatformAuditLogs,
+  apiGetSessionById,
+  apiGetSessions,
+  apiGetSuperAdminUsers,
+  apiGetTenants,
+  apiRevokeSession,
+  apiRevokeUserSessions,
+} from "../../api/superAdminApi";
+import SaDateRangeFilter from "../../components/superadmin/SaDateRangeFilter";
+import {
+  SaConfirmDialog,
   SaDataTable,
+  SaModal,
   SaModuleHeader,
   SaStateBanner,
   SaStatusBadge,
 } from "../../components/superadmin/SuperAdminUI";
 
-const PRIVILEGED_ROLE_KEYS = new Set([
-  "platformsuperadmin",
-  "superadmin",
-  "restaurantowner",
-  "restaurantadmin",
-  "admin",
-  "branchmanager",
-]);
+const PRIVILEGED_ROLES = new Set(["PlatformSuperAdmin", "OrgAdmin", "RestaurantAdmin", "Admin"]);
 
-function normalizeRoleKey(role) {
-  return String(role || "")
-    .trim()
-    .toLowerCase()
-    .replace(/[\s_-]+/g, "");
+const SECURITY_AUDIT_MATRIX = [
+  {
+    key: "session-revocation",
+    name: "Session Issuance & Server-Side Revocation",
+    status: "Active",
+    detail: "Staff/Admin JWTs embed a session key (sid) backed by user_sessions and verified on every request.",
+  },
+  {
+    key: "password-invalidation",
+    name: "Password-Change & Reset Session Invalidation",
+    status: "Active",
+    detail: "Password changes and OTP resets revoke active user_sessions rows immediately.",
+  },
+  {
+    key: "session-expiration",
+    name: "Session Expiration Enforcement",
+    status: "Active",
+    detail: "Enforces JWT expiry (ClockSkew = 0) alongside server-side UserSession.ExpiresAt checks.",
+  },
+  {
+    key: "audit-events",
+    name: "Security & Revocation Audit Trail",
+    status: "Active",
+    detail: "Login events, password changes, and individual/bulk session revocations are written to audit_logs.",
+  },
+  {
+    key: "mfa",
+    name: "Multi-Factor Authentication (MFA)",
+    status: "Separate Phase",
+    detail: "Not implemented for Staff/Admin logins; full enrollment, encrypted secret storage, recovery codes, and login challenge verification require a dedicated phase.",
+  },
+  {
+    key: "staff-lockout",
+    name: "Staff Login Failure Tracking & Lockout",
+    status: "Unavailable",
+    detail: "Backend dependency: Account lockout & rate limiting exist for customer auth, not yet on staff/admin user records.",
+  },
+  {
+    key: "suspicious-login",
+    name: "Suspicious Login Detection",
+    status: "Unavailable",
+    detail: "Backend dependency: Anomaly detection for unusual IP/device patterns is not yet implemented.",
+  },
+];
+
+function formatTimestamp(value) {
+  if (!value) return "—";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString();
+}
+
+function getSessionBadgeStatus(status) {
+  const s = String(status || "").toLowerCase();
+  if (s === "active") return "Active";
+  if (s === "revoked") return "Revoked";
+  return "Expired";
+}
+
+function getAuditBadgeVariant(status) {
+  if (status === "Active") return "sa-badge-active";
+  if (status === "Separate Phase") return "sa-badge-pending";
+  return "sa-badge-neutral";
 }
 
 export default function SecurityModule({ onNavigateModule }) {
-  const [state, setState] = useState({ loading: true, usersRes: null, loginAuditRes: null });
-  const [privRoleFilter, setPrivRoleFilter] = useState("all");
-  const [auditScope, setAuditScope] = useState("LOGIN");
+  const [directoryState, setDirectoryState] = useState({
+    loading: true,
+    usersRes: null,
+    tenantsRes: null,
+    auditRes: null,
+  });
 
-  const load = useCallback(async () => {
-    setState((s) => ({ ...s, loading: true }));
-    const auditParams =
-      auditScope === "LOGIN"
-        ? { action: "LOGIN", page: 1, pageSize: 50 }
-        : { tableName: auditScope, page: 1, pageSize: 50 };
+  const [sessionsState, setSessionsState] = useState({
+    loading: true,
+    res: null,
+  });
 
-    const [usersRes, loginAuditRes] = await Promise.all([
+  // Session query filters + pagination
+  const [searchInput, setSearchInput] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
+  const [userFilter, setUserFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [orgFilter, setOrgFilter] = useState("all");
+  const [dateRange, setDateRange] = useState({ preset: "all", startDate: "", endDate: "" });
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
+
+  // Action feedback & dialogs
+  const [actionBanner, setActionBanner] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const [detailModalOpen, setDetailModalOpen] = useState(false);
+  const [detailState, setDetailState] = useState({ loading: false, res: null, session: null });
+
+  const [revokeTarget, setRevokeTarget] = useState(null);
+  const [revokeAllTarget, setRevokeAllTarget] = useState(null);
+  const [selectedBulkUserId, setSelectedBulkUserId] = useState("");
+
+  const loadDirectoryData = useCallback(async () => {
+    const [usersRes, tenantsRes, auditRes] = await Promise.all([
       apiGetSuperAdminUsers(),
-      apiGetPlatformAuditLogs(auditParams),
+      apiGetTenants({ pageSize: 100 }),
+      apiGetPlatformAuditLogs({ pageSize: 25 }),
     ]);
-    setState({ loading: false, usersRes, loginAuditRes });
-  }, [auditScope]);
+    setDirectoryState({ loading: false, usersRes, tenantsRes, auditRes });
+  }, []);
+
+  const loadSessions = useCallback(async () => {
+    const params = {
+      page,
+      pageSize,
+    };
+    if (appliedSearch.trim()) params.search = appliedSearch.trim();
+    if (userFilter !== "all") params.userId = userFilter;
+    if (statusFilter !== "all") params.status = statusFilter;
+    if (orgFilter !== "all") params.organizationId = orgFilter;
+    if (dateRange.startDate) params.fromDate = dateRange.startDate;
+    if (dateRange.endDate) params.toDate = dateRange.endDate;
+
+    const res = await apiGetSessions(params);
+    setSessionsState({ loading: false, res });
+  }, [page, pageSize, appliedSearch, userFilter, statusFilter, orgFilter, dateRange.startDate, dateRange.endDate]);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) loadDirectoryData();
+    });
+    return () => {
+      active = false;
+    };
+  }, [loadDirectoryData]);
 
-  const users = useMemo(
-    () => (state.usersRes?.success && Array.isArray(state.usersRes.data) ? state.usersRes.data : []),
-    [state.usersRes]
-  );
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) loadSessions();
+    });
+    return () => {
+      active = false;
+    };
+  }, [loadSessions]);
 
-  const auditRows = useMemo(() => {
-    if (!state.loginAuditRes?.success) return [];
-    const raw = state.loginAuditRes.data;
-    return Array.isArray(raw)
-      ? raw
-      : Array.isArray(raw?.logs)
-        ? raw.logs
-        : Array.isArray(raw?.items)
-          ? raw.items
-          : Array.isArray(raw?.data)
-            ? raw.data
-            : [];
-  }, [state.loginAuditRes]);
+  const handleRefreshAll = async () => {
+    setDirectoryState((prev) => ({ ...prev, loading: true }));
+    setSessionsState((prev) => ({ ...prev, loading: true }));
+    await Promise.all([loadDirectoryData(), loadSessions()]);
+  };
+
+  const users = useMemo(() => {
+    if (!directoryState.usersRes?.success) return [];
+    const d = directoryState.usersRes.data;
+    return Array.isArray(d) ? d : Array.isArray(d?.items) ? d.items : [];
+  }, [directoryState.usersRes]);
+
+  const orgOptions = useMemo(() => {
+    if (!directoryState.tenantsRes?.success) return [];
+    const d = directoryState.tenantsRes.data;
+    const raw = Array.isArray(d) ? d : Array.isArray(d?.items) ? d.items : [];
+    const seen = new Set();
+    return raw
+      .map((t) => ({
+        id: String(t.organizationId ?? t.id),
+        name: t.organizationName || `Org #${t.organizationId ?? t.id}`,
+      }))
+      .filter((o) => {
+        if (!o.id || seen.has(o.id)) return false;
+        seen.add(o.id);
+        return true;
+      });
+  }, [directoryState.tenantsRes]);
+
+  const auditLogs = useMemo(() => {
+    if (!directoryState.auditRes?.success) return [];
+    const d = directoryState.auditRes.data;
+    return Array.isArray(d) ? d : Array.isArray(d?.items) ? d.items : [];
+  }, [directoryState.auditRes]);
 
   const privilegedUsers = useMemo(
-    () =>
-      users
-        .filter((u) => PRIVILEGED_ROLE_KEYS.has(normalizeRoleKey(u.role || u.Role)))
-        .filter((u) => {
-          if (privRoleFilter === "all") return true;
-          return normalizeRoleKey(u.role || u.Role) === privRoleFilter;
-        }),
-    [users, privRoleFilter]
+    () => users.filter((u) => PRIVILEGED_ROLES.has(u.roleName)),
+    [users]
   );
 
-  const userSummary = useMemo(() => {
-    if (!state.usersRes?.success) return null;
-    const active = users.filter((u) => u.isActive !== false).length;
-    const inactive = users.filter((u) => u.isActive === false).length;
-    const privileged = users.filter((u) => PRIVILEGED_ROLE_KEYS.has(normalizeRoleKey(u.role || u.Role))).length;
-    return { total: users.length, active, inactive, privileged };
-  }, [users, state.usersRes?.success]);
+  const activeUsersCount = useMemo(
+    () => users.filter((u) => u.isActive).length,
+    [users]
+  );
 
-  const auditTotal = state.loginAuditRes?.success
-    ? Number(state.loginAuditRes.data?.totalCount ?? state.loginAuditRes.data?.total ?? auditRows.length)
-    : null;
+  const sessionsPayload = sessionsState.res?.success ? sessionsState.res.data : null;
+  const sessions = useMemo(
+    () => (Array.isArray(sessionsPayload?.items) ? sessionsPayload.items : []),
+    [sessionsPayload]
+  );
 
-  const primaryErrorRes =
-    state.usersRes && !state.usersRes.success
-      ? state.usersRes
-      : state.loginAuditRes && !state.loginAuditRes.success
-        ? state.loginAuditRes
-        : null;
+  const totalSessions = Number(sessionsPayload?.totalCount || 0);
+  const totalPages = Math.max(1, Number(sessionsPayload?.totalPages || 1));
+  const activeSessionsCount = sessionsPayload?.activeCount ?? null;
+  const revokedSessionsCount = Number(sessionsPayload?.revokedCount || 0);
+  const expiredSessionsCount = Number(sessionsPayload?.expiredCount || 0);
 
-  const privilegedColumns = [
-    { key: "username", label: "Username", sortable: true, render: (u) => u.username || u.Username || "—" },
-    { key: "fullName", label: "Full Name", sortable: true, render: (u) => u.fullName || u.name || "—" },
-    { key: "email", label: "Email", render: (u) => u.email || "—" },
-    { key: "role", label: "Privileged Role", sortable: true, render: (u) => u.role || u.Role || "—" },
+  const handleSearchSubmit = (e) => {
+    e.preventDefault();
+    setPage(1);
+    setAppliedSearch(searchInput);
+  };
+
+  const handleClearFilters = () => {
+    setSearchInput("");
+    setAppliedSearch("");
+    setUserFilter("all");
+    setStatusFilter("all");
+    setOrgFilter("all");
+    setDateRange({ preset: "all", startDate: "", endDate: "" });
+    setPage(1);
+  };
+
+  const handleOpenSessionDetails = async (sessionRow) => {
+    if (!sessionRow?.id) return;
+    setDetailModalOpen(true);
+    setDetailState({ loading: true, res: null, session: sessionRow });
+    const res = await apiGetSessionById(sessionRow.id);
+    setDetailState({
+      loading: false,
+      res,
+      session: res.success && res.data ? res.data : sessionRow,
+    });
+  };
+
+  const handleConfirmRevokeSession = async (reasonInput) => {
+    if (!revokeTarget || busy) return;
+    const reason = String(reasonInput || "").trim();
+    if (!reason) {
+      setActionBanner({ success: false, message: "A revocation reason is required for audit compliance." });
+      return;
+    }
+
+    setBusy(true);
+    setActionBanner(null);
+    try {
+      const res = await apiRevokeSession(revokeTarget.id, { reason });
+      if (res.success) {
+        setActionBanner({
+          success: true,
+          message: `Session #${revokeTarget.id} (${revokeTarget.username}) revoked successfully.`,
+        });
+        setRevokeTarget(null);
+        if (detailModalOpen && detailState.session?.id === revokeTarget.id && res.data?.session) {
+          setDetailState({ loading: false, res, session: res.data.session });
+        }
+        await Promise.all([loadSessions(), loadDirectoryData()]);
+      } else {
+        setActionBanner({
+          success: false,
+          message: res.error || "Unable to revoke the selected session.",
+        });
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmRevokeUserSessions = async (reasonInput) => {
+    if (!revokeAllTarget || busy) return;
+    const reason = String(reasonInput || "").trim();
+    if (!reason) {
+      setActionBanner({ success: false, message: "A revocation reason is required to revoke user sessions." });
+      return;
+    }
+
+    setBusy(true);
+    setActionBanner(null);
+    try {
+      const res = await apiRevokeUserSessions(revokeAllTarget.userId, {
+        reason,
+        excludeCurrentSession: true,
+      });
+      if (res.success) {
+        const count = Number(res.data?.revokedCount || 0);
+        setActionBanner({
+          success: true,
+          message: `Revoked ${count} active session(s) for ${revokeAllTarget.username}.`,
+        });
+        setRevokeAllTarget(null);
+        setSelectedBulkUserId("");
+        if (detailModalOpen && detailState.session?.userId === revokeAllTarget.userId) {
+          setDetailModalOpen(false);
+        }
+        await Promise.all([loadSessions(), loadDirectoryData()]);
+      } else {
+        setActionBanner({
+          success: false,
+          message: res.error || "Unable to revoke user sessions.",
+        });
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleBulkUserSelectRevoke = () => {
+    if (!selectedBulkUserId) return;
+    const u = users.find((item) => String(item.userId) === String(selectedBulkUserId));
+    if (!u) return;
+    setRevokeAllTarget({
+      userId: u.userId,
+      username: u.username || u.fullName || `User #${u.userId}`,
+    });
+  };
+
+  const directoryFailed =
+    !directoryState.loading &&
+    directoryState.usersRes &&
+    !directoryState.usersRes.success &&
+    !sessionsState.res?.success;
+
+  const sessionColumns = [
+    {
+      key: "user",
+      label: "User",
+      render: (row) => (
+        <div>
+          <div style={{ fontWeight: 700, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <span>{row.fullName || row.username}</span>
+            {row.isCurrentSession && (
+              <span className="sa-badge sa-badge-active" style={{ fontSize: 10 }}>
+                Current
+              </span>
+            )}
+          </div>
+          <div style={{ fontSize: 12, color: "#94a3b8" }}>
+            @{row.username} · {row.roleName || "Unknown Role"}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "tenant",
+      label: "Organization Scope",
+      render: (row) => (
+        <div>
+          <div style={{ fontWeight: 600 }}>{row.organizationName || "Platform / Global"}</div>
+          <div style={{ fontSize: 12, color: "#94a3b8" }}>Key: {row.sessionKeyPrefix || "—"}</div>
+        </div>
+      ),
+    },
+    {
+      key: "device",
+      label: "Device & IP",
+      render: (row) => (
+        <div>
+          <div style={{ fontWeight: 600 }}>{row.deviceSummary || "Unknown Client"}</div>
+          <div style={{ fontSize: 12, color: "#94a3b8" }}>IP: {row.ipAddress || "Not recorded"}</div>
+        </div>
+      ),
+    },
     {
       key: "status",
-      label: "Account Status",
-      render: (u) => <SaStatusBadge status={u.isActive === false ? "Inactive" : "Active"} />,
+      label: "Status",
+      render: (row) => (
+        <div>
+          <SaStatusBadge status={getSessionBadgeStatus(row.status)} />
+          {row.status === "Revoked" && row.revocationReason && (
+            <div style={{ fontSize: 11.5, color: "#fca5a5", marginTop: 4, maxWidth: 190 }}>
+              {row.revocationReason}
+            </div>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: "activity",
+      label: "Created / Last Activity",
+      render: (row) => (
+        <div style={{ fontSize: 12.5 }}>
+          <div>Created: {formatTimestamp(row.createdAt)}</div>
+          <div style={{ color: "#94a3b8" }}>Active: {formatTimestamp(row.lastActivityAt)}</div>
+          <div style={{ color: "#64748b" }}>Expires: {formatTimestamp(row.expiresAt)}</div>
+        </div>
+      ),
     },
     {
       key: "actions",
       label: "Actions",
-      render: (u) =>
-        typeof onNavigateModule === "function" ? (
+      render: (row) => (
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
           <button
             type="button"
             className="sa-btn sa-btn-secondary"
-            onClick={() => onNavigateModule("users", { userId: u.id || u.userId })}
+            style={{ padding: "5px 9px", fontSize: 12 }}
+            onClick={() => handleOpenSessionDetails(row)}
           >
-            Manage in Users
+            Details
           </button>
-        ) : (
-          "—"
-        ),
+          <button
+            type="button"
+            className="sa-btn sa-btn-danger"
+            style={{ padding: "5px 9px", fontSize: 12 }}
+            disabled={busy || row.status !== "Active"}
+            title={row.status !== "Active" ? `Session is already ${row.status}` : "Revoke this session"}
+            onClick={() => setRevokeTarget(row)}
+          >
+            Revoke
+          </button>
+          <button
+            type="button"
+            className="sa-btn sa-btn-secondary"
+            style={{ padding: "5px 9px", fontSize: 12 }}
+            disabled={busy}
+            onClick={() =>
+              setRevokeAllTarget({
+                userId: row.userId,
+                username: row.username || row.fullName || `User #${row.userId}`,
+              })
+            }
+          >
+            Revoke All
+          </button>
+        </div>
+      ),
+    },
+  ];
+
+  const privilegedColumns = [
+    { key: "fullName", label: "Name", render: (r) => <strong>{r.fullName}</strong> },
+    { key: "username", label: "Username" },
+    {
+      key: "roleName",
+      label: "Role",
+      render: (r) => <span className="sa-badge sa-badge-neutral">{r.roleName}</span>,
+    },
+    { key: "email", label: "Email" },
+    {
+      key: "isActive",
+      label: "Account Status",
+      render: (r) => <SaStatusBadge status={r.isActive ? "Active" : "Inactive"} />,
+    },
+    {
+      key: "sessionActions",
+      label: "Session Control",
+      render: (r) => (
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className="sa-btn sa-btn-secondary"
+            style={{ padding: "5px 9px", fontSize: 12 }}
+            onClick={() => {
+              setUserFilter(String(r.userId));
+              setPage(1);
+            }}
+          >
+            Filter Sessions
+          </button>
+          <button
+            type="button"
+            className="sa-btn sa-btn-danger"
+            style={{ padding: "5px 9px", fontSize: 12 }}
+            disabled={busy}
+            onClick={() =>
+              setRevokeAllTarget({
+                userId: r.userId,
+                username: r.username || r.fullName || `User #${r.userId}`,
+              })
+            }
+          >
+            Revoke All
+          </button>
+        </div>
+      ),
     },
   ];
 
   const auditColumns = [
-    { key: "timestamp", label: "Timestamp", sortable: true, render: (r) => r.timestamp || r.createdAt || "—" },
-    { key: "actor", label: "Actor", sortable: true, render: (r) => r.performedBy || r.actor || r.username || "—" },
-    { key: "action", label: "Action", sortable: true, render: (r) => r.action || "—" },
-    { key: "tableName", label: "Entity / Table", render: (r) => r.tableName || r.entity || r.entityName || "—" },
-    { key: "recordId", label: "Record ID", render: (r) => r.recordId ?? r.id ?? "—" },
+    { key: "timestamp", label: "Timestamp", render: (r) => formatTimestamp(r.timestamp || r.createdAt) },
+    { key: "username", label: "Actor", render: (r) => r.username || r.actorName || "System" },
+    { key: "action", label: "Action", render: (r) => <strong>{r.action || "—"}</strong> },
+    { key: "entityType", label: "Entity", render: (r) => r.entityType || r.targetType || "—" },
+    { key: "details", label: "Details", render: (r) => r.details || r.description || "—" },
   ];
 
   return (
-    <div style={{ display: "grid", gap: 18 }}>
+    <div>
       <SaModuleHeader
-        title="Security & Access Overview"
-        subtitle="Account security status, privileged role visibility, and authentication audit events derived from verified APIs."
+        title="Security & Access / Session Management"
+        subtitle="Inspect active user sessions, enforce immediate JWT revocation, audit account protections, and monitor privileged accounts."
         actions={
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button type="button" className="sa-btn sa-btn-secondary" onClick={load} disabled={state.loading}>
-              {state.loading ? "Refreshing..." : "Refresh"}
+            <button
+              type="button"
+              className="sa-btn sa-btn-secondary"
+              disabled={directoryState.loading || sessionsState.loading}
+              onClick={handleRefreshAll}
+            >
+              {directoryState.loading || sessionsState.loading ? "Refreshing..." : "Refresh All"}
             </button>
             {typeof onNavigateModule === "function" && (
               <button
@@ -147,135 +521,482 @@ export default function SecurityModule({ onNavigateModule }) {
                 className="sa-btn sa-btn-secondary"
                 onClick={() => onNavigateModule("audit-logs")}
               >
-                Open Full Audit Logs
+                Full Audit Logs
               </button>
             )}
           </div>
         }
       />
 
-      <SaStateBanner
-        loading={state.loading}
-        integrationPending={primaryErrorRes?.integrationPending}
-        error={primaryErrorRes ? primaryErrorRes.error : ""}
-        endpoint={primaryErrorRes?.endpoint}
-        onRetry={load}
-      />
+      {actionBanner && (
+        <div
+          className={`sa-banner ${actionBanner.success ? "sa-banner-success" : "sa-banner-error"}`}
+          role="status"
+          style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}
+        >
+          <span>{actionBanner.message}</span>
+          <button
+            type="button"
+            className="sa-btn sa-btn-secondary"
+            style={{ padding: "3px 8px", fontSize: 12 }}
+            onClick={() => setActionBanner(null)}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
-      <div className="sa-kpi-grid" style={{ marginBottom: 0 }}>
-        <div className="sa-card">
-          <div className="sa-kpi-label">Total Users</div>
-          <div className="sa-kpi-value">{userSummary ? userSummary.total : "Unavailable"}</div>
-        </div>
-        <div className="sa-card">
-          <div className="sa-kpi-label">Active Accounts</div>
-          <div className="sa-kpi-value">{userSummary ? userSummary.active : "Unavailable"}</div>
-        </div>
-        <div className="sa-card">
-          <div className="sa-kpi-label">Inactive Accounts</div>
-          <div className="sa-kpi-value">{userSummary ? userSummary.inactive : "Unavailable"}</div>
-        </div>
-        <div className="sa-card">
-          <div className="sa-kpi-label">Privileged Accounts</div>
-          <div className="sa-kpi-value">{userSummary ? userSummary.privileged : "Unavailable"}</div>
-        </div>
-        <div className="sa-card">
-          <div className="sa-kpi-label">Audit Events ({auditScope})</div>
-          <div className="sa-kpi-value">{auditTotal !== null ? auditTotal : "Unavailable"}</div>
-        </div>
-        <div className="sa-card">
-          <div className="sa-kpi-label">Failed Login Attempts</div>
-          <div className="sa-kpi-value" style={{ fontSize: 16, color: "#94a3b8" }}>Unavailable</div>
-          <div style={{ fontSize: 11.5, color: "#64748b", marginTop: 4 }}>Backend dependency</div>
-        </div>
-        <div className="sa-card">
+      {directoryFailed && (
+        <SaStateBanner
+          loading={false}
+          error={directoryState.usersRes?.error}
+          endpoint={directoryState.usersRes?.endpoint}
+          onRetry={handleRefreshAll}
+        />
+      )}
+
+      {/* KPI Summary Cards */}
+      <div className="sa-kpi-grid" style={{ marginBottom: 18 }}>
+        <div className="sa-kpi-card">
           <div className="sa-kpi-label">Active Sessions</div>
-          <div className="sa-kpi-value" style={{ fontSize: 16, color: "#94a3b8" }}>Unavailable</div>
-          <div style={{ fontSize: 11.5, color: "#64748b", marginTop: 4 }}>Backend dependency</div>
+          <div className="sa-kpi-value">
+            {sessionsState.res?.success && activeSessionsCount !== null ? activeSessionsCount : "Unavailable"}
+          </div>
+          <div className="sa-kpi-sub">
+            {sessionsState.res?.success
+              ? `Revoked: ${revokedSessionsCount} · Expired: ${expiredSessionsCount}`
+              : "Session API unreachable"}
+          </div>
         </div>
-        <div className="sa-card">
-          <div className="sa-kpi-label">Locked Accounts</div>
-          <div className="sa-kpi-value" style={{ fontSize: 16, color: "#94a3b8" }}>Unavailable</div>
-          <div style={{ fontSize: 11.5, color: "#64748b", marginTop: 4 }}>Backend dependency</div>
+        <div className="sa-kpi-card">
+          <div className="sa-kpi-label">Total Users</div>
+          <div className="sa-kpi-value">{users.length}</div>
+          <div className="sa-kpi-sub">
+            Active: {activeUsersCount} · Inactive: {Math.max(0, users.length - activeUsersCount)}
+          </div>
+        </div>
+        <div className="sa-kpi-card">
+          <div className="sa-kpi-label">Privileged Accounts</div>
+          <div className="sa-kpi-value">{privilegedUsers.length}</div>
+          <div className="sa-kpi-sub">SuperAdmin, OrgAdmin & RestaurantAdmin</div>
+        </div>
+        <div className="sa-kpi-card">
+          <div className="sa-kpi-label">Failed Staff Logins</div>
+          <div className="sa-kpi-value">Unavailable</div>
+          <div className="sa-kpi-sub">Staff login-attempt counter not yet implemented</div>
+        </div>
+        <div className="sa-kpi-card">
+          <div className="sa-kpi-label">Locked Staff Accounts</div>
+          <div className="sa-kpi-value">Unavailable</div>
+          <div className="sa-kpi-sub">Customer lockout active; staff lockout pending</div>
         </div>
       </div>
 
-      <section className="sa-card" aria-label="Backend-dependent security capabilities">
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
-          <strong style={{ fontSize: 15 }}>Security Capabilities Status</strong>
-          <span className="sa-badge sa-badge-pending">Backend Dependencies Documented</span>
+      {/* Honest Security Capabilities Audit */}
+      <section className="sa-card" style={{ marginBottom: 18 }} aria-label="Account security audit">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+          <div>
+            <strong style={{ fontSize: 15 }}>Account Security Capabilities Audit</strong>
+            <div style={{ fontSize: 12.5, color: "#94a3b8" }}>
+              Verified server-side security controls and documented dependencies across the authentication pipeline.
+            </div>
+          </div>
         </div>
-        <div style={{ display: "grid", gap: 8, fontSize: 13 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-            <span><strong>Password Reset (`PUT /api/v1/users/&#123;id&#125;/password`):</strong> Integrated in Admins &amp; Users</span>
-            <SaStatusBadge status="Active" />
+        <div className="sa-grid-2">
+          {SECURITY_AUDIT_MATRIX.map((cap) => (
+            <div
+              key={cap.key}
+              style={{
+                padding: "10px 12px",
+                borderRadius: 10,
+                background: "rgba(15, 23, 42, 0.55)",
+                border: "1px solid rgba(148, 163, 184, 0.16)",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "flex-start",
+                gap: 10,
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 700, fontSize: 13.5 }}>{cap.name}</div>
+                <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 3, lineHeight: 1.45 }}>{cap.detail}</div>
+              </div>
+              <span className={`sa-badge ${getAuditBadgeVariant(cap.status)}`} style={{ flexShrink: 0 }}>
+                {cap.status}
+              </span>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Active & Historical User Sessions */}
+      <section className="sa-card" style={{ marginBottom: 18 }} aria-label="User sessions management">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 14 }}>
+          <div>
+            <strong style={{ fontSize: 15.5 }}>User Sessions & Live JWT Revocation</strong>
+            <div style={{ fontSize: 12.5, color: "#94a3b8" }}>
+              Revoking a session immediately invalidates its JWT (sid claim) across protected APIs.
+            </div>
           </div>
-          <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-            <span><strong>Login History (IP, Device, Browser, Failure Reason):</strong> Requires dedicated auth log endpoint</span>
-            <SaStatusBadge status="Unavailable" />
+
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <select
+              className="sa-select"
+              aria-label="Select user to revoke all sessions"
+              value={selectedBulkUserId}
+              onChange={(e) => setSelectedBulkUserId(e.target.value)}
+              style={{ minWidth: 210 }}
+            >
+              <option value="">Select user for bulk revoke...</option>
+              {users.map((u) => (
+                <option key={u.userId} value={String(u.userId)}>
+                  @{u.username} ({u.roleName})
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="sa-btn sa-btn-danger"
+              disabled={!selectedBulkUserId || busy}
+              onClick={handleBulkUserSelectRevoke}
+            >
+              Revoke All Sessions for User
+            </button>
           </div>
-          <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-            <span><strong>Failed Login Attempts &amp; Account Lock/Unlock:</strong> Requires backend lockout API</span>
-            <SaStatusBadge status="Unavailable" />
-          </div>
-          <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-            <span><strong>Active Sessions &amp; Session Revocation:</strong> Requires backend session store &amp; revoke API</span>
-            <SaStatusBadge status="Unavailable" />
+        </div>
+
+        {/* Filter Bar */}
+        <form
+          onSubmit={handleSearchSubmit}
+          className="sa-filter-bar"
+          style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 12 }}
+        >
+          <input
+            type="search"
+            className="sa-input"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder="Search username, email, IP, device, key prefix..."
+            aria-label="Search sessions"
+            style={{ minWidth: 230, flex: "1 1 230px" }}
+          />
+          <button type="submit" className="sa-btn sa-btn-secondary">
+            Search
+          </button>
+
+          <select
+            className="sa-select"
+            aria-label="Filter sessions by status"
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="all">All States</option>
+            <option value="Active">Active</option>
+            <option value="Revoked">Revoked</option>
+            <option value="Expired">Expired</option>
+          </select>
+
+          <select
+            className="sa-select"
+            aria-label="Filter sessions by user"
+            value={userFilter}
+            onChange={(e) => {
+              setUserFilter(e.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="all">All Users</option>
+            {users.map((u) => (
+              <option key={u.userId} value={String(u.userId)}>
+                @{u.username} ({u.roleName})
+              </option>
+            ))}
+          </select>
+
+          <select
+            className="sa-select"
+            aria-label="Filter sessions by organization"
+            value={orgFilter}
+            onChange={(e) => {
+              setOrgFilter(e.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="all">All Organizations</option>
+            {orgOptions.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name}
+              </option>
+            ))}
+          </select>
+
+          <SaDateRangeFilter
+            preset={dateRange.preset}
+            startDate={dateRange.startDate}
+            endDate={dateRange.endDate}
+            onChange={(next) => {
+              setDateRange(next);
+              setPage(1);
+            }}
+            ariaLabel="Filter sessions by activity date"
+          />
+
+          <button type="button" className="sa-btn sa-btn-secondary" onClick={handleClearFilters}>
+            Clear Filters
+          </button>
+        </form>
+
+        {sessionsState.res && !sessionsState.res.success && (
+          <SaStateBanner
+            loading={false}
+            integrationPending={sessionsState.res.integrationPending}
+            error={sessionsState.res.error}
+            endpoint={sessionsState.res.endpoint}
+            onRetry={loadSessions}
+          />
+        )}
+
+        <SaDataTable
+          columns={sessionColumns}
+          rows={sessions}
+          loading={sessionsState.loading}
+          rowKey={(r) => r.id}
+          emptyMessage="No user sessions matched the selected filters."
+        />
+
+        <div className="sa-pagination" style={{ marginTop: 10 }}>
+          <span>
+            Showing {sessions.length} of {totalSessions} session(s) (Page {page} of {totalPages})
+          </span>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <select
+              className="sa-select"
+              aria-label="Sessions per page"
+              value={pageSize}
+              onChange={(e) => {
+                setPageSize(Number(e.target.value));
+                setPage(1);
+              }}
+              style={{ minHeight: 34, padding: "4px 8px", fontSize: 12.5 }}
+            >
+              {[10, 15, 25, 50].map((sz) => (
+                <option key={sz} value={sz}>
+                  {sz} / page
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="sa-btn sa-btn-secondary"
+              disabled={page <= 1 || sessionsState.loading}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              className="sa-btn sa-btn-secondary"
+              disabled={page >= totalPages || sessionsState.loading}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            >
+              Next
+            </button>
           </div>
         </div>
       </section>
 
-      <section style={{ display: "grid", gap: 10 }} aria-label="Privileged user accounts">
-        <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>Privileged Accounts</h2>
+      {/* Privileged Accounts Table */}
+      <section className="sa-card" style={{ marginBottom: 18 }} aria-label="Privileged accounts">
+        <div style={{ marginBottom: 10 }}>
+          <strong style={{ fontSize: 15 }}>Privileged Accounts ({privilegedUsers.length})</strong>
+          <div style={{ fontSize: 12.5, color: "#94a3b8" }}>
+            Platform Super Admin, Organization Admin, and Restaurant Admin identities.
+          </div>
+        </div>
         <SaDataTable
           columns={privilegedColumns}
           rows={privilegedUsers}
-          rowKey={(u) => u.id || u.userId || u.username}
-          searchPlaceholder="Search privileged users..."
-          filters={
-            <select
-              className="sa-select"
-              value={privRoleFilter}
-              onChange={(e) => setPrivRoleFilter(e.target.value)}
-              aria-label="Filter privileged accounts by role"
-            >
-              <option value="all">All Privileged Roles</option>
-              <option value="platformsuperadmin">PlatformSuperAdmin</option>
-              <option value="restaurantowner">RestaurantOwner</option>
-              <option value="restaurantadmin">RestaurantAdmin</option>
-              <option value="admin">Admin</option>
-              <option value="branchmanager">BranchManager</option>
-            </select>
-          }
+          loading={directoryState.loading}
+          rowKey={(r) => r.userId}
+          emptyMessage="No privileged accounts returned."
         />
       </section>
 
-      <section style={{ display: "grid", gap: 10 }} aria-label="Security audit events">
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>Security-Related Audit Events (/api/v1/audit/logs)</h2>
-          <span style={{ fontSize: 12, color: "#94a3b8" }}>
-            Audit trail entries only; IP, browser, and failed-login details are not emitted by the backend.
-          </span>
+      {/* Security-Related Audit Events */}
+      <section className="sa-card" aria-label="Security audit events">
+        <div style={{ marginBottom: 10 }}>
+          <strong style={{ fontSize: 15 }}>Recent Platform Security & Audit Events</strong>
+          <div style={{ fontSize: 12.5, color: "#94a3b8" }}>
+            Latest administrative actions, session revocations, and password changes recorded in audit_logs.
+          </div>
         </div>
         <SaDataTable
           columns={auditColumns}
-          rows={auditRows}
-          searchPlaceholder="Search audit actor or entity..."
-          filters={
-            <select
-              className="sa-select"
-              value={auditScope}
-              onChange={(e) => setAuditScope(e.target.value)}
-              aria-label="Filter security audit scope"
-            >
-              <option value="LOGIN">Action: LOGIN</option>
-              <option value="role_permissions">Table: role_permissions</option>
-              <option value="users">Table: users</option>
-              <option value="platform_settings">Table: platform_settings</option>
-            </select>
-          }
+          rows={auditLogs}
+          loading={directoryState.loading}
+          rowKey={(r, idx) => r.auditLogId || r.id || idx}
+          emptyMessage="No audit log events available."
         />
       </section>
+
+      {/* Session Details Modal */}
+      <SaModal
+        isOpen={detailModalOpen}
+        title="Session Details"
+        subtitle={
+          detailState.session
+            ? `Session #${detailState.session.id} · @${detailState.session.username}`
+            : undefined
+        }
+        onClose={() => {
+          if (!busy) setDetailModalOpen(false);
+        }}
+      >
+        {detailState.loading && <div className="sa-banner sa-banner-neutral">Loading session metadata...</div>}
+        {!detailState.loading && detailState.res && !detailState.res.success && (
+          <SaStateBanner
+            loading={false}
+            integrationPending={detailState.res.integrationPending}
+            error={detailState.res.error}
+            endpoint={detailState.res.endpoint}
+          />
+        )}
+        {detailState.session && (
+          <div style={{ display: "grid", gap: 12 }}>
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <SaStatusBadge status={getSessionBadgeStatus(detailState.session.status)} />
+              <span className="sa-badge sa-badge-neutral">{detailState.session.roleName || "Unknown Role"}</span>
+              {detailState.session.isCurrentSession && (
+                <span className="sa-badge sa-badge-active">Current Session</span>
+              )}
+            </div>
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                gap: 10,
+                fontSize: 13,
+                padding: 12,
+                borderRadius: 10,
+                background: "rgba(15, 23, 42, 0.55)",
+                border: "1px solid rgba(148, 163, 184, 0.16)",
+              }}
+            >
+              <div>
+                <strong>User:</strong> {detailState.session.fullName || detailState.session.username} (@
+                {detailState.session.username})
+              </div>
+              <div>
+                <strong>Email:</strong> {detailState.session.email || "—"}
+              </div>
+              <div>
+                <strong>Organization:</strong> {detailState.session.organizationName || "Platform / Global"}
+              </div>
+              <div>
+                <strong>Session Key Prefix:</strong> <code>{detailState.session.sessionKeyPrefix || "—"}</code>
+              </div>
+              <div>
+                <strong>Device / Browser:</strong> {detailState.session.deviceSummary || "Unknown Client"}
+              </div>
+              <div>
+                <strong>IP Address:</strong> {detailState.session.ipAddress || "Not recorded"}
+              </div>
+              <div>
+                <strong>Created:</strong> {formatTimestamp(detailState.session.createdAt)}
+              </div>
+              <div>
+                <strong>Last Activity:</strong> {formatTimestamp(detailState.session.lastActivityAt)}
+              </div>
+              <div>
+                <strong>Expires At:</strong> {formatTimestamp(detailState.session.expiresAt)}
+              </div>
+              <div>
+                <strong>Revoked At:</strong> {formatTimestamp(detailState.session.revokedAt)}
+              </div>
+              <div>
+                <strong>Revoked By:</strong> {detailState.session.revokedByUsername || "—"}
+              </div>
+              <div>
+                <strong>Revocation Reason:</strong> {detailState.session.revocationReason || "—"}
+              </div>
+            </div>
+
+            {detailState.session.userAgent && (
+              <div style={{ fontSize: 12, color: "#94a3b8", wordBreak: "break-word" }}>
+                <strong>User-Agent:</strong> {detailState.session.userAgent}
+              </div>
+            )}
+
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, flexWrap: "wrap" }}>
+              {detailState.session.status === "Active" && (
+                <button
+                  type="button"
+                  className="sa-btn sa-btn-danger"
+                  disabled={busy}
+                  onClick={() => setRevokeTarget(detailState.session)}
+                >
+                  Revoke This Session
+                </button>
+              )}
+              <button
+                type="button"
+                className="sa-btn sa-btn-secondary"
+                disabled={busy}
+                onClick={() =>
+                  setRevokeAllTarget({
+                    userId: detailState.session.userId,
+                    username: detailState.session.username || `User #${detailState.session.userId}`,
+                  })
+                }
+              >
+                Revoke All Sessions for User
+              </button>
+            </div>
+          </div>
+        )}
+      </SaModal>
+
+      {/* Individual Session Revocation Dialog */}
+      <SaConfirmDialog
+        isOpen={Boolean(revokeTarget)}
+        title="Revoke User Session"
+        message={
+          revokeTarget
+            ? `Revoke session #${revokeTarget.id} for "@${revokeTarget.username}" (${revokeTarget.deviceSummary || "Unknown Client"})? The session JWT will immediately stop being accepted on all protected endpoints.`
+            : ""
+        }
+        confirmLabel="Revoke Session"
+        danger
+        requireReason
+        busy={busy}
+        onCancel={() => {
+          if (!busy) setRevokeTarget(null);
+        }}
+        onConfirm={handleConfirmRevokeSession}
+      />
+
+      {/* Bulk User Session Revocation Dialog */}
+      <SaConfirmDialog
+        isOpen={Boolean(revokeAllTarget)}
+        title="Revoke All Active User Sessions"
+        message={
+          revokeAllTarget
+            ? `Revoke all active sessions for "@${revokeAllTarget.username}" (excluding your own current Super Admin session if applicable)? Existing tokens for this user will immediately fail server-side authentication.`
+            : ""
+        }
+        confirmLabel="Revoke All Sessions"
+        danger
+        requireReason
+        busy={busy}
+        onCancel={() => {
+          if (!busy) setRevokeAllTarget(null);
+        }}
+        onConfirm={handleConfirmRevokeUserSessions}
+      />
     </div>
   );
 }

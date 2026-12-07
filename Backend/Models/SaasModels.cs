@@ -875,3 +875,77 @@ public class PlatformNotification
 
     public Organization? Organization { get; set; }
 }
+
+[Table("user_sessions")]
+public class UserSession
+{
+    [Key]
+    [Column("user_session_id")]
+    public long UserSessionId { get; set; }
+
+    [Required]
+    [MaxLength(64)]
+    [Column("session_key")]
+    public string SessionKey { get; set; } = string.Empty;
+
+    [Required]
+    [Column("user_id")]
+    public long UserId { get; set; }
+
+    [Column("organization_id")]
+    public long? OrganizationId { get; set; }
+
+    [Column("restaurant_id")]
+    public long? RestaurantId { get; set; }
+
+    [Column("branch_id")]
+    public long? BranchId { get; set; }
+
+    [Required]
+    [MaxLength(60)]
+    [Column("role_name")]
+    public string RoleName { get; set; } = string.Empty;
+
+    [MaxLength(64)]
+    [Column("ip_address")]
+    public string? IpAddress { get; set; }
+
+    [MaxLength(512)]
+    [Column("user_agent")]
+    public string? UserAgent { get; set; }
+
+    [MaxLength(160)]
+    [Column("device_summary")]
+    public string? DeviceSummary { get; set; }
+
+    [Required]
+    [MaxLength(20)]
+    [Column("status")]
+    public string Status { get; set; } = "Active";
+
+    [Column("created_at")]
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    [Column("last_activity_at")]
+    public DateTime LastActivityAt { get; set; } = DateTime.UtcNow;
+
+    [Column("expires_at")]
+    public DateTime ExpiresAt { get; set; }
+
+    [Column("revoked_at")]
+    public DateTime? RevokedAt { get; set; }
+
+    [Column("revoked_by_user_id")]
+    public long? RevokedByUserId { get; set; }
+
+    [MaxLength(500)]
+    [Column("revocation_reason")]
+    public string? RevocationReason { get; set; }
+
+    [Column("updated_at")]
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+
+    public User? User { get; set; }
+    public Organization? Organization { get; set; }
+    public User? RevokedByUser { get; set; }
+}

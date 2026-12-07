@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using HMS.Data;
 using HMS.DTOs;
 using HMS.Middleware;
 using HMS.Services;
@@ -19,17 +20,20 @@ public class AuthController : ControllerBase
     private readonly LoginManagementService _loginManagementService;
     private readonly CustomerAuthService _customerAuthService;
     private readonly ILogger<AuthController> _logger;
+    private readonly AppDbContext? _dbContext;
 
     public AuthController(
         AuthService authService,
         LoginManagementService loginManagementService,
         CustomerAuthService customerAuthService,
-        ILogger<AuthController> logger)
+        ILogger<AuthController> logger,
+        AppDbContext? dbContext = null)
     {
         _authService = authService;
         _loginManagementService = loginManagementService;
         _customerAuthService = customerAuthService;
         _logger = logger;
+        _dbContext = dbContext;
     }
 
     // ============================================================
@@ -76,7 +80,7 @@ public class AuthController : ControllerBase
         [FromBody] LoginRequestDto request)
     {
         var result =
-            await _authService.LoginAsync(request);
+            await _authService.LoginAsync(request, GetClientIp(), GetUserAgent());
 
         if (!result.Success)
         {
@@ -87,8 +91,27 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("logout")]
-    public IActionResult Logout()
+    public async Task<IActionResult> Logout()
     {
+        if (_dbContext != null && User?.Identity?.IsAuthenticated == true)
+        {
+            string? sid = User.FindFirstValue("sid");
+            string? rawUid = User.FindFirstValue("userId")
+                ?? User.FindFirstValue(ClaimTypes.NameIdentifier)
+                ?? User.FindFirstValue("sub");
+            long? userId = long.TryParse(rawUid, out long uid) && uid > 0 ? uid : null;
+
+            if (!string.IsNullOrWhiteSpace(sid))
+            {
+                await SessionSecurityService.RevokeSessionByKeyAsync(
+                    _dbContext,
+                    sid,
+                    userId,
+                    userId,
+                    "User logout");
+            }
+        }
+
         return Ok(new { success = true, message = "Logged out successfully." });
     }
 
