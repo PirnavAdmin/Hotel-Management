@@ -1,5 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { apiGetSubscriptions, apiUpdateTenantSubscription } from "../../api/superAdminApi";
+import {
+  apiGetCustomPricing,
+  apiGetSubscriptions,
+  apiGetTenants,
+  apiSaveCustomPricing,
+  apiSetCustomPricingStatus,
+  apiUpdateCustomPricing,
+  apiUpdateTenantSubscription,
+} from "../../api/superAdminApi";
 import SaDateRangeFilter from "../../components/superadmin/SaDateRangeFilter";
 import { downloadCsv, filterRowsByDateRange, toLocalYmd } from "../../utils/superAdminExport";
 import {
@@ -47,9 +55,21 @@ const STATIC_PLAN_REFERENCE = [
   },
 ];
 
+const EMPTY_CUSTOM_QUOTE = {
+  organizationId: "",
+  planKey: "custom",
+  monthlyPriceInr: "",
+  annualPriceInr: "",
+  branchLimit: "1",
+  userLimit: "15",
+  features: "",
+  internalNotes: "",
+};
+
 export default function SubscriptionsModule({ focusContext = null, onClearFocus, onNavigateModule }) {
   const [state, setState] = useState({ loading: true, res: null });
-  const [customPricingState, setCustomPricingState] = useState({ loading: false, res: null });
+  const [customPricingState, setCustomPricingState] = useState({ loading: true, res: null });
+  const [organizationsState, setOrganizationsState] = useState({ loading: true, res: null });
   const [calcBranches, setCalcBranches] = useState(1);
   const [calcUsers, setCalcUsers] = useState(15);
   const [calcCycle, setCalcCycle] = useState("monthly");
@@ -65,6 +85,11 @@ export default function SubscriptionsModule({ focusContext = null, onClearFocus,
   const [busy, setBusy] = useState(false);
   const [customQuoteBusy, setCustomQuoteBusy] = useState(false);
   const [customActionBanner, setCustomActionBanner] = useState(null);
+  const [customQuoteModalOpen, setCustomQuoteModalOpen] = useState(false);
+  const [editingCustomQuote, setEditingCustomQuote] = useState(null);
+  const [customQuoteForm, setCustomQuoteForm] = useState(EMPTY_CUSTOM_QUOTE);
+  const [customQuoteErrors, setCustomQuoteErrors] = useState({});
+  const [customStatusTarget, setCustomStatusTarget] = useState(null);
 
   const load = useCallback(async () => {
     setState((s) => ({ ...s, loading: true }));
@@ -72,9 +97,23 @@ export default function SubscriptionsModule({ focusContext = null, onClearFocus,
     setState({ loading: false, res });
   }, []);
 
+  const loadCustomPricing = useCallback(async () => {
+    setCustomPricingState((s) => ({ ...s, loading: true }));
+    const res = await apiGetCustomPricing();
+    setCustomPricingState({ loading: false, res });
+  }, []);
+
+  const loadOrganizations = useCallback(async () => {
+    setOrganizationsState((s) => ({ ...s, loading: true }));
+    const res = await apiGetTenants({ status: "all" });
+    setOrganizationsState({ loading: false, res });
+  }, []);
+
   useEffect(() => {
     load();
-  }, [load]);
+    loadCustomPricing();
+    loadOrganizations();
+  }, [load, loadCustomPricing, loadOrganizations]);
 
   const rawRows = useMemo(
     () =>
@@ -95,6 +134,16 @@ export default function SubscriptionsModule({ focusContext = null, onClearFocus,
           : [],
     [customPricingState.res]
   );
+
+  const organizations = Array.isArray(organizationsState.res?.data)
+    ? organizationsState.res.data
+    : Array.isArray(organizationsState.res?.data?.items)
+      ? organizationsState.res.data.items
+      : [];
+  const organizationError =
+    organizationsState.res && !organizationsState.res.success
+      ? organizationsState.res.error || "Organizations could not be loaded."
+      : "";
 
   const filteredRows = useMemo(() => {
     const byStatus = rawRows.filter((r) => {
@@ -271,7 +320,7 @@ export default function SubscriptionsModule({ focusContext = null, onClearFocus,
       if (res.success) {
         setCustomQuoteModalOpen(false);
         setEditingCustomQuote(null);
-        await load();
+        await Promise.all([load(), loadCustomPricing()]);
       }
     } finally {
       setCustomQuoteBusy(false);
@@ -290,7 +339,7 @@ export default function SubscriptionsModule({ focusContext = null, onClearFocus,
       });
       setCustomStatusTarget(null);
       if (res.success) {
-        await load();
+        await Promise.all([load(), loadCustomPricing()]);
       }
     } finally {
       setCustomQuoteBusy(false);
@@ -502,7 +551,7 @@ export default function SubscriptionsModule({ focusContext = null, onClearFocus,
           integrationPending={customPricingState.res?.integrationPending}
           error={customPricingState.res && !customPricingState.res.success ? customPricingState.res.error : ""}
           endpoint={customPricingState.res?.endpoint}
-          onRetry={load}
+          onRetry={loadCustomPricing}
         />
         {!customPricingState.loading && customPricingState.res?.success && (
           <SaDataTable

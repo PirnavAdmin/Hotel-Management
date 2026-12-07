@@ -42,7 +42,8 @@ test.describe("1. Environment-independent tests", () => {
       await expect(page.locator("input:visible").first()).toBeVisible();
     }
     await page.goto("/super-admin/dashboard");
-    await expect(page.getByText(/Backend PlatformSuperAdmin Claim Required/i)).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Super Admin Sign In" })).toBeVisible();
+    await expect(page.locator("#sa-login-username")).toBeVisible();
   });
 });
 

@@ -295,9 +295,17 @@ test.describe("Phase 3.43 – Super Admin Portal QA", () => {
 
     await expect(page.getByRole("heading", { name: "Platform Dashboard" })).toBeVisible();
 
+    await page.setViewportSize({ width: 390, height: 844 });
+    const sidebarToggle = page.getByRole("button", { name: "Open sidebar" });
+    await sidebarToggle.click();
+    await expect(page.getByRole("button", { name: "Close sidebar" })).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "Open sidebar" })).toHaveAttribute("aria-expanded", "false");
+    await page.setViewportSize({ width: 1366, height: 768 });
+
     const navChecks = [
       ["Tenants", "Tenant Management"],
-      ["Restaurants & Brands", "Restaurants & Brands (Read-Only)"],
+      ["Restaurants & Brands", "Restaurants & Brands"],
       ["Registrations", "Restaurant Registration Approvals"],
       ["Demo Requests", "Demo Requests"],
       ["Admins & Users", "Admin & User Management"],
@@ -306,7 +314,7 @@ test.describe("Phase 3.43 – Super Admin Portal QA", () => {
       ["Subscriptions", "Subscription Management"],
       ["SaaS Billing", "SaaS Billing Management"],
       ["Audit Logs", "Platform Audit Logs"],
-      ["Security & Access", "Security & Access Overview"],
+      ["Security & Access", "Security & Access / Session Management"],
       ["Notifications & Alerts", "Notifications & Platform Alerts"],
       ["System Health", "System Health & Monitoring"],
       ["Support", "Support Management"],
@@ -318,10 +326,18 @@ test.describe("Phase 3.43 – Super Admin Portal QA", () => {
       await expect(page.getByRole("heading", { name: heading })).toBeVisible();
     }
 
-    // Verify System Health manual check updates timestamp and keeps Database Unavailable
+    // Verify the subscriptions custom quote editor renders its form.
+    await page.getByRole("navigation", { name: "Super Admin modules" }).getByRole("button", { name: "Subscriptions", exact: true }).click();
+    await page.getByRole("button", { name: "Create Quote" }).click();
+    const quoteDialog = page.getByRole("dialog");
+    await expect(quoteDialog).toBeVisible();
+    await expect(quoteDialog.locator("#sa-custom-org")).toBeVisible();
+    await quoteDialog.getByRole("button", { name: "Cancel" }).click();
+
+    // Verify the current health endpoint reports its live API status.
     await page.getByRole("navigation", { name: "Super Admin modules" }).getByRole("button", { name: "System Health", exact: true }).click();
     await page.getByRole("button", { name: "Refresh Health" }).click();
-    await expect(page.getByText("Database connectivity monitoring is unavailable through the current API.")).toBeVisible();
+    await expect(page.getByText(/Live Backend Health Connected/i)).toBeVisible();
 
     // Verify Billing separates Total Billed (7498) vs Collected Revenue Paid Only (4999)
     await page.getByRole("navigation", { name: "Super Admin modules" }).getByRole("button", { name: "SaaS Billing", exact: true }).click();

@@ -106,19 +106,15 @@ test.describe("Phase 3.14 – Restaurant SaaS & POS Frontend Browser QA", () => 
     await navToggle.click();
     await expect(page.getByRole("button", { name: "Close navigation menu" })).toHaveAttribute("aria-expanded", "true");
 
-    // Mobile sidebar drawer + Escape key on Super Admin (390x844)
+    // Super Admin remains on its sign-in gate until authenticated.
     await page.goto("/super-admin/dashboard");
-    const saToggle = page.getByRole("button", { name: "Open sidebar" });
-    await saToggle.click();
-    await expect(page.getByRole("button", { name: "Close sidebar" })).toHaveAttribute("aria-expanded", "true");
-    await page.screenshot({ path: "e2e/screenshots/super-admin-mobile.png", fullPage: false });
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("button", { name: "Open sidebar" })).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByRole("heading", { name: "Super Admin Sign In" })).toBeVisible();
+    await expect(page.locator("#sa-login-username")).toBeVisible();
 
     expect(pageErrors).toEqual([]);
   });
 
-  test("Super Admin 11 modules render, support Escape-key modal dismissal, and preserve Integration Pending", async ({ page }) => {
+  test("Super Admin deep links stay behind the dedicated sign-in gate", async ({ page }) => {
     const pageErrors = [];
     page.on("pageerror", (err) => pageErrors.push(err.message));
 
@@ -126,47 +122,10 @@ test.describe("Phase 3.14 – Restaurant SaaS & POS Frontend Browser QA", () => 
 
     for (const mod of SUPER_ADMIN_ROUTES) {
       await page.goto(mod.path);
-      await expect(page.getByRole("heading", { level: 1, name: mod.heading })).toBeVisible();
-      await expect(page.getByText(/Backend PlatformSuperAdmin Claim Required/i)).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Super Admin Sign In" })).toBeVisible();
+      await expect(page.locator("#sa-login-username")).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: mod.heading })).toHaveCount(0);
     }
-
-    // Modal Escape dismissal & focus restoration on Tenants
-    await page.goto("/super-admin/tenants");
-    const wizardBtn = page.getByRole("button", { name: "+ Create Tenant Wizard" });
-    await wizardBtn.click();
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(dialog).toHaveCount(0);
-    await expect(wizardBtn).toBeFocused();
-
-    await page.screenshot({ path: "e2e/screenshots/super-admin-tenants.png", fullPage: false });
-
-    // Dashboard analytics cards, refresh, and 7-viewport responsive overflow check
-    await page.goto("/super-admin/dashboard");
-    await expect(page.getByRole("region", { name: /Monthly recurring revenue and tenant growth analytics/i })).toBeVisible();
-    await expect(page.getByRole("region", { name: /Approval pipeline visualization/i })).toBeVisible();
-    await expect(page.getByRole("region", { name: /Recent platform activities/i })).toBeVisible();
-    await page.getByRole("button", { name: /Refresh/i }).click();
-
-    for (const vp of [
-      { width: 1920, height: 1080 },
-      { width: 1440, height: 900 },
-      { width: 1366, height: 768 },
-      { width: 1024, height: 768 },
-      { width: 768, height: 1024 },
-      { width: 390, height: 844 },
-      { width: 360, height: 800 },
-    ]) {
-      await page.setViewportSize(vp);
-      const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
-      expect(overflow, `Super Admin overflow at ${vp.width}x${vp.height}`).toBe(false);
-    }
-
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.screenshot({ path: "e2e/screenshots/super-admin-dashboard-desktop.png", fullPage: false });
-    await page.setViewportSize({ width: 360, height: 800 });
-    await page.screenshot({ path: "e2e/screenshots/super-admin-dashboard-mobile.png", fullPage: false });
 
     expect(pageErrors).toEqual([]);
   });

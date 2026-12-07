@@ -883,6 +883,9 @@ export function App() {
   const [tablesReadyForSync, setTablesReadyForSync] = useState(false);
   const replaceCachedTableOrdersRef = useRef(false);
   const tableRefreshGenerationRef = useRef(0);
+  const workspaceDataLoadStartedRef = useRef(false);
+  const inventoryPurchasesLoadStartedRef = useRef(false);
+  const salaryPaymentsLoadStartedRef = useRef(false);
   const tableUpdateSequencesRef = useRef(new Map());
   const tableUpdateQueuesRef = useRef(new Map());
   const settledOrderIdsRef = useRef((() => {
@@ -1064,8 +1067,32 @@ export function App() {
   const isSuperAdminRoute =
     location.pathname === "/super-admin" || location.pathname.startsWith("/super-admin/");
 
+  const authenticatedWorkspaceSessionKey = (() => {
+    const sessionKey = {
+      "/": "avsr_pos_session",
+      "/pos": "avsr_pos_session",
+      "/staff": "avsr_pos_session",
+      "/kot": "avsr_kot_session",
+      "/admin": "avsr_admin_session",
+    }[location.pathname];
+    if (!sessionKey) return "";
+
+    try {
+      const token = localStorage.getItem("avsr_jwt_token") || "";
+      const savedSession = localStorage.getItem(sessionKey) || sessionStorage.getItem(sessionKey);
+      return token && !isTokenExpired(token) && savedSession && JSON.parse(savedSession)
+        ? `${sessionKey}:${token}`
+        : "";
+    } catch {
+      return "";
+    }
+  })();
+
   // ── Live Backend Integration Hook ──────────────────────────────
   useEffect(() => {
+    if (!authenticatedWorkspaceSessionKey || workspaceDataLoadStartedRef.current === authenticatedWorkspaceSessionKey) return;
+    workspaceDataLoadStartedRef.current = authenticatedWorkspaceSessionKey;
+
     // 1. Load live tables from backend API, preserving initial data and deletions
     const loadLiveTables = async () => {
       const requestGeneration = tableRefreshGenerationRef.current;
@@ -1295,10 +1322,12 @@ export function App() {
         setPastOrders((current) => mergeSettledOrders(current, records));
       }
     }).catch(() => {});
-  }, []);
+  }, [authenticatedWorkspaceSessionKey]);
 
   useEffect(() => {
-    let cancelled = false;
+    if (!authenticatedWorkspaceSessionKey || inventoryPurchasesLoadStartedRef.current === authenticatedWorkspaceSessionKey) return;
+    inventoryPurchasesLoadStartedRef.current = authenticatedWorkspaceSessionKey;
+
     const loadInventoryPurchases = async () => {
       try {
         const response = await apiGetInventoryPurchases();
@@ -1310,12 +1339,10 @@ export function App() {
         if (!response?.success || !rows) {
           throw new Error(response?.error || "Inventory purchase records could not be loaded.");
         }
-        if (cancelled) return;
         inventoryPurchasesApiLoadedRef.current = true;
         setInventoryPurchasesApiLoaded(true);
         setInventoryPurchases(rows.map(normalizeInventoryPurchase));
       } catch (error) {
-        if (cancelled) return;
         console.warn("[Inventory] Failed to load purchase records from the API:", error);
         inventoryPurchasesApiLoadedRef.current = true;
         setInventoryPurchasesApiLoaded(true);
@@ -1323,10 +1350,7 @@ export function App() {
       }
     };
     loadInventoryPurchases();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  }, [authenticatedWorkspaceSessionKey]);
 
   // ── Authentication sessions per route ────────────────────────────────
   // Each route has its own session key so POS, KOT and Admin can be
@@ -1348,8 +1372,7 @@ export function App() {
   const [kotSession, setKotSession] = useState(null);
   const [adminSession, setAdminSession] = useState(null);
   // Dedicated customer digital menu routes (QR Code scan routes).
-  // The root path ("/") is the official Staff / POS landing and login portal.
-  // The digital menu is strictly reserved for customers scanning table QR codes (/menu).
+  // The root path ("/") is the public SaaS landing; digital menus use explicit customer routes.
   const customerMenuRoutes = [
     "/menu",
     "/digital-menu",
@@ -1571,15 +1594,15 @@ export function App() {
     };
   }, [navigate]);
 
-  // A protected workspace URL without a valid restored session must land on
+  // Operational workspace URLs without a valid restored session must land on
   // the shared staff login page, including when reached through browser Back.
+  // Super Admin owns a separate sign-in gate inside its portal.
   useEffect(() => {
     if (authRestorePending) return;
     const protectedRouteWithoutSession =
       (isAdminRoute && !adminSession) ||
       (isKotRoute && !kotSession) ||
-      (isPosLoginRoute && !posSession) ||
-      (isSuperAdminRoute && !(adminSession || posSession || kotSession));
+      (isPosLoginRoute && !posSession);
     if (protectedRouteWithoutSession && location.pathname !== "/login") {
       navigate("/login", { replace: true });
     }
@@ -1596,7 +1619,9 @@ export function App() {
   const [reprintReceiptData, setReprintReceiptData] = useState(null);
 
   useEffect(() => {
-    let cancelled = false;
+    if (!authenticatedWorkspaceSessionKey || salaryPaymentsLoadStartedRef.current === authenticatedWorkspaceSessionKey) return;
+    salaryPaymentsLoadStartedRef.current = authenticatedWorkspaceSessionKey;
+
     const loadSalaryPayments = async () => {
       try {
         const response = await apiGetSalaryPayments();
@@ -1608,12 +1633,10 @@ export function App() {
         if (!response?.success || !rows) {
           throw new Error(response?.error || "Salary payment records could not be loaded.");
         }
-        if (cancelled) return;
         salaryPaymentsApiLoadedRef.current = true;
         setSalaryPaymentsApiLoaded(true);
         setSalaryPayments(rows.map(normalizeSalaryPayment));
       } catch (error) {
-        if (cancelled) return;
         console.warn("[Payroll] Failed to load salary payments from the API:", error);
         salaryPaymentsApiLoadedRef.current = true;
         setSalaryPaymentsApiLoaded(true);
@@ -1621,10 +1644,7 @@ export function App() {
       }
     };
     loadSalaryPayments();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  }, [authenticatedWorkspaceSessionKey]);
 
   // ── Kitchen Real-Time Notifications System ───────────────────
   const STORAGE_KEY_KITCHEN_NOTIFICATIONS = "avsr_kitchen_notifications";
@@ -2682,6 +2702,8 @@ export function App() {
   // ── Table Concurrency Locking System ──────────────────────────────
   // Prevents multiple waiters from concurrently modifying the same table order.
   useEffect(() => {
+    if (!authenticatedWorkspaceSessionKey) return;
+
     const handleStorage = (e) => {
       if (e.key === STORAGE_KEY_TABLE_LOCKS && e.newValue) {
         try {
@@ -2712,7 +2734,7 @@ export function App() {
       window.removeEventListener("storage", handleStorage);
       window.removeEventListener("avsr-table-locks-updated", handleLockEvent);
     };
-  }, []);
+  }, [authenticatedWorkspaceSessionKey]);
 
   const saveLocks = (newLocks) => {
     const nextLocks = newLocks && typeof newLocks === "object" && !Array.isArray(newLocks)
