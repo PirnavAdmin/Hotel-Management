@@ -687,6 +687,8 @@ const getDeletedTableIds = () => {
 
 export function App() {
   const { confirmDialog } = useAppDialog();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [restaurantSettings, setRestaurantSettings] = useState(readRestaurantSettings);
 
   useEffect(() => {
@@ -763,19 +765,24 @@ export function App() {
         window.dispatchEvent(new Event("restaurant-settings-updated"));
       }
     };
-    const fetchLatestServerSettings = async () => {
-      try {
-        const res = await apiGetRestaurantSettings();
-        const serverData = res?.data || res?.settings;
-        if (serverData && active && (serverData.restaurantName || serverData.logo || serverData.restaurantLogo)) {
-          applySharedSettings(serverData);
-          return;
+    let settingsRefreshPromise = null;
+    const fetchLatestServerSettings = () => {
+      if (settingsRefreshPromise) return settingsRefreshPromise;
+      settingsRefreshPromise = (async () => {
+        try {
+          const res = await apiGetRestaurantSettings();
+          const serverData = res?.data || res?.settings;
+          if (serverData && active && (serverData.restaurantName || serverData.logo || serverData.restaurantLogo)) {
+            applySharedSettings(serverData);
+            return;
+          }
+        } catch {}
+        const data = await requestSharedNetworkState();
+        if (data && active) {
+          applySharedSettings(data?.[RESTAURANT_SETTINGS_KEY] || data?.data?.[RESTAURANT_SETTINGS_KEY] || data?.restaurantSettings);
         }
-      } catch {}
-      const data = await requestSharedNetworkState();
-      if (data && active) {
-        applySharedSettings(data?.[RESTAURANT_SETTINGS_KEY] || data?.data?.[RESTAURANT_SETTINGS_KEY] || data?.restaurantSettings);
-      }
+      })().finally(() => { settingsRefreshPromise = null; });
+      return settingsRefreshPromise;
     };
 
     fetchLatestServerSettings();
@@ -941,6 +948,9 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    // Recipe inventory mapping is an Admin workflow. Keep the large Admin
+    // module out of public, POS, and KOT startup paths.
+    if (typeof window === "undefined" || window.location.pathname !== "/admin") return undefined;
     if (!Array.isArray(menuItems) || menuItems.length === 0) return;
     const menuItemsWithRecipes = menuItems.filter(
       (item) => Array.isArray(item.recipe) && item.recipe.length > 0,
@@ -980,7 +990,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [menuItems, showToast]);
+  }, [menuItems, showToast, location.pathname]);
 
   // Load staff personnel (supports Admin staff additions/deletions)
   const [staffList, setStaffList] = useState(() => {
@@ -1025,8 +1035,29 @@ export function App() {
   const takeawayCheckoutInFlightRef = useRef(false);
   const dineInSettlementInFlightRef = useRef(false);
 
-  const location = useLocation();
-  const navigate = useNavigate();
+  const routeRenderStartedAtRef = useRef({
+    pathname: location.pathname,
+    startedAt: typeof performance !== "undefined" ? performance.now() : Date.now(),
+  });
+  if (routeRenderStartedAtRef.current.pathname !== location.pathname) {
+    routeRenderStartedAtRef.current = {
+      pathname: location.pathname,
+      startedAt: typeof performance !== "undefined" ? performance.now() : Date.now(),
+    };
+  }
+
+  useEffect(() => {
+    const frame = typeof requestAnimationFrame === "function"
+      ? requestAnimationFrame(() => {
+          const committedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+          console.debug("[Page performance] Route shell committed", {
+            route: location.pathname,
+            durationMs: Math.round((committedAt - routeRenderStartedAtRef.current.startedAt) * 10) / 10,
+          });
+        })
+      : null;
+    return () => { if (frame !== null) cancelAnimationFrame(frame); };
+  }, [location.pathname]);
 
   const isKotRoute = location.pathname === "/kot";
   const isAdminRoute = location.pathname === "/admin";
@@ -1044,7 +1075,12 @@ export function App() {
     const loadLiveTables = async () => {
       const requestGeneration = tableRefreshGenerationRef.current;
       try {
-        const response = await apiGetTables();
+        // These resources are independent; fetching them together removes one
+        // full API round trip from the initial workspace load.
+        const [response, ordersResponse] = await Promise.all([
+          apiGetTables(),
+          apiGetActiveOrders(),
+        ]);
         const backendTables = Array.isArray(response)
           ? response
           : response?.success && Array.isArray(response.data)
@@ -1065,7 +1101,6 @@ export function App() {
           getDeletedTableIds(),
           { preserveCachedOrders: false, preserveCachedDefinitions: false },
         );
-        const ordersResponse = await apiGetActiveOrders();
         const activeOrders = Array.isArray(ordersResponse)
           ? ordersResponse
           : ordersResponse?.success && Array.isArray(ordersResponse.data)

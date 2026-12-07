@@ -46,7 +46,26 @@ const DEFAULT_HEADERS = {
 
 const inFlightGetRequests = new Map();
 
+function recordApiMetric(endpoint, durationMs, status, error = false) {
+  if (typeof window === "undefined") return;
+  const route = window.location.pathname || "/";
+  const metrics = window.__apiPerformanceMetrics || (window.__apiPerformanceMetrics = {});
+  const routeMetrics = metrics[route] || (metrics[route] = { requests: 0, duplicates: 0, totalDurationMs: 0, endpoints: {} });
+  routeMetrics.requests += 1;
+  routeMetrics.totalDurationMs += durationMs;
+  const endpointMetrics = routeMetrics.endpoints[endpoint] || (routeMetrics.endpoints[endpoint] = { requests: 0, totalDurationMs: 0, lastStatus: null });
+  endpointMetrics.requests += 1;
+  endpointMetrics.totalDurationMs += durationMs;
+  endpointMetrics.lastStatus = status;
+  const details = { route, endpoint, status, durationMs: Math.round(durationMs * 10) / 10 };
+  if (error) console.warn("[API performance] Request failed", details);
+  else console.debug("[API performance] Request completed", details);
+}
+
 async function performApiRequest(endpoint, options = {}, allowLocalFallback = true) {
+  const startedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+  let responseStatus = null;
+  let requestFailed = false;
   const { remoteOnly = false, baseUrl, skipDefaultAuth = false, timeoutMs = 15000, ...requestOptions } = options;
   const requestBase = String(baseUrl || "").trim().replace(/\/$/, "");
   const normalizedEndpoint = endpoint.startsWith("/") ? endpoint : `/${endpoint}`;
@@ -80,6 +99,8 @@ async function performApiRequest(endpoint, options = {}, allowLocalFallback = tr
 
     let res;
     res = await fetch(url, config);
+    responseStatus = res.status;
+    requestFailed = !res.ok;
 
     if (
       allowLocalFallback &&
@@ -186,6 +207,7 @@ async function performApiRequest(endpoint, options = {}, allowLocalFallback = tr
       };
     }
   } catch (err) {
+    requestFailed = true;
     const isTimeout = err.name === "AbortError";
     const isOffline = typeof navigator !== "undefined" && navigator.onLine === false;
     const isFailedToFetch = String(err.message || "").toLowerCase().includes("failed to fetch") ||
@@ -218,6 +240,8 @@ async function performApiRequest(endpoint, options = {}, allowLocalFallback = tr
     };
   } finally {
     if (timeoutId) clearTimeout(timeoutId);
+    const endedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+    recordApiMetric(normalizedEndpoint, endedAt - startedAt, responseStatus, requestFailed);
   }
 }
 
@@ -244,7 +268,15 @@ export function apiClient(endpoint, options = {}) {
     headers: options.headers || {},
   });
   const existing = inFlightGetRequests.get(key);
-  if (existing) return existing;
+  if (existing) {
+    if (typeof window !== "undefined") {
+      const route = window.location.pathname || "/";
+      const metrics = window.__apiPerformanceMetrics || (window.__apiPerformanceMetrics = {});
+      const routeMetrics = metrics[route] || (metrics[route] = { requests: 0, duplicates: 0, totalDurationMs: 0, endpoints: {} });
+      routeMetrics.duplicates += 1;
+    }
+    return existing;
+  }
 
   const request = performApiRequest(endpoint, options).finally(() => {
     if (inFlightGetRequests.get(key) === request) inFlightGetRequests.delete(key);
