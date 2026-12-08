@@ -30,6 +30,7 @@ public class SuperAdminController : ControllerBase
     private readonly IConfiguration? _configuration;
     private readonly IHostEnvironment? _hostEnvironment;
     private readonly IRealtimeSyncService? _realtimeSync;
+    private readonly ISuperAdminNotificationPublisher? _notificationPublisher;
 
     private static readonly Dictionary<string, decimal> CalculatorAddonRates =
         new(StringComparer.OrdinalIgnoreCase)
@@ -57,13 +58,15 @@ public class SuperAdminController : ControllerBase
         SpService? spService = null,
         IConfiguration? configuration = null,
         IHostEnvironment? hostEnvironment = null,
-        IRealtimeSyncService? realtimeSync = null)
+        IRealtimeSyncService? realtimeSync = null,
+        ISuperAdminNotificationPublisher? notificationPublisher = null)
     {
         _context = context;
         _spService = spService;
         _configuration = configuration;
         _hostEnvironment = hostEnvironment;
         _realtimeSync = realtimeSync;
+        _notificationPublisher = notificationPublisher;
     }
 
     private bool UseStoredProcedures => _context.Database.IsRelational() && _spService != null;
@@ -4610,12 +4613,18 @@ public class SuperAdminController : ControllerBase
                     .Include(n => n.Organization)
                     .FirstOrDefaultAsync(n => n.NotificationId == entity.NotificationId);
 
+                var createdNotification = hydrated ?? entity;
+                if (_notificationPublisher != null)
+                {
+                    await _notificationPublisher.PublishNotificationCreatedAsync(createdNotification);
+                }
+
                 return StatusCode(201, new
                 {
                     success = true,
                     deduplicated = false,
                     message = "Notification created successfully.",
-                    data = MapNotificationResponse(hydrated ?? entity)
+                    data = MapNotificationResponse(createdNotification)
                 });
             }
             catch (DbUpdateException)
@@ -4705,6 +4714,7 @@ public class SuperAdminController : ControllerBase
                     .FirstAsync(n => n.NotificationId == id);
 
                 DateTime now = DateTime.UtcNow;
+                bool statusChanged = false;
                 if (!string.Equals(tracked.Status, "Read", StringComparison.OrdinalIgnoreCase))
                 {
                     tracked.Status = "Read";
@@ -4716,11 +4726,17 @@ public class SuperAdminController : ControllerBase
                     await RecordAuditAsync("UPDATE", "platform_notifications", tracked.NotificationId,
                         $"Marked notification #{tracked.NotificationId} as Read");
                     await _context.SaveChangesAsync();
+                    statusChanged = true;
                 }
 
                 if (tx != null)
                 {
                     await tx.CommitAsync();
+                }
+
+                if (statusChanged && _notificationPublisher != null)
+                {
+                    await _notificationPublisher.PublishNotificationReadAsync(tracked);
                 }
 
                 return Ok(new
@@ -4855,6 +4871,11 @@ public class SuperAdminController : ControllerBase
                 int remainingUnread = await BuildEligibleNotificationsQuery(orgScope.OrganizationId)
                     .CountAsync(n => n.Status == "Unread");
 
+                if (targets.Count > 0 && _notificationPublisher != null)
+                {
+                    await _notificationPublisher.PublishNotificationsAllReadAsync(actorId, orgScope.OrganizationId, targets.Count, remainingUnread);
+                }
+
                 return Ok(new
                 {
                     success = true,
@@ -4919,6 +4940,7 @@ public class SuperAdminController : ControllerBase
                     .FirstAsync(n => n.NotificationId == id);
 
                 DateTime now = DateTime.UtcNow;
+                bool statusChanged = false;
                 if (!string.Equals(tracked.Status, "Archived", StringComparison.OrdinalIgnoreCase))
                 {
                     tracked.Status = "Archived";
@@ -4930,11 +4952,17 @@ public class SuperAdminController : ControllerBase
                     await RecordAuditAsync("UPDATE", "platform_notifications", tracked.NotificationId,
                         $"Archived notification #{tracked.NotificationId}");
                     await _context.SaveChangesAsync();
+                    statusChanged = true;
                 }
 
                 if (tx != null)
                 {
                     await tx.CommitAsync();
+                }
+
+                if (statusChanged && _notificationPublisher != null)
+                {
+                    await _notificationPublisher.PublishNotificationArchivedAsync(tracked);
                 }
 
                 return Ok(new
