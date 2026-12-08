@@ -69,7 +69,7 @@ if (args.Length > 0 && (args.Contains("--run-phase378-tests") || args.Contains("
     return;
 }
 
-if (args.Length > 0 && args.Contains("--run-phase379-tests"))
+if (args.Length > 0 && (args.Contains("--run-phase379-tests") || args.Contains("--run-phase384-tests")))
 {
     var exitCode = await Phase379SessionSecurityTests.RunAsync(args);
     Environment.Exit(exitCode);

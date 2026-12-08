@@ -287,12 +287,15 @@ public static class Phase379SessionSecurityTests
 
             var jwt1A = new JwtSecurityTokenHandler().ReadJwtToken(owner1TokenA);
             string? sid1A = jwt1A.Claims.FirstOrDefault(c => c.Type == "sid")?.Value;
-            if (string.IsNullOrWhiteSpace(sid1A)) throw new Exception("JWT missing sid claim.");
+            if (string.IsNullOrWhiteSpace(sid1A) || sid1A.Length != 64)
+                throw new Exception($"Expected 64-char cryptographically secure sid claim, got '{sid1A}'.");
 
             var s1A = await db.UserSessions.FirstAsync(s => s.SessionKey == sid1A);
             owner1SessionAId = s1A.UserSessionId;
             if (s1A.DeviceSummary != "Edge on macOS" || s1A.IpAddress != "198.51.100.21" || s1A.OrganizationId != 1)
                 throw new Exception($"Unexpected session metadata: {s1A.DeviceSummary}, {s1A.IpAddress}, org={s1A.OrganizationId}");
+            if (Math.Abs((jwt1A.ValidTo - s1A.ExpiresAt).TotalSeconds) > 2)
+                throw new Exception($"JWT expiry ({jwt1A.ValidTo:O}) and persisted UserSession.ExpiresAt ({s1A.ExpiresAt:O}) diverged.");
 
             var jwt1B = new JwtSecurityTokenHandler().ReadJwtToken(owner1TokenB);
             string sid1B = jwt1B.Claims.First(c => c.Type == "sid").Value;
@@ -546,6 +549,118 @@ public static class Phase379SessionSecurityTests
             var anonResult = await authz.AuthorizeAsync(BuildPrincipal(0, "", "", authenticated: false), null, policy);
             if (anonResult.Succeeded)
                 throw new Exception("Anonymous principal must fail authorization (401 Unauthorized).");
+        });
+
+        await RunTest("Workspace switching preserves session key, refreshes tenant claims, and rejects revoked sessions", async () =>
+        {
+            var br1B = new Branch { BranchId = 101, RestaurantId = 10, BranchName = "Banjara Hills", BranchCode = "banjara", IsActive = true };
+            db.Branches.Add(br1B);
+            db.UserWorkspaceAccesses.Add(new UserWorkspaceAccess
+            {
+                UserWorkspaceAccessId = 3,
+                UserId = 101,
+                OrganizationId = 1,
+                RestaurantId = 10,
+                BranchId = 101,
+                ScopeRole = "RestaurantOwner",
+                IsDefault = false,
+                IsActive = true
+            });
+            await db.SaveChangesAsync();
+
+            var loginRes = await authService.LoginAsync(
+                new LoginRequestDto { UsernameOrEmail = "owner_coastal", Password = "OwnerPass#2026" },
+                "198.51.100.88",
+                "Chrome/126.0");
+            if (!loginRes.Success || string.IsNullOrWhiteSpace(loginRes.Token))
+                throw new Exception("Login for workspace switch test failed.");
+
+            var origJwt = new JwtSecurityTokenHandler().ReadJwtToken(loginRes.Token);
+            string origSid = origJwt.Claims.First(c => c.Type == "sid").Value;
+            int sessionCountBefore = await db.UserSessions.CountAsync(s => s.SessionKey == origSid);
+
+            var wsCtrl = new TenantWorkspaceController(db, new WorkspaceContextService(db, new WorkspaceSelectionStore()), authService)
+            {
+                ControllerContext = new ControllerContext
+                {
+                    HttpContext = new DefaultHttpContext
+                    {
+                        User = BuildPrincipal(101, "owner_coastal", "RestaurantOwner", origSid)
+                    }
+                }
+            };
+
+            var switchRes = await wsCtrl.SwitchWorkspaceContext(new TenantWorkspaceController.SwitchWorkspaceRequestDto
+            {
+                OrganizationId = 1,
+                RestaurantId = 10,
+                BranchId = 101
+            });
+            if (GetStatusCode(switchRes) != 200)
+                throw new Exception($"Expected 200 on SwitchWorkspaceContext, got {GetStatusCode(switchRes)}");
+
+            using var swDoc = ParseResponse(switchRes);
+            string reissuedToken = swDoc.RootElement.GetProperty("data").GetProperty("token").GetString()!;
+            var switchedJwt = new JwtSecurityTokenHandler().ReadJwtToken(reissuedToken);
+            string switchedSid = switchedJwt.Claims.First(c => c.Type == "sid").Value;
+            string switchedBranch = switchedJwt.Claims.First(c => c.Type == "branchId").Value;
+
+            if (switchedSid != origSid)
+                throw new Exception($"Workspace switch changed sid from '{origSid}' to '{switchedSid}'.");
+            if (switchedBranch != "101")
+                throw new Exception($"Expected refreshed branchId=101, got '{switchedBranch}'.");
+            if (await db.UserSessions.CountAsync(s => s.SessionKey == origSid) != sessionCountBefore)
+                throw new Exception("Workspace switch created a duplicate UserSession row.");
+
+            var switchedCheck = await ValidateJwtThroughPipelineAsync(dbOptions, config, reissuedToken);
+            if (!switchedCheck.Valid)
+                throw new Exception($"Switched session JWT should remain valid: {switchedCheck.FailureReason}");
+
+            int revokedCount = await SessionSecurityService.RevokeUserSessionsAsync(db, 101, 101, "Password reset via OTP");
+            if (revokedCount < 1)
+                throw new Exception("Expected active session to be revoked on password reset/change.");
+
+            var postRevokeCheck = await ValidateJwtThroughPipelineAsync(dbOptions, config, reissuedToken);
+            if (postRevokeCheck.Valid)
+                throw new Exception("Session JWT must be rejected after password reset/change revocation.");
+
+            var switchAfterRevoke = await wsCtrl.SwitchWorkspaceContext(new TenantWorkspaceController.SwitchWorkspaceRequestDto
+            {
+                OrganizationId = 1,
+                RestaurantId = 10,
+                BranchId = 100
+            });
+            if (GetStatusCode(switchAfterRevoke) != 401)
+                throw new Exception($"Expected 401 switching workspace on revoked session, got {GetStatusCode(switchAfterRevoke)}");
+        });
+
+        await RunTest("Session persistence failure aborts login without issuing an untracked JWT", async () =>
+        {
+            var failingDb = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+                .UseInMemoryDatabase($"failing_sessions_{Guid.NewGuid():N}")
+                .Options);
+            failingDb.Roles.Add(new Role { RoleId = 10, RoleName = "PlatformSuperAdmin", IsActive = true });
+            failingDb.Users.Add(new User
+            {
+                UserId = 500,
+                RoleId = 10,
+                UserName = "fail_sa",
+                Email = "fail_sa@pirnav.test",
+                PasswordHash = BCrypt.Net.BCrypt.HashPassword("FailPass#2026"),
+                IsActive = true
+            });
+            await failingDb.SaveChangesAsync();
+
+            var failingAuth = new AuthService(new SpService(failingDb), config, new StubEmailService(), NullLogger<AuthService>.Instance, failingDb);
+            await failingDb.DisposeAsync();
+
+            var failLogin = await failingAuth.LoginAsync(new LoginRequestDto
+            {
+                UsernameOrEmail = "fail_sa",
+                Password = "FailPass#2026"
+            });
+            if (failLogin.Success || !string.IsNullOrEmpty(failLogin.Token))
+                throw new Exception("Login must fail without returning a JWT when UserSession persistence fails.");
         });
 
         Console.WriteLine("=======================================================================");

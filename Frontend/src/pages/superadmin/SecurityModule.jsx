@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   apiGetPlatformAuditLogs,
   apiGetSessionById,
@@ -104,13 +104,14 @@ export default function SecurityModule({ onNavigateModule }) {
   const [userFilter, setUserFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [orgFilter, setOrgFilter] = useState("all");
-  const [dateRange, setDateRange] = useState({ preset: "all", startDate: "", endDate: "" });
+  const [dateRange, setDateRange] = useState({ preset: "all", startDate: "", endDate: "", error: "" });
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
 
   // Action feedback & dialogs
   const [actionBanner, setActionBanner] = useState(null);
   const [busy, setBusy] = useState(false);
+  const actionLockRef = useRef(false);
 
   const [detailModalOpen, setDetailModalOpen] = useState(false);
   const [detailState, setDetailState] = useState({ loading: false, res: null, session: null });
@@ -129,6 +130,7 @@ export default function SecurityModule({ onNavigateModule }) {
   }, []);
 
   const loadSessions = useCallback(async () => {
+    if (dateRange.error) return;
     const params = {
       page,
       pageSize,
@@ -142,7 +144,13 @@ export default function SecurityModule({ onNavigateModule }) {
 
     const res = await apiGetSessions(params);
     setSessionsState({ loading: false, res });
-  }, [page, pageSize, appliedSearch, userFilter, statusFilter, orgFilter, dateRange.startDate, dateRange.endDate]);
+    if (res?.success) {
+      const nextTotalPages = Math.max(1, Number(res.data?.totalPages || 1));
+      if (page > nextTotalPages) {
+        setPage(nextTotalPages);
+      }
+    }
+  }, [page, pageSize, appliedSearch, userFilter, statusFilter, orgFilter, dateRange.startDate, dateRange.endDate, dateRange.error]);
 
   useEffect(() => {
     let active = true;
@@ -233,7 +241,7 @@ export default function SecurityModule({ onNavigateModule }) {
     setUserFilter("all");
     setStatusFilter("all");
     setOrgFilter("all");
-    setDateRange({ preset: "all", startDate: "", endDate: "" });
+    setDateRange({ preset: "all", startDate: "", endDate: "", error: "" });
     setPage(1);
   };
 
@@ -250,46 +258,51 @@ export default function SecurityModule({ onNavigateModule }) {
   };
 
   const handleConfirmRevokeSession = async (reasonInput) => {
-    if (!revokeTarget || busy) return;
+    if (!revokeTarget || busy || actionLockRef.current) return;
     const reason = String(reasonInput || "").trim();
     if (!reason) {
       setActionBanner({ success: false, message: "A revocation reason is required for audit compliance." });
       return;
     }
 
+    actionLockRef.current = true;
     setBusy(true);
     setActionBanner(null);
     try {
       const res = await apiRevokeSession(revokeTarget.id, { reason });
       if (res.success) {
+        const updatedSession = res.data?.session ?? (res.data?.sessionId || res.data?.id ? res.data : null);
         setActionBanner({
           success: true,
           message: `Session #${revokeTarget.id} (${revokeTarget.username}) revoked successfully.`,
         });
-        setRevokeTarget(null);
-        if (detailModalOpen && detailState.session?.id === revokeTarget.id && res.data?.session) {
-          setDetailState({ loading: false, res, session: res.data.session });
+        if (detailModalOpen && detailState.session?.id === revokeTarget.id && updatedSession) {
+          setDetailState({ loading: false, res, session: updatedSession });
         }
+        setRevokeTarget(null);
         await Promise.all([loadSessions(), loadDirectoryData()]);
       } else {
+        setRevokeTarget(null);
         setActionBanner({
           success: false,
           message: res.error || "Unable to revoke the selected session.",
         });
       }
     } finally {
+      actionLockRef.current = false;
       setBusy(false);
     }
   };
 
   const handleConfirmRevokeUserSessions = async (reasonInput) => {
-    if (!revokeAllTarget || busy) return;
+    if (!revokeAllTarget || busy || actionLockRef.current) return;
     const reason = String(reasonInput || "").trim();
     if (!reason) {
       setActionBanner({ success: false, message: "A revocation reason is required to revoke user sessions." });
       return;
     }
 
+    actionLockRef.current = true;
     setBusy(true);
     setActionBanner(null);
     try {
@@ -310,12 +323,14 @@ export default function SecurityModule({ onNavigateModule }) {
         }
         await Promise.all([loadSessions(), loadDirectoryData()]);
       } else {
+        setRevokeAllTarget(null);
         setActionBanner({
           success: false,
           message: res.error || "Unable to revoke user sessions.",
         });
       }
     } finally {
+      actionLockRef.current = false;
       setBusy(false);
     }
   };
@@ -749,23 +764,44 @@ export default function SecurityModule({ onNavigateModule }) {
           </button>
         </form>
 
-        {sessionsState.res && !sessionsState.res.success && (
-          <SaStateBanner
-            loading={false}
-            integrationPending={sessionsState.res.integrationPending}
-            error={sessionsState.res.error}
-            endpoint={sessionsState.res.endpoint}
-            onRetry={loadSessions}
-          />
-        )}
-
-        <SaDataTable
-          columns={sessionColumns}
-          rows={sessions}
+        <SaStateBanner
           loading={sessionsState.loading}
-          rowKey={(r) => r.id}
+          integrationPending={sessionsState.res?.integrationPending}
+          error={sessionsState.res && !sessionsState.res.success ? sessionsState.res.error : ""}
+          endpoint={sessionsState.res?.endpoint}
+          empty={!sessionsState.loading && sessionsState.res?.success && sessions.length === 0}
           emptyMessage="No user sessions matched the selected filters."
+          onRetry={loadSessions}
         />
+
+        {!sessionsState.loading && sessions.length > 0 && (
+          <div className="sa-table-wrap">
+            <table className="sa-table">
+              <thead>
+                <tr>
+                  {sessionColumns.map((col) => (
+                    <th key={col.key}>{col.label}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {sessions.map((row, idx) => (
+                  <tr
+                    key={row.id ?? idx}
+                    className="sa-row-enter"
+                    style={{ "--sa-row-idx": Math.min(idx, 12) }}
+                  >
+                    {sessionColumns.map((col) => (
+                      <td key={col.key}>
+                        {col.render ? col.render(row) : String(row?.[col.key] ?? "—")}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
 
         <div className="sa-pagination" style={{ marginTop: 10 }}>
           <span>
