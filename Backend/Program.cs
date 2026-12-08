@@ -62,7 +62,7 @@ if (args.Length > 0 && args.Contains("--run-phase377-tests"))
     return;
 }
 
-if (args.Length > 0 && args.Contains("--run-phase378-tests"))
+if (args.Length > 0 && (args.Contains("--run-phase378-tests") || args.Contains("--run-phase383-tests")))
 {
     var exitCode = await Phase378NotificationsTests.RunAsync(args);
     Environment.Exit(exitCode);

@@ -275,6 +275,7 @@ public class SuperAdminController : ControllerBase
 
     public sealed class NotificationReadAllDto
     {
+        public string? Scope { get; set; }
         public long? OrganizationId { get; set; }
         public string? Category { get; set; }
         public string? Severity { get; set; }
@@ -4196,11 +4197,24 @@ public class SuperAdminController : ControllerBase
         return query;
     }
 
+    private static bool NotificationMatchesDedupeTarget(
+        PlatformNotification existing,
+        string scope,
+        long? organizationId,
+        long? targetUserId)
+    {
+        return string.Equals(existing.Scope, scope, StringComparison.OrdinalIgnoreCase) &&
+               existing.OrganizationId == organizationId &&
+               existing.TargetUserId == targetUserId;
+    }
+
     [HttpGet("notifications")]
     public async Task<IActionResult> GetNotifications(
         [FromQuery] string? status = null,
+        [FromQuery] bool? unreadOnly = null,
         [FromQuery] string? severity = null,
         [FromQuery] string? category = null,
+        [FromQuery] string? type = null,
         [FromQuery] string? scope = null,
         [FromQuery] long? organizationId = null,
         [FromQuery] string? search = null,
@@ -4217,9 +4231,10 @@ public class SuperAdminController : ControllerBase
 
         var query = BuildEligibleNotificationsQuery(orgScope.OrganizationId);
 
-        if (!string.IsNullOrWhiteSpace(status) && !string.Equals(status.Trim(), "all", StringComparison.OrdinalIgnoreCase))
+        string? effectiveStatus = string.IsNullOrWhiteSpace(status) && unreadOnly == true ? "Unread" : status;
+        if (!string.IsNullOrWhiteSpace(effectiveStatus) && !string.Equals(effectiveStatus.Trim(), "all", StringComparison.OrdinalIgnoreCase))
         {
-            string trimmedStatus = status.Trim();
+            string trimmedStatus = effectiveStatus.Trim();
             if (string.Equals(trimmedStatus, "active", StringComparison.OrdinalIgnoreCase))
             {
                 query = query.Where(n => n.Status != "Archived");
@@ -4243,9 +4258,10 @@ public class SuperAdminController : ControllerBase
             query = query.Where(n => n.Severity == normalizedSeverity);
         }
 
-        if (!string.IsNullOrWhiteSpace(category) && !string.Equals(category.Trim(), "all", StringComparison.OrdinalIgnoreCase))
+        string? effectiveCategory = !string.IsNullOrWhiteSpace(category) ? category : type;
+        if (!string.IsNullOrWhiteSpace(effectiveCategory) && !string.Equals(effectiveCategory.Trim(), "all", StringComparison.OrdinalIgnoreCase))
         {
-            if (!CanonicalNotificationCategories.TryGetValue(category.Trim(), out string? normalizedCategory))
+            if (!CanonicalNotificationCategories.TryGetValue(effectiveCategory.Trim(), out string? normalizedCategory))
             {
                 return BadRequest(new { success = false, message = "Unsupported notification category filter." });
             }
@@ -4475,6 +4491,7 @@ public class SuperAdminController : ControllerBase
             long recId = dto.ActionRecordId.Value;
             bool crossTenantMismatch = actionModule switch
             {
+                "tenants" => recId != orgId,
                 "subscriptions" => await _context.TenantSubscriptions.AsNoTracking()
                     .AnyAsync(s => s.TenantSubscriptionId == recId && s.OrganizationId != orgId),
                 "billing" => await _context.SaasBillingInvoices.AsNoTracking()
@@ -4483,6 +4500,9 @@ public class SuperAdminController : ControllerBase
                     .AnyAsync(t => t.SupportTicketId == recId && t.OrganizationId != orgId),
                 "restaurants" => await _context.Restaurants.AsNoTracking()
                     .AnyAsync(r => r.RestaurantId == recId && r.OrganizationId != orgId),
+                "branches" => await _context.Branches.AsNoTracking()
+                    .Include(b => b.Restaurant)
+                    .AnyAsync(b => b.BranchId == recId && (b.Restaurant == null || b.Restaurant.OrganizationId != orgId)),
                 "registrations" => await _context.RestaurantRegistrations.AsNoTracking()
                     .AnyAsync(r => r.RestaurantRegistrationId == recId && r.ProvisionedOrganizationId.HasValue && r.ProvisionedOrganizationId != orgId),
                 _ => false
@@ -4515,6 +4535,15 @@ public class SuperAdminController : ControllerBase
                 .FirstOrDefaultAsync(n => n.DedupeKey == dedupeKey);
             if (existing != null)
             {
+                if (!NotificationMatchesDedupeTarget(existing, scope, dto.OrganizationId, dto.TargetUserId))
+                {
+                    return Conflict(new
+                    {
+                        success = false,
+                        message = "A notification with this dedupeKey already exists for a different scope or target."
+                    });
+                }
+
                 return Ok(new
                 {
                     success = true,
@@ -4600,6 +4629,15 @@ public class SuperAdminController : ControllerBase
                         .FirstOrDefaultAsync(n => n.DedupeKey == dedupeKey);
                     if (existing != null)
                     {
+                        if (!NotificationMatchesDedupeTarget(existing, scope, dto.OrganizationId, dto.TargetUserId))
+                        {
+                            return Conflict(new
+                            {
+                                success = false,
+                                message = "A notification with this dedupeKey already exists for a different scope or target."
+                            });
+                        }
+
                         return Ok(new
                         {
                             success = true,
@@ -4629,6 +4667,7 @@ public class SuperAdminController : ControllerBase
         }
 
         var entity = await _context.PlatformNotifications
+            .AsNoTracking()
             .Include(n => n.Organization)
             .FirstOrDefaultAsync(n => n.NotificationId == id);
 
@@ -4648,33 +4687,55 @@ public class SuperAdminController : ControllerBase
             return Conflict(new { success = false, message = "Archived notifications cannot be marked as read." });
         }
 
-        try
-        {
-            DateTime now = DateTime.UtcNow;
-            if (!string.Equals(entity.Status, "Read", StringComparison.OrdinalIgnoreCase))
-            {
-                entity.Status = "Read";
-                entity.ReadAt ??= now;
-                entity.ReadByUserId ??= GetCurrentUserId();
-                entity.UpdatedAt = now;
+        bool useTxn = _context.Database.IsRelational();
+        var strategy = _context.Database.CreateExecutionStrategy();
 
-                await _context.SaveChangesAsync();
-                await RecordAuditAsync("UPDATE", "platform_notifications", entity.NotificationId,
-                    $"Marked notification #{entity.NotificationId} as Read");
-                await _context.SaveChangesAsync();
+        return await strategy.ExecuteAsync<IActionResult>(async () =>
+        {
+            if (useTxn)
+            {
+                _context.ChangeTracker.Clear();
             }
 
-            return Ok(new
+            await using var tx = useTxn ? await _context.Database.BeginTransactionAsync() : null;
+            try
             {
-                success = true,
-                message = "Notification marked as read.",
-                data = MapNotificationResponse(entity)
-            });
-        }
-        catch
-        {
-            return StatusCode(500, new { success = false, message = "An unexpected error occurred while updating the notification." });
-        }
+                var tracked = await _context.PlatformNotifications
+                    .Include(n => n.Organization)
+                    .FirstAsync(n => n.NotificationId == id);
+
+                DateTime now = DateTime.UtcNow;
+                if (!string.Equals(tracked.Status, "Read", StringComparison.OrdinalIgnoreCase))
+                {
+                    tracked.Status = "Read";
+                    tracked.ReadAt ??= now;
+                    tracked.ReadByUserId ??= GetCurrentUserId();
+                    tracked.UpdatedAt = now;
+
+                    await _context.SaveChangesAsync();
+                    await RecordAuditAsync("UPDATE", "platform_notifications", tracked.NotificationId,
+                        $"Marked notification #{tracked.NotificationId} as Read");
+                    await _context.SaveChangesAsync();
+                }
+
+                if (tx != null)
+                {
+                    await tx.CommitAsync();
+                }
+
+                return Ok(new
+                {
+                    success = true,
+                    message = "Notification marked as read.",
+                    data = MapNotificationResponse(tracked)
+                });
+            }
+            catch
+            {
+                if (tx != null) await tx.RollbackAsync();
+                return StatusCode(500, new { success = false, message = "An unexpected error occurred while updating the notification." });
+            }
+        });
     }
 
     [HttpPost("notifications/read-all")]
@@ -4683,13 +4744,32 @@ public class SuperAdminController : ControllerBase
         [FromBody] NotificationReadAllDto? dto = null,
         [FromQuery] long? organizationId = null,
         [FromQuery] string? category = null,
-        [FromQuery] string? severity = null)
+        [FromQuery] string? severity = null,
+        [FromQuery] string? scope = null)
     {
         long? requestedOrgId = organizationId ?? dto?.OrganizationId;
         var orgScope = ResolveRequestedNotificationOrgScope(requestedOrgId);
         if (!orgScope.Ok)
         {
             return BadRequest(new { success = false, message = orgScope.ErrorMessage });
+        }
+
+        string? filterScope = !string.IsNullOrWhiteSpace(scope) ? scope.Trim() : dto?.Scope?.Trim();
+        string? normalizedScope = null;
+        if (!string.IsNullOrWhiteSpace(filterScope) && !string.Equals(filterScope, "all", StringComparison.OrdinalIgnoreCase))
+        {
+            if (string.Equals(filterScope, "Platform", StringComparison.OrdinalIgnoreCase))
+            {
+                normalizedScope = "Platform";
+            }
+            else if (string.Equals(filterScope, "Tenant", StringComparison.OrdinalIgnoreCase))
+            {
+                normalizedScope = "Tenant";
+            }
+            else
+            {
+                return BadRequest(new { success = false, message = "scope must be Platform, Tenant, or all." });
+            }
         }
 
         string? filterCategory = !string.IsNullOrWhiteSpace(category) ? category.Trim() : dto?.Category?.Trim();
@@ -4734,6 +4814,10 @@ public class SuperAdminController : ControllerBase
                 {
                     long orgId = orgScope.OrganizationId.Value;
                     query = query.Where(n => n.OrganizationId == orgId);
+                }
+                if (normalizedScope != null)
+                {
+                    query = query.Where(n => n.Scope == normalizedScope);
                 }
                 if (normalizedCategory != null)
                 {
@@ -4802,6 +4886,7 @@ public class SuperAdminController : ControllerBase
         }
 
         var entity = await _context.PlatformNotifications
+            .AsNoTracking()
             .Include(n => n.Organization)
             .FirstOrDefaultAsync(n => n.NotificationId == id);
 
@@ -4816,33 +4901,55 @@ public class SuperAdminController : ControllerBase
             return authError;
         }
 
-        try
-        {
-            DateTime now = DateTime.UtcNow;
-            if (!string.Equals(entity.Status, "Archived", StringComparison.OrdinalIgnoreCase))
-            {
-                entity.Status = "Archived";
-                entity.ArchivedAt ??= now;
-                entity.ArchivedByUserId ??= GetCurrentUserId();
-                entity.UpdatedAt = now;
+        bool useTxn = _context.Database.IsRelational();
+        var strategy = _context.Database.CreateExecutionStrategy();
 
-                await _context.SaveChangesAsync();
-                await RecordAuditAsync("UPDATE", "platform_notifications", entity.NotificationId,
-                    $"Archived notification #{entity.NotificationId}");
-                await _context.SaveChangesAsync();
+        return await strategy.ExecuteAsync<IActionResult>(async () =>
+        {
+            if (useTxn)
+            {
+                _context.ChangeTracker.Clear();
             }
 
-            return Ok(new
+            await using var tx = useTxn ? await _context.Database.BeginTransactionAsync() : null;
+            try
             {
-                success = true,
-                message = "Notification archived.",
-                data = MapNotificationResponse(entity)
-            });
-        }
-        catch
-        {
-            return StatusCode(500, new { success = false, message = "An unexpected error occurred while archiving the notification." });
-        }
+                var tracked = await _context.PlatformNotifications
+                    .Include(n => n.Organization)
+                    .FirstAsync(n => n.NotificationId == id);
+
+                DateTime now = DateTime.UtcNow;
+                if (!string.Equals(tracked.Status, "Archived", StringComparison.OrdinalIgnoreCase))
+                {
+                    tracked.Status = "Archived";
+                    tracked.ArchivedAt ??= now;
+                    tracked.ArchivedByUserId ??= GetCurrentUserId();
+                    tracked.UpdatedAt = now;
+
+                    await _context.SaveChangesAsync();
+                    await RecordAuditAsync("UPDATE", "platform_notifications", tracked.NotificationId,
+                        $"Archived notification #{tracked.NotificationId}");
+                    await _context.SaveChangesAsync();
+                }
+
+                if (tx != null)
+                {
+                    await tx.CommitAsync();
+                }
+
+                return Ok(new
+                {
+                    success = true,
+                    message = "Notification archived.",
+                    data = MapNotificationResponse(tracked)
+                });
+            }
+            catch
+            {
+                if (tx != null) await tx.RollbackAsync();
+                return StatusCode(500, new { success = false, message = "An unexpected error occurred while archiving the notification." });
+            }
+        });
     }
 
     // ============================================================

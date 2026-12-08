@@ -15,6 +15,8 @@ function wrapSuperAdminResponse(res, endpoint, label) {
       integrationPending: false,
       status: res.status || 200,
       data: unwrapped,
+      deduplicated: Boolean(raw && typeof raw === "object" && !Array.isArray(raw) && raw.deduplicated),
+      message: raw && typeof raw === "object" && !Array.isArray(raw) && typeof raw.message === "string" ? raw.message : "",
       endpoint,
       error: "",
     };

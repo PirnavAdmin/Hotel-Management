@@ -1115,9 +1115,13 @@ public class AppDbContext : DbContext
             entity.ToTable("platform_notifications");
             entity.HasKey(e => e.NotificationId);
             entity.HasIndex(e => e.DedupeKey).IsUnique();
+            entity.HasIndex(e => e.CreatedAt);
+            entity.HasIndex(e => new { e.Scope, e.Status, e.CreatedAt });
             entity.HasIndex(e => new { e.Status, e.Severity, e.Category, e.CreatedAt });
             entity.HasIndex(e => new { e.OrganizationId, e.Status, e.CreatedAt });
             entity.HasIndex(e => new { e.TargetUserId, e.Status });
+            entity.HasIndex(e => e.ReadAt);
+            entity.HasIndex(e => e.ArchivedAt);
             entity.HasOne(e => e.Organization)
                   .WithMany()
                   .HasForeignKey(e => e.OrganizationId)
