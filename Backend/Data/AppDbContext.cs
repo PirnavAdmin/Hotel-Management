@@ -97,13 +97,16 @@ public class AppDbContext : DbContext
     public DbSet<TenantSubscription> TenantSubscriptions { get; set; }
     public DbSet<SubscriptionPlan> SubscriptionPlans { get; set; }
     public DbSet<CustomPricingQuote> CustomPricingQuotes { get; set; }
-    public DbSet<UserSession> UserSessions { get; set; }
-    public DbSet<Brand> Brands { get; set; }
     public DbSet<RolePermission> RolePermissions { get; set; }
     public DbSet<PlatformSetting> PlatformSettings { get; set; }
     public DbSet<SaasBillingInvoice> SaasBillingInvoices { get; set; }
     public DbSet<SupportTicket> SupportTickets { get; set; }
     public DbSet<SupportTicketNote> SupportTicketNotes { get; set; }
+    public DbSet<Brand> Brands { get; set; }
+    public DbSet<BrandTenant> BrandTenants { get; set; }
+    public DbSet<BrandRestaurant> BrandRestaurants { get; set; }
+    public DbSet<PlatformNotification> PlatformNotifications { get; set; }
+    public DbSet<UserSession> UserSessions { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -955,31 +958,53 @@ public class AppDbContext : DbContext
         {
             entity.ToTable("tenant_subscriptions");
             entity.HasKey(e => e.TenantSubscriptionId);
+            entity.Property(e => e.MonthlyPriceInr).HasPrecision(12, 2);
             entity.HasIndex(e => new { e.OrganizationId, e.Status });
+            entity.HasIndex(e => e.SubscriptionPlanId);
             entity.HasOne(e => e.Organization)
                   .WithMany(o => o.Subscriptions)
                   .HasForeignKey(e => e.OrganizationId)
                   .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.SubscriptionPlan)
+                  .WithMany(p => p.TenantSubscriptions)
+                  .HasForeignKey(e => e.SubscriptionPlanId)
+                  .OnDelete(DeleteBehavior.SetNull);
         });
 
         modelBuilder.Entity<SubscriptionPlan>(entity =>
         {
             entity.ToTable("subscription_plans");
             entity.HasKey(e => e.SubscriptionPlanId);
+            entity.Property(e => e.MonthlyPriceInr).HasPrecision(12, 2);
+            entity.Property(e => e.AnnualPriceInr).HasPrecision(12, 2);
+            entity.Property(e => e.AnnualDiscountPercent).HasPrecision(5, 2);
             entity.HasIndex(e => e.PlanKey).IsUnique();
-            entity.HasIndex(e => e.Status);
+            entity.HasIndex(e => new { e.IsActive, e.DisplayOrder });
         });
 
         modelBuilder.Entity<CustomPricingQuote>(entity =>
         {
             entity.ToTable("custom_pricing_quotes");
             entity.HasKey(e => e.CustomPricingQuoteId);
-            entity.HasIndex(e => e.OrganizationId);
-            entity.HasIndex(e => e.Status);
+            entity.Property(e => e.BasePriceInr).HasPrecision(12, 2);
+            entity.Property(e => e.ExtraBranchesCostInr).HasPrecision(12, 2);
+            entity.Property(e => e.ExtraUsersCostInr).HasPrecision(12, 2);
+            entity.Property(e => e.AddonsCostInr).HasPrecision(12, 2);
+            entity.Property(e => e.DiscountPercent).HasPrecision(5, 2);
+            entity.Property(e => e.MonthlyPriceInr).HasPrecision(12, 2);
+            entity.Property(e => e.AnnualPriceInr).HasPrecision(12, 2);
+            entity.HasIndex(e => e.QuoteCode).IsUnique();
+            entity.HasIndex(e => new { e.OrganizationId, e.Status });
+            entity.HasIndex(e => e.BasePlanId);
+            entity.HasIndex(e => new { e.Status, e.CreatedAt });
             entity.HasOne(e => e.Organization)
                   .WithMany()
                   .HasForeignKey(e => e.OrganizationId)
-                  .OnDelete(DeleteBehavior.Restrict);
+                  .OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.BasePlan)
+                  .WithMany(p => p.CustomPricingQuotes)
+                  .HasForeignKey(e => e.BasePlanId)
+                  .OnDelete(DeleteBehavior.SetNull);
         });
 
         modelBuilder.Entity<RolePermission>(entity =>
@@ -1033,6 +1058,96 @@ public class AppDbContext : DbContext
                   .WithMany(t => t.Notes)
                   .HasForeignKey(e => e.SupportTicketId)
                   .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Brand>(entity =>
+        {
+            entity.ToTable("brands");
+            entity.HasKey(e => e.BrandId);
+            entity.HasIndex(e => e.BrandKey).IsUnique();
+            entity.HasIndex(e => e.OrganizationId);
+            entity.HasIndex(e => e.Status);
+            entity.HasOne(e => e.Organization)
+                  .WithMany()
+                  .HasForeignKey(e => e.OrganizationId)
+                  .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<BrandTenant>(entity =>
+        {
+            entity.ToTable("brand_tenants");
+            entity.HasKey(e => e.BrandTenantId);
+            entity.HasIndex(e => new { e.BrandId, e.OrganizationId }).IsUnique();
+            entity.HasIndex(e => e.OrganizationId);
+            entity.HasOne(e => e.Brand)
+                  .WithMany(b => b.BrandTenants)
+                  .HasForeignKey(e => e.BrandId)
+                  .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.Organization)
+                  .WithMany()
+                  .HasForeignKey(e => e.OrganizationId)
+                  .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<BrandRestaurant>(entity =>
+        {
+            entity.ToTable("brand_restaurants");
+            entity.HasKey(e => e.BrandRestaurantId);
+            entity.HasIndex(e => new { e.BrandId, e.RestaurantId }).IsUnique();
+            entity.HasIndex(e => e.OrganizationId);
+            entity.HasIndex(e => e.RestaurantId);
+            entity.HasOne(e => e.Brand)
+                  .WithMany(b => b.BrandRestaurants)
+                  .HasForeignKey(e => e.BrandId)
+                  .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.Organization)
+                  .WithMany()
+                  .HasForeignKey(e => e.OrganizationId)
+                  .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.Restaurant)
+                  .WithMany()
+                  .HasForeignKey(e => e.RestaurantId)
+                  .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<PlatformNotification>(entity =>
+        {
+            entity.ToTable("platform_notifications");
+            entity.HasKey(e => e.NotificationId);
+            entity.HasIndex(e => e.DedupeKey).IsUnique();
+            entity.HasIndex(e => e.CreatedAt);
+            entity.HasIndex(e => new { e.Scope, e.Status, e.CreatedAt });
+            entity.HasIndex(e => new { e.Status, e.Severity, e.Category, e.CreatedAt });
+            entity.HasIndex(e => new { e.OrganizationId, e.Status, e.CreatedAt });
+            entity.HasIndex(e => new { e.TargetUserId, e.Status });
+            entity.HasIndex(e => e.ReadAt);
+            entity.HasIndex(e => e.ArchivedAt);
+            entity.HasOne(e => e.Organization)
+                  .WithMany()
+                  .HasForeignKey(e => e.OrganizationId)
+                  .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<UserSession>(entity =>
+        {
+            entity.ToTable("user_sessions");
+            entity.HasKey(e => e.UserSessionId);
+            entity.HasIndex(e => e.SessionKey).IsUnique();
+            entity.HasIndex(e => new { e.UserId, e.Status, e.ExpiresAt });
+            entity.HasIndex(e => new { e.OrganizationId, e.Status, e.CreatedAt });
+            entity.HasIndex(e => new { e.Status, e.CreatedAt });
+            entity.HasOne(e => e.User)
+                  .WithMany()
+                  .HasForeignKey(e => e.UserId)
+                  .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.Organization)
+                  .WithMany()
+                  .HasForeignKey(e => e.OrganizationId)
+                  .OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.RevokedByUser)
+                  .WithMany()
+                  .HasForeignKey(e => e.RevokedByUserId)
+                  .OnDelete(DeleteBehavior.SetNull);
         });
     }
 }

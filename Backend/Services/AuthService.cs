@@ -313,7 +313,20 @@ public class AuthService
         }
         catch { }
 
-        var token = GenerateJwtToken(user, ipAddress: ipAddress, userAgent: userAgent);
+        string token;
+        try
+        {
+            token = GenerateJwtToken(user, ipAddress: ipAddress, userAgent: userAgent);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to persist UserSession for user {UserId} during login.", user.UserId);
+            return new LoginResponseDto
+            {
+                Success = false,
+                Message = "Unable to establish server-side session. Please try again."
+            };
+        }
         var effectiveFullName = normUser.Contains("pirnav") ? "pirnav" : (user.FullName ?? user.UserName);
         if (effectiveFullName.Contains("SURESH REDDY", StringComparison.OrdinalIgnoreCase))
         {
@@ -693,9 +706,10 @@ public class AuthService
             catch { }
         }
 
-        string sessionKey = !string.IsNullOrWhiteSpace(existingSessionKey)
-            ? existingSessionKey.Trim()
-            : Guid.NewGuid().ToString("N");
+        bool hasExistingSessionKey = !string.IsNullOrWhiteSpace(existingSessionKey);
+        string sessionKey = hasExistingSessionKey
+            ? existingSessionKey!.Trim()
+            : Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
         DateTime now = DateTime.UtcNow;
         DateTime expiresAt = now.AddMinutes(expiryMinutes);
 
@@ -733,16 +747,20 @@ public class AuthService
             long? orgIdLong = long.TryParse(organizationId, out long parsedOrgId) && parsedOrgId > 0 ? parsedOrgId : null;
             long? restIdLong = WorkspaceContextService.TryParseRestaurantId(restaurantId, out long? parsedRestId) ? parsedRestId : null;
 
-            UserSession? existingSession = !string.IsNullOrWhiteSpace(existingSessionKey)
-                ? _dbContext.UserSessions.FirstOrDefault(s =>
+            if (hasExistingSessionKey)
+            {
+                UserSession? existingSession = _dbContext.UserSessions.FirstOrDefault(s =>
                     s.SessionKey == sessionKey &&
                     s.UserId == user.UserId &&
                     s.RevokedAt == null &&
-                    s.Status == "Active")
-                : null;
+                    s.Status == "Active" &&
+                    s.ExpiresAt > now);
 
-            if (existingSession != null)
-            {
+                if (existingSession == null)
+                {
+                    throw new InvalidOperationException("Current session is invalid, expired, or revoked.");
+                }
+
                 existingSession.OrganizationId = orgIdLong;
                 existingSession.RestaurantId = restIdLong;
                 existingSession.BranchId = resolvedBranchId;

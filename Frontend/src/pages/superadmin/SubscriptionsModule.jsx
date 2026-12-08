@@ -1,13 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  apiGetCustomPricing,
-  apiGetSubscriptions,
-  apiGetTenants,
-  apiSaveCustomPricing,
-  apiSetCustomPricingStatus,
-  apiUpdateCustomPricing,
-  apiUpdateTenantSubscription,
-} from "../../api/superAdminApi";
+import { apiGetSubscriptions, apiUpdateTenantSubscription } from "../../api/superAdminApi";
 import SaDateRangeFilter from "../../components/superadmin/SaDateRangeFilter";
 import { downloadCsv, filterRowsByDateRange, toLocalYmd } from "../../utils/superAdminExport";
 import {
@@ -55,21 +47,8 @@ const STATIC_PLAN_REFERENCE = [
   },
 ];
 
-const EMPTY_CUSTOM_QUOTE = {
-  organizationId: "",
-  planKey: "custom",
-  monthlyPriceInr: "",
-  annualPriceInr: "",
-  branchLimit: "1",
-  userLimit: "15",
-  features: "",
-  internalNotes: "",
-};
-
 export default function SubscriptionsModule({ focusContext = null, onClearFocus, onNavigateModule }) {
   const [state, setState] = useState({ loading: true, res: null });
-  const [customPricingState, setCustomPricingState] = useState({ loading: true, res: null });
-  const [organizationsState, setOrganizationsState] = useState({ loading: true, res: null });
   const [calcBranches, setCalcBranches] = useState(1);
   const [calcUsers, setCalcUsers] = useState(15);
   const [calcCycle, setCalcCycle] = useState("monthly");
@@ -83,13 +62,6 @@ export default function SubscriptionsModule({ focusContext = null, onClearFocus,
   const [confirmPlanOpen, setConfirmPlanOpen] = useState(false);
   const [saveBanner, setSaveBanner] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [customQuoteBusy, setCustomQuoteBusy] = useState(false);
-  const [customActionBanner, setCustomActionBanner] = useState(null);
-  const [customQuoteModalOpen, setCustomQuoteModalOpen] = useState(false);
-  const [editingCustomQuote, setEditingCustomQuote] = useState(null);
-  const [customQuoteForm, setCustomQuoteForm] = useState(EMPTY_CUSTOM_QUOTE);
-  const [customQuoteErrors, setCustomQuoteErrors] = useState({});
-  const [customStatusTarget, setCustomStatusTarget] = useState(null);
 
   const load = useCallback(async () => {
     setState((s) => ({ ...s, loading: true }));
@@ -97,23 +69,9 @@ export default function SubscriptionsModule({ focusContext = null, onClearFocus,
     setState({ loading: false, res });
   }, []);
 
-  const loadCustomPricing = useCallback(async () => {
-    setCustomPricingState((s) => ({ ...s, loading: true }));
-    const res = await apiGetCustomPricing();
-    setCustomPricingState({ loading: false, res });
-  }, []);
-
-  const loadOrganizations = useCallback(async () => {
-    setOrganizationsState((s) => ({ ...s, loading: true }));
-    const res = await apiGetTenants({ status: "all" });
-    setOrganizationsState({ loading: false, res });
-  }, []);
-
   useEffect(() => {
     load();
-    loadCustomPricing();
-    loadOrganizations();
-  }, [load, loadCustomPricing, loadOrganizations]);
+  }, [load]);
 
   const rawRows = useMemo(
     () =>
@@ -124,26 +82,6 @@ export default function SubscriptionsModule({ focusContext = null, onClearFocus,
           : [],
     [state.res]
   );
-
-  const customPricingRows = useMemo(
-    () =>
-      Array.isArray(customPricingState.res?.data)
-        ? customPricingState.res.data
-        : Array.isArray(customPricingState.res?.data?.items)
-          ? customPricingState.res.data.items
-          : [],
-    [customPricingState.res]
-  );
-
-  const organizations = Array.isArray(organizationsState.res?.data)
-    ? organizationsState.res.data
-    : Array.isArray(organizationsState.res?.data?.items)
-      ? organizationsState.res.data.items
-      : [];
-  const organizationError =
-    organizationsState.res && !organizationsState.res.success
-      ? organizationsState.res.error || "Organizations could not be loaded."
-      : "";
 
   const filteredRows = useMemo(() => {
     const byStatus = rawRows.filter((r) => {
@@ -216,21 +154,12 @@ export default function SubscriptionsModule({ focusContext = null, onClearFocus,
     setConfirmPlanOpen(true);
   };
 
-  const initialStandardPlan = (subscription) => {
-    const currentPlan = subscription?.planKey || subscription?.planId;
-    return STATIC_PLAN_REFERENCE.some((plan) => plan.id === currentPlan) ? currentPlan : "growth-multi";
-  };
-
   const handleConfirmPlanChange = async () => {
     if (!selectedSub || !targetPlan || busy) return;
     setBusy(true);
     setSaveBanner(null);
     try {
-      const customQuoteMatch = targetPlan.match(/^custom-quote:(\d+)$/);
-      const payload = customQuoteMatch
-        ? { customPricingQuoteId: Number(customQuoteMatch[1]) }
-        : { planId: targetPlan };
-      const res = await apiUpdateTenantSubscription(selectedSub.id, payload);
+      const res = await apiUpdateTenantSubscription(selectedSub.id, { planId: targetPlan });
       setSaveBanner(res);
       setConfirmPlanOpen(false);
       if (res.success) {
@@ -239,110 +168,6 @@ export default function SubscriptionsModule({ focusContext = null, onClearFocus,
       }
     } finally {
       setBusy(false);
-    }
-  };
-
-  const openCustomQuoteForm = (quote = null) => {
-    setEditingCustomQuote(quote);
-    setCustomQuoteErrors({});
-    setCustomActionBanner(null);
-    setCustomQuoteForm(
-      quote
-        ? {
-            organizationId: String(quote.organizationId ?? ""),
-            planKey: quote.planKey || "custom",
-            monthlyPriceInr: String(quote.monthlyPriceInr ?? ""),
-            annualPriceInr: String(quote.annualPriceInr ?? ""),
-            branchLimit: String(quote.branchLimit ?? 1),
-            userLimit: String(quote.userLimit ?? 15),
-            features: Array.isArray(quote.features) ? quote.features.join(", ") : "",
-            internalNotes: quote.internalNotes || "",
-          }
-        : { ...EMPTY_CUSTOM_QUOTE }
-    );
-    setCustomQuoteModalOpen(true);
-  };
-
-  const handleCustomQuoteSubmit = async (e) => {
-    e.preventDefault();
-    if (customQuoteBusy) return;
-
-    const errors = {};
-    const monthlyPriceInr = Number(customQuoteForm.monthlyPriceInr);
-    const annualPriceInr = Number(customQuoteForm.annualPriceInr);
-    const branchLimit = Number(customQuoteForm.branchLimit);
-    const userLimit = Number(customQuoteForm.userLimit);
-    const features = customQuoteForm.features
-      .split(",")
-      .map((feature) => feature.trim())
-      .filter(Boolean);
-
-    if (!editingCustomQuote && !customQuoteForm.organizationId) errors.organizationId = "Select an organization.";
-    if (!Number.isFinite(monthlyPriceInr) || monthlyPriceInr < 0) errors.monthlyPriceInr = "Enter a valid non-negative monthly price.";
-    if (!Number.isFinite(annualPriceInr) || annualPriceInr < 0) errors.annualPriceInr = "Enter a valid non-negative annual price.";
-    if (!Number.isInteger(branchLimit) || branchLimit < 1) errors.branchLimit = "Branch limit must be at least 1.";
-    if (!Number.isInteger(userLimit) || userLimit < 1) errors.userLimit = "User limit must be at least 1.";
-    if (features.some((feature) => feature.length > 100)) errors.features = "Each module name must be 100 characters or fewer.";
-    if (new Set(features.map((feature) => feature.toLowerCase())).size !== features.length) errors.features = "Remove duplicate module names.";
-    if (customQuoteForm.planKey.trim().length > 60) errors.planKey = "Plan key must be 60 characters or fewer.";
-    if (customQuoteForm.internalNotes.length > 500) errors.internalNotes = "Internal notes must be 500 characters or fewer.";
-
-    if (Object.keys(errors).length > 0) {
-      setCustomQuoteErrors(errors);
-      return;
-    }
-
-    const payload = {
-      ...(editingCustomQuote ? {} : { organizationId: Number(customQuoteForm.organizationId) }),
-      planKey: customQuoteForm.planKey.trim() || "custom",
-      monthlyPriceInr,
-      annualPriceInr,
-      branchLimit,
-      userLimit,
-      features,
-      internalNotes: customQuoteForm.internalNotes.trim(),
-    };
-
-    setCustomQuoteBusy(true);
-    setCustomActionBanner(null);
-    try {
-      const res = editingCustomQuote
-        ? await apiUpdateCustomPricing(editingCustomQuote.id, payload)
-        : await apiSaveCustomPricing(payload);
-      setCustomActionBanner({
-        ...res,
-        message: res.success
-          ? editingCustomQuote
-            ? "Custom pricing quote updated successfully."
-            : "Custom pricing quote created successfully."
-          : undefined,
-      });
-      if (res.success) {
-        setCustomQuoteModalOpen(false);
-        setEditingCustomQuote(null);
-        await Promise.all([load(), loadCustomPricing()]);
-      }
-    } finally {
-      setCustomQuoteBusy(false);
-    }
-  };
-
-  const handleConfirmCustomStatus = async () => {
-    if (!customStatusTarget || customQuoteBusy) return;
-    setCustomQuoteBusy(true);
-    setCustomActionBanner(null);
-    try {
-      const res = await apiSetCustomPricingStatus(customStatusTarget.id, customStatusTarget.nextStatus);
-      setCustomActionBanner({
-        ...res,
-        message: res.success ? `Quote status changed to ${customStatusTarget.nextStatus}.` : undefined,
-      });
-      setCustomStatusTarget(null);
-      if (res.success) {
-        await Promise.all([load(), loadCustomPricing()]);
-      }
-    } finally {
-      setCustomQuoteBusy(false);
     }
   };
 
@@ -386,45 +211,10 @@ export default function SubscriptionsModule({ focusContext = null, onClearFocus,
             className="sa-btn sa-btn-secondary"
             onClick={() => {
               setSelectedSub(r);
-              setTargetPlan(initialStandardPlan(r));
+              setTargetPlan(r.planKey || r.planId || "growth-multi");
             }}
           >
             Upgrade / Downgrade
-          </button>
-        </div>
-      ),
-    },
-  ];
-
-  const customPricingColumns = [
-    { key: "organizationName", label: "Organization", sortable: true },
-    { key: "monthlyPriceInr", label: "Monthly Price", render: (quote) => `₹${Number(quote.monthlyPriceInr || 0).toLocaleString("en-IN")}` },
-    { key: "annualPriceInr", label: "Annual Price", render: (quote) => `₹${Number(quote.annualPriceInr || 0).toLocaleString("en-IN")}` },
-    { key: "branchLimit", label: "Branch Limit" },
-    { key: "userLimit", label: "User Limit" },
-    { key: "features", label: "Enabled Modules", render: (quote) => (quote.features || []).join(", ") || "None" },
-    { key: "status", label: "Status", render: (quote) => <SaStatusBadge status={quote.status || "Unknown"} /> },
-    { key: "internalNotes", label: "Internal Notes" },
-    {
-      key: "actions",
-      label: "Actions",
-      render: (quote) => (
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          <button type="button" className="sa-btn sa-btn-secondary" onClick={() => openCustomQuoteForm(quote)}>
-            Edit
-          </button>
-          <button
-            type="button"
-            className="sa-btn sa-btn-secondary"
-            disabled={customQuoteBusy}
-            onClick={() => setCustomStatusTarget({
-              id: quote.id,
-              organizationName: quote.organizationName,
-              currentStatus: quote.status,
-              nextStatus: String(quote.status).toLowerCase() === "active" ? "Inactive" : "Active",
-            })}
-          >
-            {String(quote.status).toLowerCase() === "active" ? "Deactivate" : "Activate"}
           </button>
         </div>
       ),
@@ -503,7 +293,7 @@ export default function SubscriptionsModule({ focusContext = null, onClearFocus,
           <span className="sa-badge sa-badge-pending">Static Reference</span>
         </div>
         <p style={{ margin: "0 0 12px", fontSize: 12.5, color: "#94a3b8" }}>
-          These reference tiers mirror the standard backend assignment keys (<code>single-outlet</code>, <code>growth-multi</code>, <code>enterprise</code>). Active custom quotes for a tenant are also available in its assignment flow.
+          Dynamic plan CRUD and per-plan feature entitlement APIs are not exposed by the backend; these reference tiers mirror the backend assignment keys (<code>single-outlet</code>, <code>growth-multi</code>, <code>enterprise</code>).
         </p>
         <div className="sa-kpi-grid" style={{ marginBottom: 0 }}>
           {STATIC_PLAN_REFERENCE.map((plan) => (
@@ -522,46 +312,6 @@ export default function SubscriptionsModule({ focusContext = null, onClearFocus,
           ))}
         </div>
       </div>
-
-      <section className="sa-card" style={{ marginBottom: 20 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
-          <div>
-            <strong style={{ fontSize: 14 }}>Organization Custom Pricing</strong>
-            <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 2 }}>
-              Manage persisted quotes, entitlements, and private internal notes.
-            </div>
-          </div>
-          <button type="button" className="sa-btn sa-btn-primary" onClick={() => openCustomQuoteForm()} disabled={customQuoteBusy}>
-            Create Quote
-          </button>
-        </div>
-
-        {customActionBanner && (
-          <div
-            className={`sa-banner ${customActionBanner.success ? "sa-banner-success" : customActionBanner.integrationPending ? "sa-banner-pending" : "sa-banner-error"}`}
-            role={customActionBanner.success ? "status" : "alert"}
-            style={{ marginBottom: 12 }}
-          >
-            {customActionBanner.success ? customActionBanner.message : customActionBanner.error}
-          </div>
-        )}
-
-        <SaStateBanner
-          loading={customPricingState.loading}
-          integrationPending={customPricingState.res?.integrationPending}
-          error={customPricingState.res && !customPricingState.res.success ? customPricingState.res.error : ""}
-          endpoint={customPricingState.res?.endpoint}
-          onRetry={loadCustomPricing}
-        />
-        {!customPricingState.loading && customPricingState.res?.success && (
-          <SaDataTable
-            columns={customPricingColumns}
-            rows={customPricingRows}
-            searchPlaceholder="Search custom pricing quotes..."
-            emptyMessage="No custom pricing quotes have been created."
-          />
-        )}
-      </section>
 
       {(() => {
         const basePrice = 1499;
@@ -583,7 +333,7 @@ export default function SubscriptionsModule({ focusContext = null, onClearFocus,
               <div>
                 <strong style={{ fontSize: 14 }}>Dynamic Plan & Price Calculator</strong>
                 <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 2 }}>
-                  Estimate only; this calculation is not saved, approved, or assigned to a subscription.
+                  Estimate custom pricing based on branches, users, billing cycle, and selected add-ons.
                 </div>
               </div>
               <div style={{ textAlign: "right" }}>
@@ -785,7 +535,7 @@ export default function SubscriptionsModule({ focusContext = null, onClearFocus,
                   const target = selectedDetails;
                   setSelectedDetails(null);
                   setSelectedSub(target);
-                  setTargetPlan(initialStandardPlan(target));
+                  setTargetPlan(target.planKey || target.planId || "growth-multi");
                 }}
               >
                 Upgrade / Downgrade
@@ -812,25 +562,6 @@ export default function SubscriptionsModule({ focusContext = null, onClearFocus,
                 {STATIC_PLAN_REFERENCE.map((p) => (
                   <option key={p.id} value={p.id}>{p.name} ({p.price})</option>
                 ))}
-                {customPricingRows.some(
-                  (quote) =>
-                    String(quote.organizationId) === String(selectedSub.organizationId) &&
-                    String(quote.status).toLowerCase() === "active"
-                ) && (
-                  <optgroup label="Active Custom Quotes for This Organization">
-                    {customPricingRows
-                      .filter(
-                        (quote) =>
-                          String(quote.organizationId) === String(selectedSub.organizationId) &&
-                          String(quote.status).toLowerCase() === "active"
-                      )
-                      .map((quote) => (
-                        <option key={`custom-${quote.id}`} value={`custom-quote:${quote.id}`}>
-                          {quote.planKey || "Custom"} · ₹{Number(quote.monthlyPriceInr || 0).toLocaleString("en-IN")}/mo
-                        </option>
-                      ))}
-                  </optgroup>
-                )}
               </select>
             </div>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
@@ -845,145 +576,14 @@ export default function SubscriptionsModule({ focusContext = null, onClearFocus,
         )}
       </SaModal>
 
-      <SaModal
-        isOpen={customQuoteModalOpen}
-        title={editingCustomQuote ? "Edit Custom Pricing Quote" : "Create Custom Pricing Quote"}
-        onClose={() => {
-          if (!customQuoteBusy) setCustomQuoteModalOpen(false);
-        }}
-      >
-        <form onSubmit={handleCustomQuoteSubmit} style={{ display: "grid", gap: 12 }}>
-          {customActionBanner && !customActionBanner.success && (
-            <div className={`sa-banner ${customActionBanner.integrationPending ? "sa-banner-pending" : "sa-banner-error"}`} role="alert">
-              {customActionBanner.error}
-            </div>
-          )}
-          {!editingCustomQuote && (
-            <div className="sa-field">
-              <label className="sa-label" htmlFor="sa-custom-org">Organization</label>
-              <select
-                id="sa-custom-org"
-                className="sa-select"
-                value={customQuoteForm.organizationId}
-                onChange={(e) => setCustomQuoteForm((form) => ({ ...form, organizationId: e.target.value }))}
-                disabled={Boolean(organizationError) || organizations.length === 0}
-                aria-invalid={Boolean(customQuoteErrors.organizationId)}
-                required
-              >
-                <option value="">Select an organization</option>
-                {organizations.map((organization) => {
-                  const id = organization.organizationId ?? organization.id;
-                  return (
-                    <option key={id} value={id}>
-                      {organization.organizationName || organization.name || `Organization #${id}`}
-                    </option>
-                  );
-                })}
-              </select>
-              {organizationError && <div style={{ color: "#f87171", fontSize: 12 }} role="alert">{organizationError}</div>}
-              {customQuoteErrors.organizationId && <div style={{ color: "#f87171", fontSize: 12 }} role="alert">{customQuoteErrors.organizationId}</div>}
-            </div>
-          )}
-          {editingCustomQuote && (
-            <div style={{ fontSize: 13 }}>
-              <strong>Organization:</strong> {editingCustomQuote.organizationName} (#{editingCustomQuote.organizationId})
-              <div style={{ color: "#94a3b8", marginTop: 3 }}>The organization association cannot be changed when editing a quote.</div>
-            </div>
-          )}
-
-          <div className="sa-field">
-            <label className="sa-label" htmlFor="sa-custom-plan-key">Plan Key</label>
-            <input
-              id="sa-custom-plan-key"
-              className="sa-input"
-              maxLength={60}
-              value={customQuoteForm.planKey}
-              onChange={(e) => setCustomQuoteForm((form) => ({ ...form, planKey: e.target.value }))}
-              aria-invalid={Boolean(customQuoteErrors.planKey)}
-            />
-            {customQuoteErrors.planKey && <div style={{ color: "#f87171", fontSize: 12 }} role="alert">{customQuoteErrors.planKey}</div>}
-          </div>
-
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
-            {[
-              ["monthlyPriceInr", "Monthly Price (INR)"],
-              ["annualPriceInr", "Annual Price (INR)"],
-              ["branchLimit", "Branch Limit"],
-              ["userLimit", "User Limit"],
-            ].map(([field, label]) => (
-              <div className="sa-field" key={field}>
-                <label className="sa-label" htmlFor={`sa-custom-${field}`}>{label}</label>
-                <input
-                  id={`sa-custom-${field}`}
-                  className="sa-input"
-                  type="number"
-                  min={field.includes("Price") ? 0 : 1}
-                  step={field.includes("Price") ? "0.01" : 1}
-                  value={customQuoteForm[field]}
-                  onChange={(e) => setCustomQuoteForm((form) => ({ ...form, [field]: e.target.value }))}
-                  aria-invalid={Boolean(customQuoteErrors[field])}
-                  required
-                />
-                {customQuoteErrors[field] && <div style={{ color: "#f87171", fontSize: 12 }} role="alert">{customQuoteErrors[field]}</div>}
-              </div>
-            ))}
-          </div>
-
-          <div className="sa-field">
-            <label className="sa-label" htmlFor="sa-custom-features">Enabled Modules</label>
-            <input
-              id="sa-custom-features"
-              className="sa-input"
-              value={customQuoteForm.features}
-              onChange={(e) => setCustomQuoteForm((form) => ({ ...form, features: e.target.value }))}
-              placeholder="Separate module names with commas"
-              aria-invalid={Boolean(customQuoteErrors.features)}
-            />
-            {customQuoteErrors.features && <div style={{ color: "#f87171", fontSize: 12 }} role="alert">{customQuoteErrors.features}</div>}
-          </div>
-
-          <div className="sa-field">
-            <label className="sa-label" htmlFor="sa-custom-notes">Internal Notes (Super Admin only)</label>
-            <textarea
-              id="sa-custom-notes"
-              className="sa-input"
-              rows={3}
-              maxLength={500}
-              value={customQuoteForm.internalNotes}
-              onChange={(e) => setCustomQuoteForm((form) => ({ ...form, internalNotes: e.target.value }))}
-              aria-invalid={Boolean(customQuoteErrors.internalNotes)}
-            />
-            {customQuoteErrors.internalNotes && <div style={{ color: "#f87171", fontSize: 12 }} role="alert">{customQuoteErrors.internalNotes}</div>}
-          </div>
-
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-            <button type="button" className="sa-btn sa-btn-secondary" onClick={() => setCustomQuoteModalOpen(false)} disabled={customQuoteBusy}>
-              Cancel
-            </button>
-            <button type="submit" className="sa-btn sa-btn-primary" disabled={customQuoteBusy || (!editingCustomQuote && (organizations.length === 0 || Boolean(organizationError)))}>
-              {customQuoteBusy ? "Saving..." : editingCustomQuote ? "Update Quote" : "Create Quote"}
-            </button>
-          </div>
-        </form>
-      </SaModal>
-
       <SaConfirmDialog
         isOpen={confirmPlanOpen}
         title="Confirm Subscription Plan Change"
-        message={`Change subscription plan for "${selectedSub?.organizationName}" to "${STATIC_PLAN_REFERENCE.find((p) => p.id === targetPlan)?.name || customPricingRows.find((quote) => `custom-quote:${quote.id}` === targetPlan)?.planKey || targetPlan}"?`}
+        message={`Change subscription plan for "${selectedSub?.organizationName}" to "${STATIC_PLAN_REFERENCE.find((p) => p.id === targetPlan)?.name || targetPlan}"?`}
         confirmLabel="Confirm Plan Change"
         busy={busy}
         onCancel={() => setConfirmPlanOpen(false)}
         onConfirm={handleConfirmPlanChange}
-      />
-      <SaConfirmDialog
-        isOpen={Boolean(customStatusTarget)}
-        title={`${customStatusTarget?.nextStatus === "Active" ? "Activate" : "Deactivate"} Custom Pricing Quote`}
-        message={`Change the custom quote for "${customStatusTarget?.organizationName}" from "${customStatusTarget?.currentStatus}" to "${customStatusTarget?.nextStatus}"?`}
-        confirmLabel={customStatusTarget?.nextStatus === "Active" ? "Activate Quote" : "Deactivate Quote"}
-        busy={customQuoteBusy}
-        onCancel={() => setCustomStatusTarget(null)}
-        onConfirm={handleConfirmCustomStatus}
       />
     </div>
   );

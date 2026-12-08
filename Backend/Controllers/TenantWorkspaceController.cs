@@ -130,15 +130,22 @@ public class TenantWorkspaceController : ControllerBase
             if (dbUser != null)
             {
                 long switchedAtTicks = DateTimeOffset.UtcNow.UtcTicks;
-                reissuedToken = _authService.GenerateJwtToken(
-                    dbUser,
-                    overrideOrganizationId: org.OrganizationId,
-                    overrideRestaurantId: rest.RestaurantId,
-                    overrideBranchId: branch.BranchId,
-                    workspaceSwitchedAtTicks: switchedAtTicks,
-                    existingSessionKey: User.FindFirstValue("sid"),
-                    ipAddress: HttpContext?.Connection?.RemoteIpAddress?.ToString(),
-                    userAgent: Request?.Headers["User-Agent"].FirstOrDefault());
+                try
+                {
+                    reissuedToken = _authService.GenerateJwtToken(
+                        dbUser,
+                        overrideOrganizationId: org.OrganizationId,
+                        overrideRestaurantId: rest.RestaurantId,
+                        overrideBranchId: branch.BranchId,
+                        workspaceSwitchedAtTicks: switchedAtTicks,
+                        existingSessionKey: User.FindFirstValue("sid"),
+                        ipAddress: HttpContext?.Connection?.RemoteIpAddress?.ToString(),
+                        userAgent: Request?.Headers["User-Agent"].FirstOrDefault());
+                }
+                catch (InvalidOperationException ex)
+                {
+                    return Unauthorized(new { success = false, message = ex.Message });
+                }
             }
         }
 

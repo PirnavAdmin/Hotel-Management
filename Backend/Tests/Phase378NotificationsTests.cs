@@ -108,6 +108,22 @@ public static class Phase378NotificationsTests
             new Organization { OrganizationId = 2, Name = "Urban Bistro Group", Slug = "urban", Status = "Active" },
             new Organization { OrganizationId = 3, Name = "Deleted Org", Slug = "deleted", Status = "Suspended", DeletedAt = DateTime.UtcNow }
         );
+        db.Restaurants.Add(new Restaurant
+        {
+            RestaurantId = 20,
+            OrganizationId = 2,
+            Name = "Urban Bistro Main",
+            Code = "urban-main",
+            Status = "Active"
+        });
+        db.Branches.Add(new Branch
+        {
+            BranchId = 30,
+            RestaurantId = 20,
+            BranchName = "Urban Bistro Indiranagar",
+            BranchCode = "urban-ind",
+            IsActive = true
+        });
         db.TenantSubscriptions.Add(new TenantSubscription
         {
             TenantSubscriptionId = 50,
@@ -292,6 +308,23 @@ public static class Phase378NotificationsTests
 
             var dateInvalid = await controller.GetNotifications(fromDate: "2026-12-10", toDate: "2026-12-01");
             if (GetStatusCode(dateInvalid) != 400) throw new Exception($"Expected 400 for inverted date range, got {GetStatusCode(dateInvalid)}");
+
+            // type alias, unreadOnly, and scope filters
+            var typeRes = await controller.GetNotifications(type: "Billing", unreadOnly: true);
+            if (GetStatusCode(typeRes) != 200) throw new Exception("GetNotifications with type & unreadOnly failed.");
+            using (var typeDoc = ParseResponse(typeRes))
+            {
+                if (typeDoc.RootElement.GetProperty("data").GetProperty("totalCount").GetInt32() != 1)
+                    throw new Exception("Expected 1 unread Billing notification.");
+            }
+
+            var scopePlatRes = await controller.GetNotifications(scope: "Platform");
+            if (GetStatusCode(scopePlatRes) != 200) throw new Exception("GetNotifications scope=Platform failed.");
+            using (var spDoc = ParseResponse(scopePlatRes))
+            {
+                if (spDoc.RootElement.GetProperty("data").GetProperty("totalCount").GetInt32() != 5)
+                    throw new Exception($"Expected 5 Platform notifications, got {spDoc.RootElement.GetProperty("data").GetProperty("totalCount").GetInt32()}");
+            }
         });
 
         await RunTest("Read status updates, mark-all-read, and archive transitions persist accurately", async () =>
@@ -362,6 +395,43 @@ public static class Phase378NotificationsTests
 
             var crossArchive = await controller.ArchiveNotification(org2NotifId, organizationId: 1);
             if (GetStatusCode(crossArchive) != 403) throw new Exception($"Expected 403 on cross-tenant PATCH /archive, got {GetStatusCode(crossArchive)}");
+
+            // Cross-tenant link rejection on create (Org 1 referencing Org 2's branch #30 or tenant #2)
+            var crossBranchCreate = await controller.CreateNotification(new SuperAdminController.NotificationCreateDto
+            {
+                Scope = "Tenant",
+                OrganizationId = 1,
+                Title = "Spoofed Branch Link",
+                Message = "Trying to reference Org 2 branch from Org 1 notification.",
+                Category = "System",
+                ActionModule = "branches",
+                ActionRecordId = 30
+            });
+            if (GetStatusCode(crossBranchCreate) != 403) throw new Exception($"Expected 403 for cross-tenant branch link, got {GetStatusCode(crossBranchCreate)}");
+
+            var crossTenantIdCreate = await controller.CreateNotification(new SuperAdminController.NotificationCreateDto
+            {
+                Scope = "Tenant",
+                OrganizationId = 1,
+                Title = "Spoofed Tenant Link",
+                Message = "Trying to reference Org 2 tenant record from Org 1 notification.",
+                Category = "System",
+                ActionModule = "tenants",
+                ActionRecordId = 2
+            });
+            if (GetStatusCode(crossTenantIdCreate) != 403) throw new Exception($"Expected 403 for cross-tenant tenant link, got {GetStatusCode(crossTenantIdCreate)}");
+
+            // DedupeKey collision across different org/target must return 409 without leaking Org 1 notification
+            var crossDedupeCreate = await controller.CreateNotification(new SuperAdminController.NotificationCreateDto
+            {
+                Scope = "Tenant",
+                OrganizationId = 2,
+                Title = "Cross-Tenant Dedupe Probe",
+                Message = "Attempting to reuse Org 1 dedupeKey from Org 2.",
+                Category = "Subscriptions",
+                DedupeKey = "sub-exp-org-1-20261207"
+            });
+            if (GetStatusCode(crossDedupeCreate) != 409) throw new Exception($"Expected 409 for cross-tenant dedupeKey collision, got {GetStatusCode(crossDedupeCreate)}");
 
             // Another Super Admin (#100) cannot access notification targeted to #99
             var crossUserGet = await otherSaController.GetNotificationById(targetedNotifId);

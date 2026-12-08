@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   apiArchiveNotification,
   apiCreateNotification,
@@ -109,6 +109,7 @@ export default function NotificationsModule({ onNavigateModule }) {
   const [statusFilter, setStatusFilter] = useState("active");
   const [severityFilter, setSeverityFilter] = useState("all");
   const [inboxCategoryFilter, setInboxCategoryFilter] = useState("all");
+  const [scopeFilter, setScopeFilter] = useState("all");
   const [orgFilter, setOrgFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [dateRange, setDateRange] = useState({ preset: "all", startDate: "", endDate: "", error: "" });
@@ -138,6 +139,7 @@ export default function NotificationsModule({ onNavigateModule }) {
   const [archiveTarget, setArchiveTarget] = useState(null);
   const [actionBanner, setActionBanner] = useState(null);
   const [busy, setBusy] = useState(false);
+  const actionLockRef = useRef(false);
 
   const loadInbox = useCallback(async () => {
     if (dateRange.error) return;
@@ -146,7 +148,8 @@ export default function NotificationsModule({ onNavigateModule }) {
       status: statusFilter,
       severity: severityFilter,
       category: inboxCategoryFilter,
-      organizationId: orgFilter !== "all" ? orgFilter : undefined,
+      scope: scopeFilter !== "all" ? scopeFilter : undefined,
+      organizationId: scopeFilter !== "Platform" && orgFilter !== "all" ? orgFilter : undefined,
       search: searchQuery.trim() || undefined,
       fromDate: dateRange.startDate || undefined,
       toDate: dateRange.endDate || undefined,
@@ -158,6 +161,7 @@ export default function NotificationsModule({ onNavigateModule }) {
     statusFilter,
     severityFilter,
     inboxCategoryFilter,
+    scopeFilter,
     orgFilter,
     searchQuery,
     dateRange.startDate,
@@ -208,6 +212,12 @@ export default function NotificationsModule({ onNavigateModule }) {
   const totalCount = Number(inboxData?.totalCount ?? notifications.length ?? 0);
   const unreadCount = inboxData && inboxData.unreadCount !== undefined ? Number(inboxData.unreadCount) : null;
   const totalPages = Math.max(1, Number(inboxData?.totalPages ?? Math.ceil(totalCount / pageSize)));
+
+  useEffect(() => {
+    if (inboxState.res?.success && page > totalPages) {
+      setPage(totalPages);
+    }
+  }, [inboxState.res?.success, page, totalPages]);
 
   const orgOptions = useMemo(() => {
     const seen = new Set();
@@ -309,7 +319,8 @@ export default function NotificationsModule({ onNavigateModule }) {
   };
 
   const handleMarkRead = async (item) => {
-    if (!item || busy) return;
+    if (!item || busy || actionLockRef.current) return;
+    actionLockRef.current = true;
     setBusy(true);
     setActionBanner(null);
     try {
@@ -324,17 +335,20 @@ export default function NotificationsModule({ onNavigateModule }) {
         setActionBanner(res);
       }
     } finally {
+      actionLockRef.current = false;
       setBusy(false);
     }
   };
 
   const handleMarkAllRead = async () => {
-    if (busy || !unreadCount) return;
+    if (busy || actionLockRef.current || !unreadCount) return;
+    actionLockRef.current = true;
     setBusy(true);
     setActionBanner(null);
     try {
       const res = await apiMarkAllNotificationsRead({
-        organizationId: orgFilter !== "all" ? Number(orgFilter) : undefined,
+        scope: scopeFilter !== "all" ? scopeFilter : undefined,
+        organizationId: scopeFilter !== "Platform" && orgFilter !== "all" ? Number(orgFilter) : undefined,
         category: inboxCategoryFilter !== "all" ? inboxCategoryFilter : undefined,
         severity: severityFilter !== "all" ? severityFilter : undefined,
       });
@@ -349,12 +363,14 @@ export default function NotificationsModule({ onNavigateModule }) {
         setActionBanner(res);
       }
     } finally {
+      actionLockRef.current = false;
       setBusy(false);
     }
   };
 
   const handleConfirmArchive = async () => {
-    if (!archiveTarget || busy) return;
+    if (!archiveTarget || busy || actionLockRef.current) return;
+    actionLockRef.current = true;
     setBusy(true);
     setActionBanner(null);
     try {
@@ -375,6 +391,7 @@ export default function NotificationsModule({ onNavigateModule }) {
         setArchiveTarget(null);
       }
     } finally {
+      actionLockRef.current = false;
       setBusy(false);
     }
   };
@@ -393,13 +410,14 @@ export default function NotificationsModule({ onNavigateModule }) {
 
   const handleCreateSubmit = async (e) => {
     e.preventDefault();
-    if (busy) return;
+    if (busy || actionLockRef.current) return;
     const errors = validateCreateForm(createForm);
     if (Object.keys(errors).length > 0) {
       setCreateErrors(errors);
       return;
     }
 
+    actionLockRef.current = true;
     setBusy(true);
     setCreateBanner(null);
     setActionBanner(null);
@@ -412,7 +430,7 @@ export default function NotificationsModule({ onNavigateModule }) {
         scope: createForm.scope,
         organizationId: createForm.scope === "Tenant" && createForm.organizationId ? Number(createForm.organizationId) : null,
         actionModule: createForm.actionModule || null,
-        dedupeKey: createForm.dedupeKey || undefined,
+        dedupeKey: createForm.dedupeKey.trim() || undefined,
       };
       const res = await apiCreateNotification(payload);
       if (res.success) {
@@ -420,7 +438,9 @@ export default function NotificationsModule({ onNavigateModule }) {
         setCreateForm(EMPTY_CREATE_FORM);
         setActionBanner({
           success: true,
-          message: `Notification "${payload.title}" created.`,
+          message: res.deduplicated
+            ? `Duplicate submission prevented — returned existing notification "${payload.title}".`
+            : `Notification "${payload.title}" created.`,
         });
         setPage(1);
         await loadInbox();
@@ -428,6 +448,7 @@ export default function NotificationsModule({ onNavigateModule }) {
         setCreateBanner(res);
       }
     } finally {
+      actionLockRef.current = false;
       setBusy(false);
     }
   };
@@ -613,14 +634,32 @@ export default function NotificationsModule({ onNavigateModule }) {
             </select>
             <select
               className="sa-select"
+              value={scopeFilter}
+              onChange={(e) => {
+                const nextScope = e.target.value;
+                setScopeFilter(nextScope);
+                if (nextScope === "Platform") {
+                  setOrgFilter("all");
+                }
+                setPage(1);
+              }}
+              aria-label="Filter notifications by scope"
+            >
+              <option value="all">All Scopes</option>
+              <option value="Platform">Platform-Wide</option>
+              <option value="Tenant">Tenant-Scoped</option>
+            </select>
+            <select
+              className="sa-select"
               value={orgFilter}
+              disabled={scopeFilter === "Platform"}
               onChange={(e) => {
                 setOrgFilter(e.target.value);
                 setPage(1);
               }}
               aria-label="Filter notifications by organization"
             >
-              <option value="all">All Scopes / Tenants</option>
+              <option value="all">All Tenants</option>
               {orgOptions.map((o) => (
                 <option key={o.id} value={o.id}>
                   {o.name}
@@ -1122,8 +1161,12 @@ export default function NotificationsModule({ onNavigateModule }) {
               id="sa-notif-title"
               className="sa-input"
               required
+              maxLength={200}
               value={createForm.title}
-              onChange={(e) => setCreateForm((p) => ({ ...p, title: e.target.value }))}
+              onChange={(e) => {
+                setCreateForm((p) => ({ ...p, title: e.target.value }));
+                setCreateErrors((prev) => ({ ...prev, title: "" }));
+              }}
               placeholder="e.g. Scheduled Gateway Maintenance"
             />
             {createErrors.title && <span style={{ color: "#fca5a5", fontSize: 12 }}>{createErrors.title}</span>}
@@ -1201,7 +1244,10 @@ export default function NotificationsModule({ onNavigateModule }) {
                 id="sa-notif-org"
                 className="sa-select"
                 value={createForm.organizationId}
-                onChange={(e) => setCreateForm((p) => ({ ...p, organizationId: e.target.value }))}
+                onChange={(e) => {
+                  setCreateForm((p) => ({ ...p, organizationId: e.target.value }));
+                  setCreateErrors((prev) => ({ ...prev, organizationId: "" }));
+                }}
               >
                 <option value="">Select organization...</option>
                 {orgOptions.map((o) => (
@@ -1222,11 +1268,27 @@ export default function NotificationsModule({ onNavigateModule }) {
               id="sa-notif-message"
               className="sa-textarea"
               required
+              maxLength={2000}
               value={createForm.message}
-              onChange={(e) => setCreateForm((p) => ({ ...p, message: e.target.value }))}
+              onChange={(e) => {
+                setCreateForm((p) => ({ ...p, message: e.target.value }));
+                setCreateErrors((prev) => ({ ...prev, message: "" }));
+              }}
               placeholder="Provide actionable alert details for platform administrators..."
             />
             {createErrors.message && <span style={{ color: "#fca5a5", fontSize: 12 }}>{createErrors.message}</span>}
+          </div>
+
+          <div className="sa-field sa-field-full">
+            <label className="sa-label" htmlFor="sa-notif-dedupe">Idempotency / Dedupe Key (Optional)</label>
+            <input
+              id="sa-notif-dedupe"
+              className="sa-input"
+              maxLength={120}
+              value={createForm.dedupeKey}
+              onChange={(e) => setCreateForm((p) => ({ ...p, dedupeKey: e.target.value }))}
+              placeholder="Auto-generated per modal open to prevent duplicate submissions"
+            />
           </div>
 
           <div className="sa-field sa-field-full" style={{ flexDirection: "row", justifyContent: "flex-end", gap: 10 }}>
