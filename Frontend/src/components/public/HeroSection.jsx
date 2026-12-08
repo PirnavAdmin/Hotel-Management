@@ -16,9 +16,12 @@ export default function HeroSection() {
           </span>
           <h1 id="hero-heading" className="saas-h1 saas-hero-heading" aria-label={headline}>
             {headline.split(" ").map((word, index) => (
-              <span className="saas-hero-word" aria-hidden="true" key={`${word}-${index}`} style={{ "--word-index": index }}>
-                {word}
-              </span>
+              <React.Fragment key={`${word}-${index}`}>
+                {index > 0 && " "}
+                <span className="saas-hero-word" aria-hidden="true" style={{ "--word-index": index }}>
+                  {word}
+                </span>
+              </React.Fragment>
             ))}
           </h1>
           <p className="saas-lead saas-hero-stagger" style={{ "--stagger": "160ms" }}>
@@ -60,8 +63,8 @@ export default function HeroSection() {
 
         <div className="saas-hero-card" aria-label="Platform live operations preview">
           <div className="saas-mock-topbar">
-            <span>PIRNAV Operations Console · Preview Layout</span>
-            <span style={{ color: "#6dc7d3", fontWeight: 700 }}>● POS + KOT Sync</span>
+            <span>PIRNAV Operations Console · Sample Preview</span>
+            <span style={{ color: "#6dc7d3", fontWeight: 700 }}>● Demo POS + KOT</span>
           </div>
 
           <div className="saas-kpi-row">

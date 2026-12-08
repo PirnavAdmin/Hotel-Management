@@ -219,7 +219,7 @@ public class TenantWorkspaceController : ControllerBase
             try
             {
                 var parsed = JsonSerializer.Deserialize<string[]>(sub.EnabledModulesJson);
-                if (parsed != null && parsed.Length > 0) modules = parsed;
+                if (parsed != null) modules = parsed;
             }
             catch { }
         }

@@ -7,8 +7,8 @@ test.describe("Phase 3.26 – PIRNAV Restaurant Auth & Registration UX", () => {
 
     const header = page.locator("header.saas-auth-header");
     await expect(header).toBeVisible();
-    await expect(header).toContainText("PIRNAV");
-    await expect(header).toContainText("PIRNAV Software Solutions");
+    await expect(header.getByRole("button", { name: /PIRNAV Home/i })).toBeVisible();
+    await expect(header.getByRole("img", { name: /PIRNAV Software Solutions/i })).toBeVisible();
     await expect(header.getByRole("link", { name: "Contact Support" })).toHaveAttribute(
       "href",
       /mailto:contact@pirnav\.com/
@@ -33,7 +33,8 @@ test.describe("Phase 3.26 – PIRNAV Restaurant Auth & Registration UX", () => {
 
     const header = page.locator("header.saas-auth-header");
     await expect(header).toBeVisible();
-    await expect(header).toContainText("PIRNAV");
+    await expect(header.getByRole("button", { name: /PIRNAV Home/i })).toBeVisible();
+    await expect(header.getByRole("img", { name: /PIRNAV Software Solutions/i })).toBeVisible();
     await expect(page.locator("header.saas-navbar")).toHaveCount(0);
     await expect(header.getByRole("button", { name: "Staff Login" })).toBeVisible();
     await expect(header.getByRole("link", { name: "Contact Support" })).toHaveAttribute(

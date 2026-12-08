@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { detectImageBgColor } from "../utils/logoHelper";
-import { hasBackendPermissionClaims, hasPermission } from "../utils/permissions";
+import { hasBackendPermissionClaims, hasPermission, isModuleEnabledForTab } from "../utils/permissions";
 import {
   ChefHat,
   LayoutDashboard,
@@ -242,6 +242,7 @@ export function AdminSidebar({
 
   const enforceGranularPermissions = hasBackendPermissionClaims(currentSession);
   const canViewNavItem = (item) => {
+    if (!isModuleEnabledForTab(currentSession, item?.id)) return false;
     if (!item?.permission || !enforceGranularPermissions) return true;
     return hasPermission(currentSession, item.permission);
   };

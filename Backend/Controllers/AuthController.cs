@@ -161,7 +161,7 @@ public class AuthController : ControllerBase
 
     [Authorize]
     [HttpGet("me")]
-    public IActionResult GetCurrentUser()
+    public async Task<IActionResult> GetCurrentUser()
     {
         if (CustomerAdminIsolationMiddleware.IsCustomerPrincipal(User))
         {
@@ -205,6 +205,26 @@ public class AuthController : ControllerBase
         var permissions =
             User.FindAll("permissions").Select(c => c.Value).ToList();
 
+        string[]? enabledModules = null;
+        if (_dbContext != null && int.TryParse(organizationId, out int orgId))
+        {
+            var sub = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions
+                .FirstOrDefaultAsync(
+                    _dbContext.TenantSubscriptions.Where(s => s.OrganizationId == orgId)
+                        .OrderByDescending(s => s.UpdatedAt));
+            if (sub != null && !string.IsNullOrWhiteSpace(sub.EnabledModulesJson))
+            {
+                try
+                {
+                    enabledModules = System.Text.Json.JsonSerializer.Deserialize<string[]>(sub.EnabledModulesJson);
+                }
+                catch
+                {
+                    enabledModules = null;
+                }
+            }
+        }
+
         return Ok(new
         {
             success = true,
@@ -223,7 +243,8 @@ public class AuthController : ControllerBase
                 branchId,
                 restaurantId,
                 organizationId,
-                permissions
+                permissions,
+                enabledModules
             }
         });
     }

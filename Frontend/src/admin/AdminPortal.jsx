@@ -1339,8 +1339,8 @@ export function AdminPortal({
         tagline: cleanServer.tagline !== undefined && cleanServer.tagline !== ""
           ? cleanServer.tagline
           : (localSettings.tagline !== undefined ? localSettings.tagline : "Restaurant Management"),
-        logo: cleanServer.logo || cleanServer.restaurantLogo || localSettings.logo || localSettings.restaurantLogo || "",
-        restaurantLogo: cleanServer.restaurantLogo || cleanServer.logo || localSettings.restaurantLogo || localSettings.logo || "",
+        logo: cleanServer.logo || cleanServer.restaurantLogo || "",
+        restaurantLogo: cleanServer.restaurantLogo || cleanServer.logo || "",
         paymentQrs: cleanServer.paymentQrs || localSettings.paymentQrs || [],
         selectedQrId: cleanServer.selectedQrId || localSettings.selectedQrId || "qr-1",
       };

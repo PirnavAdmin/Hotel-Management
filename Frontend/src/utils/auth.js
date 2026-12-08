@@ -1,6 +1,7 @@
 import { apiGetUsers, apiUpdateUser, apiDeleteUser, apiUpdateUserPassword } from '../api/userApi';
 import { apiLogin, apiRegister, apiGetMe } from '../api/authApi';
 import { AUTH_SESSION_STORAGE_KEYS, isAllowedForRoute as checkRouteAccess, isTokenExpired } from './authSecurity';
+import { clearTenantBrandingCache } from './branding';
 
 export { isTokenExpired };
 
@@ -346,6 +347,7 @@ export function logoutUser() {
       localStorage.removeItem(key);
       sessionStorage.removeItem(key);
     });
+    clearTenantBrandingCache();
   } catch {}
   if (typeof window !== "undefined") window.dispatchEvent(new Event("avsr-auth-changed"));
 }

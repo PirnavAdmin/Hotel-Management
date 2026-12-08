@@ -56,18 +56,15 @@ const resolveRestaurantName = (propVal) => {
   if (!isInvalid(settings?.restaurantName)) {
     return settings.restaurantName.trim();
   }
-  return "The Rustic Spin";
+  return "Restaurant POS";
 };
 
 const resolveTagline = () => {
   const settings = getStoredRestaurantSettings();
   if (settings && typeof settings.tagline === "string" && settings.tagline.trim()) {
-    const clean = settings.tagline.trim();
-    if (!/bhanu/i.test(clean)) {
-      return clean;
-    }
+    return settings.tagline.trim();
   }
-  return "Restaurant Management & Fine Dining";
+  return "Restaurant Management";
 };
 
 const resolveRestaurantLogo = (propVal, altPropVal) => {
@@ -79,7 +76,7 @@ const resolveRestaurantLogo = (propVal, altPropVal) => {
   if (settings && typeof settings.logo === "string" && settings.logo.trim()) {
     return settings.logo.trim();
   }
-  return "/restaurant-logo.png";
+  return "";
 };
 
 const HEADLINE_ITEMS = [

@@ -59,16 +59,16 @@ export function Header({
       return {};
     }
   };
-  const getStoredLogo = () => getStoredSettings().logo || "/restaurant-logo.png";
+  const getStoredLogo = () => getStoredSettings().logo || getStoredSettings().restaurantLogo || "";
   const getStoredName = () => getStoredSettings().restaurantName || "";
 
   const [liveLogo, setLiveLogo] = useState(() => restaurantLogo || getStoredLogo());
   const [liveLogoBg, setLiveLogoBg] = useState(() => getStoredSettings().logoBg || "");
   const [liveRestaurantName, setLiveRestaurantName] = useState(() => {
     const stored = getStoredName();
-    if (stored && stored.trim() && stored.trim().toLowerCase() !== "restaurant" && !/bhanu|avsr/i.test(stored)) return stored.trim();
-    if (restaurantName && restaurantName.trim() && restaurantName.trim().toLowerCase() !== "restaurant" && !/bhanu|avsr/i.test(restaurantName)) return restaurantName.trim();
-    return "The Rustic Spin";
+    if (stored && stored.trim() && stored.trim().toLowerCase() !== "restaurant") return stored.trim();
+    if (restaurantName && restaurantName.trim() && restaurantName.trim().toLowerCase() !== "restaurant") return restaurantName.trim();
+    return "Restaurant POS";
   });
 
   useEffect(() => {

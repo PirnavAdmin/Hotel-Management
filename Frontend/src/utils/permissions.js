@@ -162,3 +162,32 @@ export function getRoleDashboardProfile(session) {
     }
   );
 }
+
+const TAB_TO_PLAN_MODULE = {
+  selfservice: "qr-self-service",
+  qr: "qr-self-service",
+  kot: "kitchen-kot",
+  "bar-kot": "kitchen-kot",
+  invoices: "multi-reports",
+  "bar-invoices": "multi-reports",
+  reports: "multi-reports",
+  "bar-reports": "multi-reports",
+  tax: "multi-reports",
+  roles: "rbac-audit",
+  audit: "rbac-audit",
+};
+
+/**
+ * Check if a tab/module is enabled by the tenant's subscription plan.
+ * When enabledModules is not provided (null/undefined), all modules remain accessible.
+ * @param {object|null} session
+ * @param {string} tabId
+ * @returns {boolean}
+ */
+export function isModuleEnabledForTab(session, tabId) {
+  const enabledModules = session?.enabledModules;
+  if (!Array.isArray(enabledModules)) return true;
+  const requiredModule = TAB_TO_PLAN_MODULE[String(tabId || "").toLowerCase()];
+  if (!requiredModule) return true;
+  return enabledModules.includes(requiredModule);
+}

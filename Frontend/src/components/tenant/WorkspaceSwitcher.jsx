@@ -4,6 +4,7 @@ import {
   apiGetAuthorizedWorkspaces,
   apiSwitchWorkspaceContext,
 } from "../../api/tenantWorkspaceApi";
+import { clearTenantBrandingCache } from "../../utils/branding";
 
 export function WorkspaceSwitcher({ currentSession, onContextSwitched }) {
   const [open, setOpen] = useState(false);
@@ -70,6 +71,13 @@ export function WorkspaceSwitcher({ currentSession, onContextSwitched }) {
       });
       setSwitchResult(res);
       if (res.success) {
+        try {
+          if (res.data?.token) {
+            localStorage.setItem("avsr_jwt_token", res.data.token);
+          }
+          clearTenantBrandingCache();
+          window.dispatchEvent(new Event("avsr-auth-changed"));
+        } catch {}
         onContextSwitched?.(res.data);
         setOpen(false);
       }
