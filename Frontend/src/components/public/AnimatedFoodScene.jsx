@@ -4,7 +4,7 @@ export default function AnimatedFoodScene() {
   return (
     <svg className="sa-food-scene" viewBox="0 0 640 500" role="img" aria-label="PIRNAV Super Admin. One Platform. Total Control. Manage, Monitor, Grow. Colorful dishes orbiting around the center.">
       <defs>
-        <linearGradient id="foodRice" x1="0" x2="1" y1="0" y2="1"><stop stopColor="#fff3c4" /><stop offset="1" stopColor="#e8bd69" /></linearGradient>
+        <linearGradient id="foodRice" x1="0" x2="1" y1="0" y2="1"><stop stopColor="#fff8d9" /><stop offset=".58" stopColor="#f1d282" /><stop offset="1" stopColor="#d8a74d" /></linearGradient>
         <linearGradient id="foodBowl" x1="0" x2="1" y1="0" y2="1"><stop stopColor="#fff" /><stop offset="1" stopColor="#bbd9f3" /></linearGradient>
         <linearGradient id="foodCrust" x1="0" x2="0" y1="0" y2="1"><stop stopColor="#ffd078" /><stop offset="1" stopColor="#d9833f" /></linearGradient>
         <linearGradient id="foodFries" x1="0" x2="0" y1="0" y2="1"><stop stopColor="#ffe27a" /><stop offset="1" stopColor="#efa92f" /></linearGradient>
@@ -13,6 +13,8 @@ export default function AnimatedFoodScene() {
         <linearGradient id="foodGreen" x1="0" x2="1" y1="0" y2="1"><stop stopColor="#9bcf72" /><stop offset="1" stopColor="#468d55" /></linearGradient>
         <linearGradient id="foodMeat" x1="0" x2="1" y1="0" y2="1"><stop stopColor="#8b4c3e" /><stop offset="1" stopColor="#4f2c31" /></linearGradient>
         <linearGradient id="foodPink" x1="0" x2="1" y1="0" y2="1"><stop stopColor="#ffb5cf" /><stop offset="1" stopColor="#e66b9a" /></linearGradient>
+        <linearGradient id="foodCheese" x1="0" x2="0" y1="0" y2="1"><stop stopColor="#ffe88b" /><stop offset="1" stopColor="#f4b938" /></linearGradient>
+        <linearGradient id="foodBun" x1="0" x2="0" y1="0" y2="1"><stop stopColor="#f8c879" /><stop offset="1" stopColor="#d98a42" /></linearGradient>
         <filter id="foodShadow" x="-35%" y="-35%" width="170%" height="180%"><feDropShadow dx="0" dy="7" stdDeviation="6" floodColor="#315b80" floodOpacity=".17" /></filter>
       </defs>
 
@@ -28,34 +30,39 @@ export default function AnimatedFoodScene() {
       <g className="sa-food-orbit">
       <g transform="translate(320 100)" filter="url(#foodShadow)">
         <g transform="scale(.46)"><g className="sa-food-counter sa-food-item sa-food-biryani">
-          <ellipse cy="36" rx="70" ry="20" fill="url(#foodBowl)" stroke="#8db5d8" strokeWidth="3" />
-          <path d="M-58 25c5-28 28-43 57-43s53 15 59 43c-31 16-83 17-116 0Z" fill="url(#foodRice)" stroke="#d7a94f" strokeWidth="3" />
-          <path d="M-43 10c16 6 28 4 42-2s28-6 43 2M-34 23c15-7 31-5 45 1s22 4 34-1" fill="none" stroke="#fff8dc" strokeWidth="4" strokeLinecap="round" />
-          <path d="M-22-3c6-12 17-14 23-5 4 7-4 14-13 13-8 0-12-3-10-8Zm40 13c4-11 15-13 21-5 4 6-2 13-10 13-7 0-12-2-11-8Z" fill="url(#foodMeat)" />
-          <path d="m-7-12 4-9m18 14 7-8m-43 33 4-7m56 7 5-8" stroke="#568f55" strokeWidth="4" strokeLinecap="round" />
-          <circle cx="-34" cy="2" r="3" fill="#de6650" /><circle cx="34" cy="-8" r="3" fill="#de6650" />
+          <path d="M-62 24Q0 40 62 24L50 57Q0 75-50 57Z" fill="url(#foodBowl)" stroke="#769bbd" strokeWidth="3.5" strokeLinejoin="round" />
+          <path d="M-51 35Q0 48 51 35M-42 51Q0 63 42 51" fill="none" stroke="#8eb5d8" strokeWidth="3" strokeLinecap="round" />
+          <ellipse cy="25" rx="65" ry="17" fill="#fffdf7" stroke="#769bbd" strokeWidth="3.5" />
+          <path d="M-58 22c6-25 26-43 57-44 30-1 52 17 59 44-29 15-85 17-116 0Z" fill="url(#foodRice)" stroke="#d9b45f" strokeWidth="3" strokeLinejoin="round" />
+          <path d="M-43 7c14 5 24 4 38-2s29-6 44 1M-36 19c14-6 27-4 40 1s23 4 35-1" fill="none" stroke="#fffdf0" strokeWidth="4" strokeLinecap="round" />
+          <path d="M-20-3c5-11 15-13 21-5 4 6-2 12-10 13-8 1-13-2-11-8Zm32 13c4-10 14-12 20-5 4 6-1 12-9 13-7 0-12-2-11-8Z" fill="url(#foodMeat)" stroke="#633a32" strokeWidth="2.5" />
+          <path d="m-6-13 4-8m16 13 6-8m-40 32 4-7m51 5 5-8" stroke="#4f9655" strokeWidth="4" strokeLinecap="round" />
+          <circle cx="-35" cy="1" r="4" fill="#df6650" /><circle cx="35" cy="-9" r="4" fill="#df6650" /><circle cx="4" cy="20" r="3" fill="#79a858" />
         </g></g>
       </g>
 
       <g transform="translate(408 129)" filter="url(#foodShadow)">
         <g transform="scale(.48)"><g className="sa-food-counter sa-food-item sa-food-pizza">
-          <path d="M-51-42c34-21 73-18 104-1L13 56c-3 9-15 12-22 5l-66-88c-4-6-1-12 10-15Z" fill="url(#foodCrust)" stroke="#c87538" strokeWidth="3" />
-          <path d="M-47-33c29-16 64-14 89-2L8 45c-2 5-8 7-12 2l-55-71c-3-4-1-7 12-9Z" fill="#e34d45" />
-          <circle cx="-24" cy="-18" r="9" fill="#b9363e" /><circle cx="12" cy="-15" r="8" fill="#b9363e" />
-          <circle cx="-8" cy="9" r="8" fill="#b9363e" /><circle cx="-35" cy="3" r="7" fill="#b9363e" />
-          <path d="m-13-28 5 5m27 19 5 5m-44 12 6 4" stroke="#f5d679" strokeWidth="4" strokeLinecap="round" />
-          <path d="m-30-4 5-5m34 26 6-6" stroke="#55985b" strokeWidth="4" strokeLinecap="round" />
+          <path d="M-55-42Q-1-69 56-40L14 53Q9 65-2 57Z" fill="url(#foodBun)" stroke="#ad6938" strokeWidth="4" strokeLinejoin="round" />
+          <path d="M-49-39Q-1-60 49-37L12 43Q8 51 1 46L-48-32Q-53-38-49-39Z" fill="url(#foodTomato)" stroke="#bd4940" strokeWidth="2.5" strokeLinejoin="round" />
+          <path d="M-43-36Q-1-54 42-34L9 38Q5 44 0 38L-43-30Z" fill="url(#foodCheese)" />
+          <path d="M-17-38c5-5 11-3 12 2 1 5-5 8-9 5-4-2-6-4-3-7Zm35 8c5-4 10-1 10 3s-5 7-9 4c-4-2-4-5-1-7ZM-4-9c5-4 11-1 10 4-1 5-7 6-11 3-4-2-3-5 1-7Z" fill="#b9403e" stroke="#963b39" strokeWidth="2" />
+          <circle cx="-34" cy="-21" r="3" fill="#f7edca" /><circle cx="5" cy="-28" r="3" fill="#f7edca" /><circle cx="-20" cy="4" r="3" fill="#f7edca" />
+          <path d="m-28-26 5-5m31 7 5-6m-26 38 5-7m19 7 5-8" stroke="#5e9655" strokeWidth="3.5" strokeLinecap="round" />
+          <path d="M-49-38Q-1-59 48-36" fill="none" stroke="#ffe1a0" strokeWidth="6" strokeLinecap="round" />
         </g></g>
       </g>
 
       <g transform="translate(463 204)" filter="url(#foodShadow)">
         <g transform="scale(.47)"><g className="sa-food-counter sa-food-item sa-food-burger">
-          <path d="M-54-5c1-34 23-54 54-54S53-39 54-5c-25 10-83 10-108 0Z" fill="#eaa95d" stroke="#c98043" strokeWidth="3" />
-          <ellipse cx="-20" cy="-38" rx="3" ry="2" fill="#fff0bd" /><ellipse cx="8" cy="-45" rx="3" ry="2" fill="#fff0bd" /><ellipse cx="30" cy="-29" rx="3" ry="2" fill="#fff0bd" />
-          <path d="M-55-2c18-8 31 5 47 1 17-5 29-7 39 0 9 6 16 0 24-2l-4 15c-9 9-17 0-27 1-15 2-28 12-45 5-12-5-22 0-34 3Z" fill="url(#foodGreen)" />
-          <path d="M-52 18c28-7 76-7 104 0l-7 16c-23 8-69 8-91 0Z" fill="url(#foodTomato)" />
-          <path d="M-49 36c33-9 65-9 98 0l-3 7c-27 11-65 11-92 0Z" fill="url(#foodMeat)" />
-          <path d="M-53 45c34-8 72-8 106 0 0 19-19 30-53 30s-53-11-53-30Z" fill="#e6a354" stroke="#c98043" strokeWidth="3" />
+          <path d="M-54-7c0-33 23-53 54-53s54 20 54 53c-29 11-79 11-108 0Z" fill="url(#foodBun)" stroke="#ad6938" strokeWidth="3.5" />
+          <ellipse cx="-23" cy="-39" rx="3" ry="2" fill="#fff1c6" /><ellipse cx="-3" cy="-48" rx="3" ry="2" fill="#fff1c6" /><ellipse cx="19" cy="-43" rx="3" ry="2" fill="#fff1c6" /><ellipse cx="34" cy="-29" rx="3" ry="2" fill="#fff1c6" /><ellipse cx="-37" cy="-25" rx="3" ry="2" fill="#fff1c6" />
+          <path d="M-55-2c15-9 26 5 42 1 16-4 26-8 37-1 9 6 19-2 31-3l-4 15c-10 8-18 0-28 1-13 1-24 11-40 6-13-4-24 0-39 4Z" fill="url(#foodGreen)" stroke="#4d8951" strokeWidth="2.5" strokeLinejoin="round" />
+          <path d="m-50 12 18 2 8 13-17-3Zm34 0 18 1 8 14-20-2Zm40 0 18-2 7 13-18 3Z" fill="url(#foodCheese)" stroke="#d79d34" strokeWidth="2" strokeLinejoin="round" />
+          <path d="M-51 20c28-8 74-8 102 0l-7 14c-22 7-65 7-87 0Z" fill="url(#foodTomato)" stroke="#bd4940" strokeWidth="2.5" />
+          <path d="M-48 37c27-9 68-9 96 0l-3 10c-24 10-66 10-90 0Z" fill="url(#foodMeat)" stroke="#633a32" strokeWidth="3" />
+          <path d="M-52 47c33-8 71-8 104 0 0 18-19 28-52 28s-52-10-52-28Z" fill="url(#foodBun)" stroke="#ad6938" strokeWidth="3.5" />
+          <path d="M-36 58c20 6 52 6 72 0" fill="none" stroke="#ffd992" strokeWidth="3" strokeLinecap="round" />
         </g></g>
       </g>
 
@@ -71,46 +78,56 @@ export default function AnimatedFoodScene() {
 
       <g transform="translate(408 371)" filter="url(#foodShadow)">
         <g transform="scale(.44)"><g className="sa-food-counter sa-food-item sa-food-dosa">
-          <ellipse cy="30" rx="72" ry="19" fill="url(#foodBowl)" stroke="#8db5d8" strokeWidth="3" />
-          <path d="M-56 17c-6-38 14-63 50-66 33-3 57 17 58 49-19 18-75 27-108 17Z" fill="url(#foodCrust)" stroke="#cb813e" strokeWidth="3" />
-          <path d="M-40-20c17-19 48-20 66-2M-39-7c21-14 48-14 65-2" fill="none" stroke="#ffe2a0" strokeWidth="4" strokeLinecap="round" />
-          <ellipse cx="-37" cy="25" rx="14" ry="7" fill="#d66d45" /><ellipse cx="35" cy="25" rx="14" ry="7" fill="#84a956" />
+          <ellipse cy="29" rx="69" ry="18" fill="#fbfdff" stroke="#789bb9" strokeWidth="3.5" />
+          <path d="M-55 22c4-16 13-28 30-40 22-16 48-20 65-7 15 11 19 32 11 51-25 17-79 18-106-4Z" fill="url(#foodBun)" stroke="#ad6938" strokeWidth="3.5" strokeLinejoin="round" />
+          <path d="M-42 11c10-17 27-30 48-34 17-3 31 2 39 13M-38 19c22-12 48-16 71-8" fill="none" stroke="#ffe8ae" strokeWidth="4" strokeLinecap="round" />
+          <path d="M-29-9c15-12 31-16 47-13" fill="none" stroke="#d99545" strokeWidth="3" strokeLinecap="round" opacity=".7" />
+          <ellipse cx="-37" cy="27" rx="15" ry="8" fill="#d9774c" stroke="#a95438" strokeWidth="2.5" /><ellipse cx="35" cy="27" rx="15" ry="8" fill="#81a957" stroke="#557b42" strokeWidth="2.5" />
+          <path d="M-46 26c6-4 11-4 17 0m19 1c6-4 11-4 17 0" fill="none" stroke="#f0bc83" strokeWidth="2" strokeLinecap="round" />
         </g></g>
       </g>
 
       <g transform="translate(320 400)" filter="url(#foodShadow)">
         <g transform="scale(.48)"><g className="sa-food-counter sa-food-item sa-food-noodles">
-          <path d="M-61-5c0 45 25 68 61 68S61 40 61-5Z" fill="url(#foodBowl)" stroke="#83aaca" strokeWidth="3" />
-          <ellipse cy="-5" rx="61" ry="20" fill="#fff6dc" stroke="#83aaca" strokeWidth="3" />
-          <path d="M-44-8c14-21 21 18 34-4s18 23 32 0 19 11 33-2M-39-13c12 26 21-19 33 5s21-18 32 4 18-14 29 4M-24-15c12-15 14 28 28 4s17 16 27 0" fill="none" stroke="#eabf54" strokeWidth="4" strokeLinecap="round" />
-          <circle cx="-28" cy="-15" r="5" fill="#72a65d" /><circle cx="25" cy="-17" r="5" fill="#d95a4a" />
+          <path d="M-61-5c0 43 25 66 61 66S61 38 61-5Z" fill="url(#foodBowl)" stroke="#789bb9" strokeWidth="3.5" />
+          <path d="M-52 28Q0 43 52 28M-42 46Q0 58 42 46" fill="none" stroke="#9fc3df" strokeWidth="3" strokeLinecap="round" />
+          <ellipse cy="-5" rx="62" ry="21" fill="#fffaf0" stroke="#789bb9" strokeWidth="3.5" />
+          <path d="M-48-7c10-15 17 15 29-4s17 20 30 0 17 9 28-2M-43-13c11 21 18-16 30 4s17-15 29 4 17-12 27 2M-24-16c10-12 12 24 24 4s14 14 25-1" fill="none" stroke="#e5ae45" strokeWidth="4.5" strokeLinecap="round" />
+          <path d="M-42-5c12-8 19 14 29 2m18-12c12 10 18 3 28-3" fill="none" stroke="#f7d16f" strokeWidth="3" strokeLinecap="round" />
+          <circle cx="-34" cy="-15" r="6" fill="#73a85e" stroke="#548449" strokeWidth="2" /><circle cx="29" cy="-17" r="6" fill="#df6650" stroke="#b64a3f" strokeWidth="2" />
+          <path d="m-35-16 5 2m25 8 5-3m23-9 4 3" stroke="#dff0a1" strokeWidth="2" strokeLinecap="round" />
         </g></g>
       </g>
 
       <g transform="translate(232 371)" filter="url(#foodShadow)">
         <g transform="scale(.52)"><g className="sa-food-counter sa-food-item sa-food-wrap">
-          <path d="M-45-47 36-38c17 2 22 14 14 28L7 46c-8 13-22 12-30 0l-34-66c-7-13-2-26 12-27Z" fill="#f0c771" stroke="#c89443" strokeWidth="3" />
-          <path d="m-38-33 67 6-18 28-32-6Z" fill="#6aa463" />
-          <path d="m-20-7 34 5-18 30c-4 6-11 5-14-1l-13-25Z" fill="#e3574b" />
-          <path d="m-35-35 6-5m18 8 5-5m21 3 5-5" stroke="#fff0c5" strokeWidth="3" strokeLinecap="round" />
+          <path d="M-49-42 31-49c15-1 23 11 17 25L11 43c-7 14-22 16-31 3l-39-62c-8-13-4-24 10-26Z" fill="url(#foodBun)" stroke="#a96d39" strokeWidth="3.5" strokeLinejoin="round" />
+          <path d="m-40-32 67-7-13 27-34 4Z" fill="url(#foodGreen)" stroke="#4c854d" strokeWidth="2.5" strokeLinejoin="round" />
+          <path d="m-35-15 53-7-14 24-31 6Z" fill="url(#foodTomato)" stroke="#ba4840" strokeWidth="2.5" strokeLinejoin="round" />
+          <path d="m-27 1 44-8-13 25-25 8Z" fill="url(#foodCheese)" stroke="#d39b34" strokeWidth="2" strokeLinejoin="round" />
+          <path d="m-18 22 30-9-6 26c-6 9-16 10-22 1l-7-12Z" fill="url(#foodMeat)" stroke="#653b31" strokeWidth="2.5" strokeLinejoin="round" />
+          <path d="m-39-35 6-5m15 5 5-6m18 3 5-6m17 3 5-6" stroke="#fff0c5" strokeWidth="3" strokeLinecap="round" />
         </g></g>
       </g>
 
       <g transform="translate(177 296)" filter="url(#foodShadow)">
         <g transform="scale(.58)"><g className="sa-food-counter sa-food-item sa-food-donut">
-          <path d="M0-42c26 0 46 17 46 41S26 41 0 41-46 23-46-1-26-42 0-42Zm0 22c-11 0-18 7-18 19s7 18 18 18S18 10 18-1 11-20 0-20Z" fill="url(#foodCrust)" fillRule="evenodd" stroke="#c77b3b" strokeWidth="3" />
-          <path d="M-39-11c9-26 52-32 74-8 8 8 9 17 5 24-5-8-13-10-20-5-8 5-14 4-22-1-8-5-14-6-21 0-7 6-14 5-20 1-2-3-1-7 4-11Z" fill="url(#foodPink)" />
-          <path d="m-25-19 4 6m17-13 3 6m18 1 4 6m-29 13 4 6m27-11 4 5" stroke="#fff7d8" strokeWidth="4" strokeLinecap="round" />
+          <path d="M0-45c27 0 49 18 49 44S27 44 0 44-49 25-49-1-27-45 0-45Z" fill="url(#foodBun)" stroke="#a96836" strokeWidth="3.5" />
+          <path d="M0-22c13 0 22 8 22 21S13 21 0 21-22 12-22-1-13-22 0-22Z" fill="#d9a45e" stroke="#a96836" strokeWidth="2.5" />
+          <path d="M-41-9c7-21 43-31 67-15 12 8 18 21 12 31-6-7-13-8-20-4-8 5-15 4-22-1-8-5-15-5-21 1-7 6-13 5-19 1-2-4-1-8 3-13Z" fill="url(#foodPink)" stroke="#d95d8c" strokeWidth="2.5" strokeLinejoin="round" />
+          <path d="m-29-21 9 5m13-14 4 7m17 0 8 5m11 9 8 2m-44 17 7-3m26 5 7-4m-17-31-4 6" stroke="#fff9e8" strokeWidth="4" strokeLinecap="round" />
+          <path d="m-8-24 3 5m26 7 2 5m-39 20 3 5m32 6 3 4" stroke="#83a9d4" strokeWidth="3" strokeLinecap="round" />
         </g></g>
       </g>
 
       <g transform="translate(177 204)" filter="url(#foodShadow)">
         <g transform="scale(.52)"><g className="sa-food-counter sa-food-item sa-food-sandwich">
-          <path d="m-51 20 12-67c2-11 12-15 21-9l65 44c9 6 9 17-1 23-25 16-66 27-97 24-8-1-12-7-10-15Z" fill="#eab66c" stroke="#bc8144" strokeWidth="3" />
-          <path d="m-39 11 10-42 56 38c-19 9-43 13-66 10Z" fill="#f2d995" />
-          <path d="m-34-9 9-23 51 34-12 8Z" fill="url(#foodGreen)" />
-          <path d="m-28 4 7-18 39 25c-15 6-30 8-46 7Z" fill="url(#foodTomato)" />
-          <path d="m-38 20 5-16 47 14c-17 6-35 7-52 2Z" fill="#f2d995" />
+          <path d="m-53 21 13-67c2-11 13-16 22-9l68 45c10 7 9 18-1 25-25 16-65 28-91 25-9-1-13-8-11-19Z" fill="url(#foodBun)" stroke="#a96d39" strokeWidth="3.5" strokeLinejoin="round" />
+          <path d="m-39 12 10-43 57 39c-19 9-43 13-67 10Z" fill="#fff0c2" stroke="#d5a35c" strokeWidth="2.5" strokeLinejoin="round" />
+          <path d="m-35-10 10-24 54 37-11 9Z" fill="url(#foodGreen)" stroke="#4c854d" strokeWidth="2" strokeLinejoin="round" />
+          <path d="m-28 3 8-20 43 28c-15 6-31 8-49 7Z" fill="url(#foodTomato)" stroke="#b74740" strokeWidth="2" strokeLinejoin="round" />
+          <path d="m-37 21 5-16 48 14c-17 6-35 8-53 3Z" fill="url(#foodMeat)" stroke="#633a32" strokeWidth="2.5" strokeLinejoin="round" />
+          <path d="M-35-3 6 24" fill="none" stroke="#fff7db" strokeWidth="3" strokeLinecap="round" />
         </g></g>
       </g>
 
