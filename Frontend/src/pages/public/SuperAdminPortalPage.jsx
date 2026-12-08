@@ -4,6 +4,7 @@ import { Moon, Sun } from "lucide-react";
 import "../../styles/superAdmin.css";
 import { ErrorBoundary } from "../../common/ErrorBoundary";
 import PirnavBrandMark, { PIRNAV_BRAND } from "../../components/public/PirnavBrandMark";
+import AnimatedFoodScene from "../../components/public/AnimatedFoodScene";
 import { loginUser, logoutUser } from "../../utils/auth";
 import { isAllowedForRoute } from "../../utils/authSecurity";
 
@@ -216,26 +217,17 @@ export default function SuperAdminPortalPage({ session, onLogout, onLoginSuccess
     return (
       <div
         className="sa-shell sa-login-shell"
-        data-sa-theme="dark"
-        style={{
-          minHeight: "100vh",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          padding: 24,
-          background: "radial-gradient(circle at top, #132a46 0%, #0b1526 70%)",
-        }}
+        data-sa-theme={superAdminTheme}
       >
-        <section
-          className="sa-card sa-login-card"
-          style={{
-            maxWidth: 440,
-            width: "100%",
-            display: "grid",
-            gap: 18,
-            padding: 32,
-          }}
-        >
+        <div className="sa-login-layout">
+          <aside className="sa-login-illustration" aria-hidden="true">
+            <AnimatedFoodScene />
+            <div className="sa-login-illustration-caption">
+              <span className="sa-login-caption-mark"><PirnavBrandMark compact badgeClassName="sa-brand-badge" /></span>
+              <span><strong>PIRNAV Super Admin</strong><br />Powering smarter workforce management.</span>
+            </div>
+          </aside>
+          <section className="sa-card sa-login-card">
           <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 10 }}>
             <PirnavBrandMark compact badgeClassName="sa-brand-badge" />
             <strong style={{ fontSize: 18, whiteSpace: "nowrap" }}>{PIRNAV_BRAND.name} Super Admin</strong>
@@ -322,7 +314,8 @@ export default function SuperAdminPortalPage({ session, onLogout, onLoginSuccess
               </button>
             </div>
           )}
-        </section>
+          </section>
+        </div>
       </div>
     );
   }
