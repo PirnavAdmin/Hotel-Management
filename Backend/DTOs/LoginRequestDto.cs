@@ -24,4 +24,7 @@ public class LoginRequestDto
 
     [Required(ErrorMessage = "Password is required.")]
     public string Password { get; set; } = string.Empty;
+
+    public string? OtpCode { get; set; }
+    public string? RecoveryCode { get; set; }
 }

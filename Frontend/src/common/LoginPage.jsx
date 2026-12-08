@@ -10,7 +10,7 @@ import {
   RefreshCw, ArrowLeft,
   Settings, Printer, TrendingUp, Heart, Sparkles, KeyRound
 } from 'lucide-react';
-import { loginUser, registerUser } from '../utils/auth';
+import { loginUser, registerUser, verifyMfaLogin } from '../utils/auth';
 import { apiForgotPassword, apiResetPassword } from '../api/authApi';
 import { apiGetRestaurantSettings } from '../api/settingsApi';
 
@@ -229,6 +229,7 @@ export function LoginPage({
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
   const [shake,   setShake]   = useState(false);
+  const [mfaChallenge, setMfaChallenge] = useState(null); // { token, useRecovery, code }
   const loginRequestInFlight = useRef(false);
 
   // ── Role config ───────────────────────────────────────────
@@ -285,11 +286,63 @@ export function LoginPage({
   const handleLogin = async (e) => {
     e.preventDefault();
     if (loginRequestInFlight.current) return;
+
+    if (mfaChallenge) {
+      const code = String(mfaChallenge.code || '').trim();
+      if (!code) {
+        setError(
+          mfaChallenge.useRecovery
+            ? 'Please enter a backup recovery code.'
+            : 'Please enter your 6-digit authenticator code.'
+        );
+        triggerShake();
+        return;
+      }
+      loginRequestInFlight.current = true;
+      setLoading(true);
+      setError('');
+      try {
+        const r = await verifyMfaLogin({
+          mfaChallengeToken: mfaChallenge.token,
+          otpCode: mfaChallenge.useRecovery ? '' : code,
+          recoveryCode: mfaChallenge.useRecovery ? code : '',
+          loginIdentifier: username.trim(),
+          expectedRole: currentRole,
+        });
+        if (r.success) {
+          try {
+            if (rememberMe) localStorage.setItem(REMEMBERED_LOGIN_KEY, username.trim());
+            else localStorage.removeItem(REMEMBERED_LOGIN_KEY);
+          } catch {}
+          setMfaChallenge(null);
+          onLoginSuccess(r.session, currentRole);
+        } else {
+          setError(r.error || 'MFA verification failed.');
+          if (r.isLockedOut) {
+            setMfaChallenge(null);
+            setPassword('');
+          }
+          triggerShake();
+        }
+      } catch (loginError) {
+        setError(loginError?.message || 'MFA verification failed.');
+        triggerShake();
+      } finally {
+        loginRequestInFlight.current = false;
+        setLoading(false);
+      }
+      return;
+    }
+
     if (!username.trim() || !password.trim()) { setError('Please enter username and password.'); triggerShake(); return; }
     loginRequestInFlight.current = true;
     setLoading(true); setError('');
     try {
       const r = await loginUser(username.trim(), password.trim(), currentRole);
+      if (r.requiresMfa && r.mfaChallengeToken) {
+        setMfaChallenge({ token: r.mfaChallengeToken, useRecovery: false, code: '' });
+        return;
+      }
       if (r.success) {
         try {
           if (rememberMe) localStorage.setItem(REMEMBERED_LOGIN_KEY, username.trim());
@@ -699,6 +752,68 @@ export function LoginPage({
             <input type="password" name="prevent_autofill_pass" style={{ display: 'none' }} tabIndex={-1} aria-hidden="true" autoComplete="off" />
 
             {error && <Err msg={error} />}
+            {mfaChallenge ? (
+              <>
+                <div style={{ fontSize: '0.74rem', color: 'var(--text-dim)', marginBottom: '0.55rem', lineHeight: 1.45 }}>
+                  Two-factor authentication is enabled for <strong>{username.trim()}</strong>. Enter the verification code from your authenticator app or a recovery code.
+                </div>
+                <Fld
+                  label={mfaChallenge.useRecovery ? 'Backup Recovery Code' : 'Authenticator 6-Digit Code'}
+                  icon={<KeyRound size={13} color="#475569" />}
+                  mb="0.55rem"
+                >
+                  <input
+                    id="login-mfa-code"
+                    name="mfa_verification_code"
+                    aria-label={mfaChallenge.useRecovery ? 'Backup Recovery Code' : 'Authenticator 6-Digit Code'}
+                    type="text"
+                    inputMode={mfaChallenge.useRecovery ? 'text' : 'numeric'}
+                    placeholder={mfaChallenge.useRecovery ? 'XXXX-XXXX' : '123456'}
+                    value={mfaChallenge.code}
+                    onChange={e => {
+                      const val = e.target.value;
+                      setMfaChallenge(prev => ({ ...prev, code: val }));
+                      setError('');
+                    }}
+                    style={inp(mfaChallenge.code)}
+                    autoComplete="one-time-code"
+                  />
+                </Fld>
+                <div style={{ marginTop: '0.45rem' }}>
+                  <Btn loading={loading} bg={cfg.btnBg} shadow={cfg.btnShadow} label="Verify & Sign In" icon={<ShieldCheck size={16} />} />
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.55rem' }}>
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => {
+                      setError('');
+                      setMfaChallenge(prev => ({ ...prev, useRecovery: !prev.useRecovery, code: '' }));
+                    }}
+                    style={{
+                      background: 'none', border: 'none', padding: 0,
+                      fontSize: '0.72rem', fontWeight: 700, color: 'var(--accent-amber-light)',
+                      cursor: 'pointer', textDecoration: 'underline'
+                    }}
+                  >
+                    {mfaChallenge.useRecovery ? 'Use Authenticator Code' : 'Use Recovery Code'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => { setMfaChallenge(null); setError(''); }}
+                    style={{
+                      background: 'none', border: 'none', padding: 0,
+                      fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-dim)',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    Back to Sign In
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
             <Fld label="Username or Email" icon={<User size={13} color="#475569" />} mb="0.45rem">
               <input
                 id="login-username"
@@ -783,6 +898,8 @@ export function LoginPage({
             <div style={{ marginTop: '0.65rem' }}>
               <Btn loading={loading} bg={cfg.btnBg} shadow={cfg.btnShadow} label="Sign In" icon={<MonitorCheck size={16} />} />
             </div>
+              </>
+            )}
 
             <div style={{ textAlign: 'center', marginTop: '0.65rem' }}>
               <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 600 }}>Don't have an account? </span>

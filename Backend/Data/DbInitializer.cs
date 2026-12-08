@@ -810,6 +810,16 @@ public static class DbInitializer
             EnsureColumnExists(conn, "users", "deleted_at", "DATETIME NULL");
             EnsureColumnExists(conn, "users", "created_at", "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP");
             EnsureColumnExists(conn, "users", "updated_at", "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP");
+            EnsureColumnExists(conn, "users", "failed_login_attempts", "INT NOT NULL DEFAULT 0");
+            EnsureColumnExists(conn, "users", "lockout_until", "DATETIME NULL");
+            EnsureColumnExists(conn, "users", "last_failed_login_at", "DATETIME NULL");
+            EnsureColumnExists(conn, "users", "mfa_enabled", "TINYINT(1) NOT NULL DEFAULT 0");
+            EnsureColumnExists(conn, "users", "mfa_secret_encrypted", "VARCHAR(512) NULL");
+            EnsureColumnExists(conn, "users", "mfa_recovery_codes_json", "TEXT NULL");
+            EnsureColumnExists(conn, "users", "mfa_enrolled_at", "DATETIME NULL");
+
+            EnsureColumnExists(conn, "audit_logs", "username", "VARCHAR(100) NULL DEFAULT 'System'");
+            EnsureColumnExists(conn, "audit_logs", "severity", "VARCHAR(20) NOT NULL DEFAULT 'INFO'");
 
             // roles ALTER TABLE
             EnsureColumnExists(conn, "roles", "role_name", "VARCHAR(50) NOT NULL DEFAULT ''");

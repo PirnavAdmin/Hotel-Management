@@ -472,3 +472,18 @@ export async function apiRevokeUserSessions(userId, payload = {}, params = {}) {
   });
   return wrapSuperAdminResponse(res, endpoint, "revoke all user sessions");
 }
+
+export async function apiGetSecurityOverview(params = {}) {
+  const endpoint = `/api/v1/super-admin/security/overview${buildQuery(params)}`;
+  const res = await apiClient(endpoint);
+  return wrapSuperAdminResponse(res, endpoint, "load security overview");
+}
+
+export async function apiUnlockUserAccount(userId, payload = {}, params = {}) {
+  const endpoint = `/api/v1/super-admin/users/${encodeURIComponent(userId)}/unlock${buildQuery(params)}`;
+  const res = await apiClient(endpoint, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  return wrapSuperAdminResponse(res, endpoint, "unlock locked user account");
+}

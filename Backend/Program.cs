@@ -76,6 +76,13 @@ if (args.Length > 0 && (args.Contains("--run-phase379-tests") || args.Contains("
     return;
 }
 
+if (args.Length > 0 && args.Contains("--run-phase393-tests"))
+{
+    var exitCode = await Phase393SecurityHardeningTests.RunAsync(args);
+    Environment.Exit(exitCode);
+    return;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Respect URLs configured via launchSettings.json, ASPNETCORE_URLS (e.g. Docker), or --urls;
@@ -423,6 +430,7 @@ builder.Services.AddScoped<AuthService>();
 builder.Services.AddSingleton<IWorkspaceSelectionStore, WorkspaceSelectionStore>();
 builder.Services.AddScoped<WorkspaceContextService>();
 builder.Services.AddSingleton<AuthRateLimiter>();
+builder.Services.AddSingleton<StaffMfaService>();
 builder.Services.Configure<SmtpSettings>(options =>
 {
     builder.Configuration.GetSection(SmtpSettings.SectionName).Bind(options);

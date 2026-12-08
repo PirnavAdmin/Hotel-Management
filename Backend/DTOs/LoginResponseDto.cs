@@ -9,6 +9,20 @@ public class LoginResponseDto
     public string? Token { get; set; }
 
     public UserLoginDto? User { get; set; }
+
+    public bool RequiresMfa { get; set; }
+
+    public string? MfaChallengeToken { get; set; }
+
+    public string? MfaMethod { get; set; }
+
+    public bool IsLockedOut { get; set; }
+
+    public DateTime? LockoutUntil { get; set; }
+
+    public int? RetryAfterSeconds { get; set; }
+
+    public int? RemainingAttempts { get; set; }
 }
 
 public class UserLoginDto

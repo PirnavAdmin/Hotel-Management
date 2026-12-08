@@ -1,5 +1,5 @@
 import { apiGetUsers, apiUpdateUser, apiDeleteUser, apiUpdateUserPassword } from '../api/userApi';
-import { apiLogin, apiRegister, apiGetMe } from '../api/authApi';
+import { apiLogin, apiVerifyMfaLogin, apiRegister, apiGetMe } from '../api/authApi';
 import { AUTH_SESSION_STORAGE_KEYS, isAllowedForRoute as checkRouteAccess, isTokenExpired } from './authSecurity';
 import { clearTenantBrandingCache } from './branding';
 
@@ -225,25 +225,24 @@ export async function fetchCurrentAuthUser() {
   };
 }
 
-export async function loginUser(usernameOrEmail, password, expectedRole) {
-  const trimmedInput = String(usernameOrEmail || '').trim();
-  const normUser = trimmedInput.toLowerCase();
-  const res = await apiLogin(trimmedInput, password.trim());
-  if (!res.success) {
-    const isConnectionError =
-      !res.status ||
-      [502, 503, 504].includes(res.status) ||
-      /failed to fetch|network error|networkerror|load failed/i.test(res.error || '');
+function buildAuthErrorResult(res) {
+  const isConnectionError =
+    !res.status ||
+    [502, 503, 504].includes(res.status) ||
+    /failed to fetch|network error|networkerror|load failed/i.test(res.error || '');
 
-    return {
-      success: false,
-      error: isConnectionError
-        ? 'Cannot connect to the server. Please make sure it is running and try again.'
-        : res.error || 'Invalid credentials',
-    };
-  }
-  
-  // Handle both nested { token, user } and flat { token, role, username } responses
+  return {
+    success: false,
+    isLockedOut: Boolean(res.data?.isLockedOut),
+    lockoutUntil: res.data?.lockoutUntil || null,
+    retryAfterSeconds: res.data?.retryAfterSeconds ?? null,
+    error: isConnectionError
+      ? 'Cannot connect to the server. Please make sure it is running and try again.'
+      : res.error || res.data?.message || 'Invalid credentials',
+  };
+}
+
+function finalizeLoginSession(res, trimmedInput, expectedRole) {
   const token = res.data?.token || res.data?.Token;
   const user = res.data?.user || res.data?.User || res.data;
   const jwt = token ? parseJwt(token) : null;
@@ -251,12 +250,11 @@ export async function loginUser(usernameOrEmail, password, expectedRole) {
   if (!token) {
     return { success: false, error: 'Invalid response from server' };
   }
-  
+
   const rawRole = user?.role ?? user?.Role ?? user?.roleName ?? user?.RoleName ?? user?.roleId ?? user?.RoleId ?? jwt?.['http://schemas.microsoft.com/ws/2008/06/identity/claims/role'] ?? jwt?.role ?? jwt?.Role;
   const actualRole = mapRole(rawRole);
   const targetExpected = expectedRole ? mapRole(expectedRole) : null;
-  
-  // Verify role if expectedRole is passed
+
   const isSuperOrAdmin = actualRole === 'admin' || actualRole === 'PlatformSuperAdmin';
   if (targetExpected && actualRole !== targetExpected && !isSuperOrAdmin) {
     return {
@@ -296,9 +294,49 @@ export async function loginUser(usernameOrEmail, password, expectedRole) {
     mobile: user?.mobile || user?.Phone || user?.PhoneNumber || '',
     loginAt: new Date().toISOString()
   };
-  
+
   setSession(session, token);
   return { success: true, session };
+}
+
+export async function loginUser(usernameOrEmail, password, expectedRole) {
+  const trimmedInput = String(usernameOrEmail || '').trim();
+  const res = await apiLogin(trimmedInput, password.trim());
+  if (res.success && res.data?.requiresMfa && res.data?.mfaChallengeToken) {
+    return {
+      success: false,
+      requiresMfa: true,
+      mfaChallengeToken: res.data.mfaChallengeToken,
+      mfaMethod: res.data.mfaMethod || 'totp',
+      message: res.data.message || 'Multi-factor authentication verification is required.',
+    };
+  }
+
+  if (!res.success) {
+    return buildAuthErrorResult(res);
+  }
+
+  return finalizeLoginSession(res, trimmedInput, expectedRole);
+}
+
+export async function verifyMfaLogin({
+  mfaChallengeToken,
+  otpCode = '',
+  recoveryCode = '',
+  loginIdentifier = '',
+  expectedRole,
+}) {
+  const res = await apiVerifyMfaLogin({
+    mfaChallengeToken,
+    otpCode,
+    recoveryCode,
+  });
+
+  if (!res.success) {
+    return buildAuthErrorResult(res);
+  }
+
+  return finalizeLoginSession(res, String(loginIdentifier || '').trim(), expectedRole);
 }
 
 export function getSession() {

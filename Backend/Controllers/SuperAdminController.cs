@@ -5401,4 +5401,331 @@ public class SuperAdminController : ControllerBase
             }
         });
     }
+
+    // ============================================================
+    // 16. SECURITY OVERVIEW, LOCKOUT VISIBILITY & ACCOUNT UNLOCK (PHASE 3.93)
+    // ============================================================
+
+    [HttpGet("security/overview")]
+    public async Task<IActionResult> GetSecurityOverview(
+        [FromQuery] long? organizationId = null,
+        [FromQuery] int hours = 24)
+    {
+        var orgScope = ResolveRequestedNotificationOrgScope(organizationId);
+        if (!orgScope.Ok)
+        {
+            return BadRequest(new { success = false, message = orgScope.ErrorMessage });
+        }
+
+        int clampedHours = Math.Clamp(hours, 1, 720);
+        DateTime utcNow = DateTime.UtcNow;
+        DateTime windowStart = utcNow.AddHours(-clampedHours);
+
+        var allUsers = await _context.Users
+            .AsNoTracking()
+            .Include(u => u.Role)
+            .Where(u => u.DeletedAt == null)
+            .OrderBy(u => u.UserId)
+            .ToListAsync();
+
+        var workspaceLinks = await _context.UserWorkspaceAccesses
+            .AsNoTracking()
+            .Include(w => w.Organization)
+            .Where(w => w.IsActive)
+            .ToListAsync();
+
+        var branchOrgLookup = await _context.Branches
+            .AsNoTracking()
+            .Include(b => b.Restaurant)
+            .ThenInclude(r => r!.Organization)
+            .Where(b => b.DeletedAt == null && b.Restaurant != null)
+            .ToDictionaryAsync(
+                b => b.BranchId,
+                b => new
+                {
+                    OrganizationId = (long?)b.Restaurant!.OrganizationId,
+                    OrganizationName = b.Restaurant.Organization != null ? b.Restaurant.Organization.Name : null
+                });
+
+        var workspaceByUser = workspaceLinks
+            .GroupBy(w => w.UserId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        HashSet<long>? sessionScopedUserIds = null;
+        if (orgScope.OrganizationId.HasValue)
+        {
+            long targetOrgId = orgScope.OrganizationId.Value;
+            sessionScopedUserIds = (await _context.UserSessions
+                .AsNoTracking()
+                .Where(s => s.OrganizationId == targetOrgId)
+                .Select(s => s.UserId)
+                .Distinct()
+                .ToListAsync())
+                .ToHashSet();
+        }
+
+        var userRows = new List<object>();
+        var scopedUserIds = new HashSet<long>();
+        int mfaEnabledCount = 0;
+        int privilegedUsersCount = 0;
+        int privilegedMfaEnabledCount = 0;
+        int currentlyLockedCount = 0;
+        var lockedAccounts = new List<object>();
+
+        var privilegedRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "PlatformSuperAdmin",
+            "OrgAdmin",
+            "RestaurantAdmin",
+            "Admin"
+        };
+
+        foreach (var u in allUsers)
+        {
+            long? resolvedOrgId = null;
+            string? resolvedOrgName = null;
+
+            if (u.BranchId.HasValue && branchOrgLookup.TryGetValue(u.BranchId.Value, out var bOrg))
+            {
+                resolvedOrgId = bOrg.OrganizationId;
+                resolvedOrgName = bOrg.OrganizationName;
+            }
+            else if (workspaceByUser.TryGetValue(u.UserId, out var uLinks) && uLinks.Count > 0)
+            {
+                resolvedOrgId = uLinks[0].OrganizationId;
+                resolvedOrgName = uLinks[0].Organization?.Name;
+            }
+
+            if (orgScope.OrganizationId.HasValue)
+            {
+                long targetOrgId = orgScope.OrganizationId.Value;
+                bool belongsByBranch = resolvedOrgId == targetOrgId;
+                bool belongsByWorkspace = workspaceByUser.TryGetValue(u.UserId, out var links) &&
+                    links.Any(l => l.OrganizationId == targetOrgId);
+                bool belongsBySession = sessionScopedUserIds != null && sessionScopedUserIds.Contains(u.UserId);
+                if (!belongsByBranch && !belongsByWorkspace && !belongsBySession)
+                {
+                    continue;
+                }
+            }
+
+            scopedUserIds.Add(u.UserId);
+            string roleName = u.Role?.RoleName ?? string.Empty;
+            bool isPrivileged = privilegedRoles.Contains(roleName);
+            bool isLocked = u.LockoutUntil.HasValue && u.LockoutUntil.Value > utcNow;
+
+            if (u.MfaEnabled) mfaEnabledCount++;
+            if (isPrivileged)
+            {
+                privilegedUsersCount++;
+                if (u.MfaEnabled) privilegedMfaEnabledCount++;
+            }
+            if (isLocked) currentlyLockedCount++;
+
+            var row = new
+            {
+                userId = u.UserId,
+                username = u.UserName,
+                fullName = u.FullName ?? u.UserName,
+                email = u.Email,
+                roleName,
+                isActive = u.IsActive,
+                organizationId = resolvedOrgId,
+                organizationName = resolvedOrgName ?? "Platform / Global",
+                failedLoginAttempts = u.FailedLoginAttempts,
+                lockoutUntil = u.LockoutUntil,
+                isLocked,
+                lastFailedLoginAt = u.LastFailedLoginAt,
+                lastLogin = u.LastLogin,
+                mfaEnabled = u.MfaEnabled,
+                mfaEnrolledAt = u.MfaEnrolledAt
+            };
+
+            userRows.Add(row);
+            if (isLocked)
+            {
+                lockedAccounts.Add(row);
+            }
+        }
+
+        string[] securityActions =
+        {
+            "LOGIN_FAILED",
+            "ACCOUNT_LOCKED",
+            "LOGIN_BLOCKED_LOCKED",
+            "LOGIN_RATE_LIMITED",
+            "LOGIN_MFA_CHALLENGE",
+            "LOGIN_SUCCESS",
+            "MFA_FAILED",
+            "MFA_ENROLLED",
+            "MFA_ENROLL_STARTED",
+            "MFA_ENROLL_FAILED",
+            "MFA_DISABLED",
+            "MFA_DISABLE_FAILED",
+            "ACCOUNT_UNLOCKED"
+        };
+
+        string[] failureActions =
+        {
+            "LOGIN_FAILED",
+            "MFA_FAILED",
+            "LOGIN_BLOCKED_LOCKED",
+            "LOGIN_RATE_LIMITED"
+        };
+
+        var recentEvents = new List<object>();
+        int failedLoginsCount = 0;
+        int lockoutEventsCount = 0;
+
+        try
+        {
+            var eventsQuery = _context.AuditLogs
+                .AsNoTracking()
+                .Where(a => a.CreatedAt >= windowStart && securityActions.Contains(a.Action));
+
+            if (orgScope.OrganizationId.HasValue)
+            {
+                eventsQuery = eventsQuery.Where(a => a.UserId.HasValue && scopedUserIds.Contains(a.UserId.Value));
+            }
+
+            var eventList = await eventsQuery
+                .OrderByDescending(a => a.CreatedAt)
+                .ThenByDescending(a => a.LogId)
+                .Take(100)
+                .ToListAsync();
+
+            failedLoginsCount = await eventsQuery.CountAsync(a => failureActions.Contains(a.Action));
+            lockoutEventsCount = await eventsQuery.CountAsync(a => a.Action == "ACCOUNT_LOCKED");
+
+            foreach (var ev in eventList)
+            {
+                recentEvents.Add(new
+                {
+                    logId = ev.LogId,
+                    userId = ev.UserId,
+                    username = ev.Username ?? "System",
+                    action = ev.Action,
+                    tableName = ev.TableName,
+                    recordId = ev.RecordId,
+                    details = ev.NewValue,
+                    ipAddress = ev.IpAddress,
+                    severity = ev.Severity,
+                    createdAt = ev.CreatedAt
+                });
+            }
+        }
+        catch
+        {
+            // Keep overview responsive even if audit_logs schema on legacy DB has pending columns.
+        }
+
+        return Ok(new
+        {
+            success = true,
+            data = new
+            {
+                windowHours = clampedHours,
+                summary = new
+                {
+                    totalUsers = userRows.Count,
+                    mfaEnabledCount,
+                    privilegedUsersCount,
+                    privilegedMfaEnabledCount,
+                    currentlyLockedCount,
+                    failedLoginsWindow = failedLoginsCount,
+                    lockoutEventsWindow = lockoutEventsCount
+                },
+                users = userRows,
+                lockedAccounts,
+                recentSecurityEvents = recentEvents
+            }
+        });
+    }
+
+    [HttpPost("users/{userId:long}/unlock")]
+    public async Task<IActionResult> UnlockUserAccount(
+        long userId,
+        [FromQuery] long? organizationId = null,
+        [FromBody] HMS.DTOs.SuperAdminUnlockUserRequestDto? dto = null)
+    {
+        if (userId <= 0)
+        {
+            return BadRequest(new { success = false, message = "userId must be a positive integer." });
+        }
+
+        var orgScope = ResolveRequestedNotificationOrgScope(organizationId);
+        if (!orgScope.Ok)
+        {
+            return BadRequest(new { success = false, message = orgScope.ErrorMessage });
+        }
+
+        string reason = (dto?.Reason ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            return BadRequest(new { success = false, message = "An unlock reason is required for audit compliance." });
+        }
+
+        if (reason.Length > 500)
+        {
+            reason = reason[..500];
+        }
+
+        var targetUser = await _context.Users
+            .FirstOrDefaultAsync(u => u.UserId == userId && u.DeletedAt == null);
+
+        if (targetUser == null)
+        {
+            return NotFound(new { success = false, message = "User account not found." });
+        }
+
+        if (orgScope.OrganizationId.HasValue && !await UserBelongsToOrganizationAsync(userId, orgScope.OrganizationId.Value))
+        {
+            return StatusCode(403, new
+            {
+                success = false,
+                message = "Cross-tenant unlock denied: target user does not belong to the requested organization."
+            });
+        }
+
+        DateTime utcNow = DateTime.UtcNow;
+        int previousAttempts = targetUser.FailedLoginAttempts;
+        DateTime? previousLockoutUntil = targetUser.LockoutUntil;
+
+        targetUser.FailedLoginAttempts = 0;
+        targetUser.LockoutUntil = null;
+        targetUser.UpdatedAt = utcNow;
+
+        long? actorId = GetCurrentUserId();
+        string actorName = User.Identity?.Name ?? $"User #{actorId}";
+
+        _context.AuditLogs.Add(new AuditLog
+        {
+            UserId = userId,
+            Username = targetUser.UserName,
+            Action = "ACCOUNT_UNLOCKED",
+            TableName = "users",
+            RecordId = userId.ToString(),
+            OldValue = JsonSerializer.Serialize(new { failedAttempts = previousAttempts, lockoutUntil = previousLockoutUntil }),
+            NewValue = JsonSerializer.Serialize(new { unlockedByUserId = actorId, unlockedBy = actorName, reason }),
+            IpAddress = HttpContext?.Connection?.RemoteIpAddress?.ToString(),
+            Severity = "WARN",
+            CreatedAt = utcNow
+        });
+
+        await _context.SaveChangesAsync();
+
+        return Ok(new
+        {
+            success = true,
+            message = $"Account for {targetUser.UserName} has been unlocked and failed-attempt counters were reset.",
+            data = new
+            {
+                userId = targetUser.UserId,
+                username = targetUser.UserName,
+                failedLoginAttempts = targetUser.FailedLoginAttempts,
+                lockoutUntil = targetUser.LockoutUntil,
+                isLocked = false
+            }
+        });
+    }
 }

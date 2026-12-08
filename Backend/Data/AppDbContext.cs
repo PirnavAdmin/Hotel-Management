@@ -107,6 +107,7 @@ public class AppDbContext : DbContext
     public DbSet<BrandRestaurant> BrandRestaurants { get; set; }
     public DbSet<PlatformNotification> PlatformNotifications { get; set; }
     public DbSet<UserSession> UserSessions { get; set; }
+    public DbSet<AuditLog> AuditLogs { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -188,10 +189,55 @@ public class AppDbContext : DbContext
             entity.Property(u => u.UpdatedBy)
                 .HasColumnName("updated_by");
 
+            entity.Property(u => u.FailedLoginAttempts)
+                .HasColumnName("failed_login_attempts")
+                .HasDefaultValue(0);
+
+            entity.Property(u => u.LockoutUntil)
+                .HasColumnName("lockout_until");
+
+            entity.Property(u => u.LastFailedLoginAt)
+                .HasColumnName("last_failed_login_at");
+
+            entity.Property(u => u.MfaEnabled)
+                .HasColumnName("mfa_enabled")
+                .HasDefaultValue(false);
+
+            entity.Property(u => u.MfaSecretEncrypted)
+                .HasColumnName("mfa_secret_encrypted")
+                .HasMaxLength(512);
+
+            entity.Property(u => u.MfaRecoveryCodesJson)
+                .HasColumnName("mfa_recovery_codes_json");
+
+            entity.Property(u => u.MfaEnrolledAt)
+                .HasColumnName("mfa_enrolled_at");
+
             entity.HasOne(u => u.Role)
                 .WithMany(r => r.Users)
                 .HasForeignKey(u => u.RoleId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // ============================================================
+        // AUDIT LOGS
+        // ============================================================
+
+        modelBuilder.Entity<AuditLog>(entity =>
+        {
+            entity.ToTable("audit_logs");
+            entity.HasKey(a => a.LogId);
+            entity.Property(a => a.LogId).HasColumnName("log_id");
+            entity.Property(a => a.UserId).HasColumnName("user_id");
+            entity.Property(a => a.Username).HasColumnName("username").HasMaxLength(100);
+            entity.Property(a => a.Action).HasColumnName("action").HasMaxLength(100).IsRequired();
+            entity.Property(a => a.TableName).HasColumnName("table_name").HasMaxLength(100).IsRequired();
+            entity.Property(a => a.RecordId).HasColumnName("record_id").HasMaxLength(100);
+            entity.Property(a => a.OldValue).HasColumnName("old_value");
+            entity.Property(a => a.NewValue).HasColumnName("new_value");
+            entity.Property(a => a.IpAddress).HasColumnName("ip_address").HasMaxLength(50);
+            entity.Property(a => a.Severity).HasColumnName("severity").HasMaxLength(20).HasDefaultValue("INFO");
+            entity.Property(a => a.CreatedAt).HasColumnName("created_at");
         });
 
         // ============================================================

@@ -149,6 +149,32 @@ public class User
     [Column("updated_by")]
     public long? UpdatedBy { get; set; }
 
+    // ============================================================
+    // STAFF SECURITY, LOCKOUT & TOTP MFA (PHASE 3.93)
+    // ============================================================
+
+    [Column("failed_login_attempts")]
+    public int FailedLoginAttempts { get; set; }
+
+    [Column("lockout_until")]
+    public DateTime? LockoutUntil { get; set; }
+
+    [Column("last_failed_login_at")]
+    public DateTime? LastFailedLoginAt { get; set; }
+
+    [Column("mfa_enabled")]
+    public bool MfaEnabled { get; set; }
+
+    [Column("mfa_secret_encrypted")]
+    [MaxLength(512)]
+    public string? MfaSecretEncrypted { get; set; }
+
+    [Column("mfa_recovery_codes_json")]
+    public string? MfaRecoveryCodesJson { get; set; }
+
+    [Column("mfa_enrolled_at")]
+    public DateTime? MfaEnrolledAt { get; set; }
+
 
     // ============================================================
     // ROLE RELATIONSHIP
