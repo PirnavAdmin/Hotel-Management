@@ -357,8 +357,8 @@ public static class Phase379SessionSecurityTests
                     throw new Exception("Expired status filter did not return expected session.");
             }
 
-            var detailRes = await ctrl.GetSession(owner1SessionAId);
-            if (GetStatusCode(detailRes) != 200) throw new Exception("GetSession failed.");
+            var detailRes = await ctrl.GetSessionById(owner1SessionAId);
+            if (GetStatusCode(detailRes) != 200) throw new Exception("GetSessionById failed.");
             using (var detDoc = ParseResponse(detailRes))
             {
                 if (detDoc.RootElement.GetProperty("data").GetProperty("deviceSummary").GetString() != "Edge on macOS")
@@ -374,10 +374,10 @@ public static class Phase379SessionSecurityTests
             var preCheck = await ValidateJwtThroughPipelineAsync(dbOptions, config, owner1TokenA);
             if (!preCheck.Valid) throw new Exception($"Active JWT should pass validation before revocation: {preCheck.FailureReason}");
 
-            var emptyReason = await ctrl.RevokeSession(owner1SessionAId, new SuperAdminController.RevokeSessionDto { Reason = " " });
+            var emptyReason = await ctrl.RevokeSession(owner1SessionAId, new SuperAdminController.SessionRevokeDto { Reason = " " });
             if (GetStatusCode(emptyReason) != 400) throw new Exception($"Expected 400 for missing revocation reason, got {GetStatusCode(emptyReason)}");
 
-            var revokeRes = await ctrl.RevokeSession(owner1SessionAId, new SuperAdminController.RevokeSessionDto
+            var revokeRes = await ctrl.RevokeSession(owner1SessionAId, new SuperAdminController.SessionRevokeDto
             {
                 Reason = "Suspicious unrecognized workstation"
             });
@@ -399,7 +399,7 @@ public static class Phase379SessionSecurityTests
             if (postCheck.Valid) throw new Exception("CRITICAL FAILURE: Revoked JWT was still accepted!");
 
             // Duplicate revocation returns 409 Conflict
-            var dupRevoke = await ctrl.RevokeSession(owner1SessionAId, new SuperAdminController.RevokeSessionDto { Reason = "Retry" });
+            var dupRevoke = await ctrl.RevokeSession(owner1SessionAId, new SuperAdminController.SessionRevokeDto { Reason = "Retry" });
             if (GetStatusCode(dupRevoke) != 409) throw new Exception($"Expected 409 on already-revoked session, got {GetStatusCode(dupRevoke)}");
 
             // Expired session JWT is also rejected
@@ -410,11 +410,11 @@ public static class Phase379SessionSecurityTests
         await RunTest("Revoke-all sessions for user revokes remaining active sessions while leaving other users active", async () =>
         {
             var ctrl = CreateSaController();
-            var revokeAll = await ctrl.RevokeUserSessions(101, new SuperAdminController.RevokeSessionDto
+            var revokeAll = await ctrl.RevokeAllUserSessions(101, new SuperAdminController.RevokeUserSessionsDto
             {
                 Reason = "Compromised credential rotation"
             });
-            if (GetStatusCode(revokeAll) != 200) throw new Exception($"Expected 200 on RevokeUserSessions, got {GetStatusCode(revokeAll)}");
+            if (GetStatusCode(revokeAll) != 200) throw new Exception($"Expected 200 on RevokeAllUserSessions, got {GetStatusCode(revokeAll)}");
 
             using (var doc = ParseResponse(revokeAll))
             {
@@ -489,22 +489,22 @@ public static class Phase379SessionSecurityTests
                 }
             }
 
-            var crossGet = await ctrl.GetSession(owner2SessionId, organizationId: 1);
+            var crossGet = await ctrl.GetSessionById(owner2SessionId, organizationId: 1);
             if (GetStatusCode(crossGet) != 403) throw new Exception($"Expected 403 on cross-tenant GET session, got {GetStatusCode(crossGet)}");
 
-            var crossRevoke = await ctrl.RevokeSession(owner2SessionId, new SuperAdminController.RevokeSessionDto { Reason = "Cross-tenant test" }, organizationId: 1);
+            var crossRevoke = await ctrl.RevokeSession(owner2SessionId, new SuperAdminController.SessionRevokeDto { Reason = "Cross-tenant test" }, organizationId: 1);
             if (GetStatusCode(crossRevoke) != 403) throw new Exception($"Expected 403 on cross-tenant REVOKE session, got {GetStatusCode(crossRevoke)}");
 
-            var crossRevokeAll = await ctrl.RevokeUserSessions(102, new SuperAdminController.RevokeSessionDto { Reason = "Cross-tenant test" }, organizationId: 1);
+            var crossRevokeAll = await ctrl.RevokeAllUserSessions(102, new SuperAdminController.RevokeUserSessionsDto { Reason = "Cross-tenant test" }, organizationId: 1);
             if (GetStatusCode(crossRevokeAll) != 403) throw new Exception($"Expected 403 on cross-tenant REVOKE-ALL user, got {GetStatusCode(crossRevokeAll)}");
 
-            var get404 = await ctrl.GetSession(999999);
+            var get404 = await ctrl.GetSessionById(999999);
             if (GetStatusCode(get404) != 404) throw new Exception($"Expected 404 on missing session GET, got {GetStatusCode(get404)}");
 
-            var rev404 = await ctrl.RevokeSession(999999, new SuperAdminController.RevokeSessionDto { Reason = "Missing test" });
+            var rev404 = await ctrl.RevokeSession(999999, new SuperAdminController.SessionRevokeDto { Reason = "Missing test" });
             if (GetStatusCode(rev404) != 404) throw new Exception($"Expected 404 on missing session REVOKE, got {GetStatusCode(rev404)}");
 
-            var user404 = await ctrl.RevokeUserSessions(999999, new SuperAdminController.RevokeSessionDto { Reason = "Missing user test" });
+            var user404 = await ctrl.RevokeAllUserSessions(999999, new SuperAdminController.RevokeUserSessionsDto { Reason = "Missing user test" });
             if (GetStatusCode(user404) != 404) throw new Exception($"Expected 404 on missing user REVOKE-ALL, got {GetStatusCode(user404)}");
         });
 
@@ -517,9 +517,9 @@ public static class Phase379SessionSecurityTests
             foreach (string methodName in new[]
             {
                 nameof(SuperAdminController.GetSessions),
-                nameof(SuperAdminController.GetSession),
+                nameof(SuperAdminController.GetSessionById),
                 nameof(SuperAdminController.RevokeSession),
-                nameof(SuperAdminController.RevokeUserSessions),
+                nameof(SuperAdminController.RevokeAllUserSessions),
             })
             {
                 var method = typeof(SuperAdminController).GetMethod(methodName)
