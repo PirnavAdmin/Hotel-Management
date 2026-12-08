@@ -810,6 +810,16 @@ public static class DbInitializer
             EnsureColumnExists(conn, "users", "deleted_at", "DATETIME NULL");
             EnsureColumnExists(conn, "users", "created_at", "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP");
             EnsureColumnExists(conn, "users", "updated_at", "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP");
+            EnsureColumnExists(conn, "users", "failed_login_attempts", "INT NOT NULL DEFAULT 0");
+            EnsureColumnExists(conn, "users", "lockout_until", "DATETIME NULL");
+            EnsureColumnExists(conn, "users", "last_failed_login_at", "DATETIME NULL");
+            EnsureColumnExists(conn, "users", "mfa_enabled", "TINYINT(1) NOT NULL DEFAULT 0");
+            EnsureColumnExists(conn, "users", "mfa_secret_encrypted", "VARCHAR(512) NULL");
+            EnsureColumnExists(conn, "users", "mfa_recovery_codes_json", "TEXT NULL");
+            EnsureColumnExists(conn, "users", "mfa_enrolled_at", "DATETIME NULL");
+
+            EnsureColumnExists(conn, "audit_logs", "username", "VARCHAR(100) NULL DEFAULT 'System'");
+            EnsureColumnExists(conn, "audit_logs", "severity", "VARCHAR(20) NOT NULL DEFAULT 'INFO'");
 
             // roles ALTER TABLE
             EnsureColumnExists(conn, "roles", "role_name", "VARCHAR(50) NOT NULL DEFAULT ''");
@@ -2555,6 +2565,143 @@ public static class DbInitializer
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
         SafeExecuteSql(conn, "ALTER TABLE `tenant_subscriptions` ADD COLUMN `subscription_plan_id` BIGINT NULL AFTER `organization_id`;");
         SafeExecuteSql(conn, "ALTER TABLE `tenant_subscriptions` ADD INDEX `ix_tsub_plan_id` (`subscription_plan_id`);");
+
+        // Phase 3.77: Multi-Brand Management
+        SafeExecuteSql(conn, @"
+            CREATE TABLE IF NOT EXISTS `brands` (
+                `brand_id` BIGINT NOT NULL AUTO_INCREMENT,
+                `organization_id` BIGINT NULL,
+                `brand_name` VARCHAR(160) NOT NULL,
+                `brand_key` VARCHAR(80) NOT NULL,
+                `description` VARCHAR(500) NULL,
+                `logo_url` VARCHAR(1000) NULL,
+                `contact_email` VARCHAR(150) NULL,
+                `contact_phone` VARCHAR(25) NULL,
+                `status` VARCHAR(30) NOT NULL DEFAULT 'Active',
+                `created_by_user_id` BIGINT NULL,
+                `updated_by_user_id` BIGINT NULL,
+                `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+                `updated_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+                `deleted_at` DATETIME(6) NULL,
+                PRIMARY KEY (`brand_id`),
+                UNIQUE KEY `ux_brands_brand_key` (`brand_key`),
+                KEY `ix_brands_organization_id` (`organization_id`),
+                KEY `ix_brands_status` (`status`),
+                KEY `ix_brands_deleted_at` (`deleted_at`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+        EnsureColumnExists(conn, "brands", "brand_name", "VARCHAR(160) NOT NULL DEFAULT ''");
+        EnsureColumnExists(conn, "brands", "contact_email", "VARCHAR(150) NULL");
+        EnsureColumnExists(conn, "brands", "contact_phone", "VARCHAR(25) NULL");
+        EnsureColumnExists(conn, "brands", "created_by_user_id", "BIGINT NULL");
+        EnsureColumnExists(conn, "brands", "updated_by_user_id", "BIGINT NULL");
+        EnsureColumnExists(conn, "brands", "deleted_at", "DATETIME(6) NULL");
+
+        SafeExecuteSql(conn, @"
+            CREATE TABLE IF NOT EXISTS `brand_tenants` (
+                `brand_tenant_id` BIGINT NOT NULL AUTO_INCREMENT,
+                `brand_id` BIGINT NOT NULL,
+                `organization_id` BIGINT NOT NULL,
+                `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+                PRIMARY KEY (`brand_tenant_id`),
+                UNIQUE KEY `ux_brand_tenants_brand_org` (`brand_id`, `organization_id`),
+                KEY `ix_brand_tenants_organization_id` (`organization_id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+
+        SafeExecuteSql(conn, @"
+            CREATE TABLE IF NOT EXISTS `brand_restaurants` (
+                `brand_restaurant_id` BIGINT NOT NULL AUTO_INCREMENT,
+                `brand_id` BIGINT NOT NULL,
+                `organization_id` BIGINT NOT NULL,
+                `restaurant_id` BIGINT NOT NULL,
+                `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+                PRIMARY KEY (`brand_restaurant_id`),
+                UNIQUE KEY `ux_brand_restaurants_brand_rest` (`brand_id`, `restaurant_id`),
+                KEY `ix_brand_restaurants_organization_id` (`organization_id`),
+                KEY `ix_brand_restaurants_restaurant_id` (`restaurant_id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+
+        // Phase 3.78 / 3.83: Persistent Super Admin Notifications
+        SafeExecuteSql(conn, @"
+            CREATE TABLE IF NOT EXISTS `platform_notifications` (
+                `notification_id` BIGINT NOT NULL AUTO_INCREMENT,
+                `scope` VARCHAR(30) NOT NULL DEFAULT 'Platform',
+                `organization_id` BIGINT NULL,
+                `target_user_id` BIGINT NULL,
+                `title` VARCHAR(200) NOT NULL,
+                `message` VARCHAR(2000) NOT NULL,
+                `category` VARCHAR(50) NOT NULL DEFAULT 'System',
+                `severity` VARCHAR(20) NOT NULL DEFAULT 'INFO',
+                `status` VARCHAR(20) NOT NULL DEFAULT 'Unread',
+                `source_type` VARCHAR(60) NULL,
+                `source_record_id` BIGINT NULL,
+                `action_module` VARCHAR(60) NULL,
+                `action_record_id` BIGINT NULL,
+                `dedupe_key` VARCHAR(120) NULL,
+                `created_by_user_id` BIGINT NULL,
+                `read_by_user_id` BIGINT NULL,
+                `read_at` DATETIME(6) NULL,
+                `archived_by_user_id` BIGINT NULL,
+                `archived_at` DATETIME(6) NULL,
+                `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+                `updated_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+                PRIMARY KEY (`notification_id`),
+                UNIQUE KEY `ux_platform_notifications_dedupe_key` (`dedupe_key`),
+                KEY `ix_pn_created_at` (`created_at`),
+                KEY `ix_pn_scope_status_created` (`scope`, `status`, `created_at`),
+                KEY `ix_pn_status_severity_category_created` (`status`, `severity`, `category`, `created_at`),
+                KEY `ix_pn_org_status_created` (`organization_id`, `status`, `created_at`),
+                KEY `ix_pn_target_user_status` (`target_user_id`, `status`),
+                KEY `ix_pn_read_at` (`read_at`),
+                KEY `ix_pn_archived_at` (`archived_at`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+
+        // Phase 3.79 / 3.84: Server-side User Sessions & JWT Revocation
+        SafeExecuteSql(conn, @"
+            CREATE TABLE IF NOT EXISTS `user_sessions` (
+                `user_session_id` BIGINT NOT NULL AUTO_INCREMENT,
+                `session_key` VARCHAR(64) NOT NULL,
+                `user_id` BIGINT NOT NULL,
+                `organization_id` BIGINT NULL,
+                `restaurant_id` BIGINT NULL,
+                `branch_id` BIGINT NULL,
+                `role_name` VARCHAR(60) NOT NULL DEFAULT '',
+                `ip_address` VARCHAR(64) NULL,
+                `user_agent` VARCHAR(512) NULL,
+                `device_summary` VARCHAR(160) NULL,
+                `status` VARCHAR(20) NOT NULL DEFAULT 'Active',
+                `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+                `last_activity_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+                `expires_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+                `revoked_at` DATETIME(6) NULL,
+                `revoked_by_user_id` BIGINT NULL,
+                `revocation_reason` VARCHAR(500) NULL,
+                `updated_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+                PRIMARY KEY (`user_session_id`),
+                UNIQUE KEY `ux_user_sessions_session_key` (`session_key`),
+                KEY `ix_us_user_status_expires` (`user_id`, `status`, `expires_at`),
+                KEY `ix_us_org_status_created` (`organization_id`, `status`, `created_at`),
+                KEY `ix_us_status_created` (`status`, `created_at`),
+                KEY `ix_us_revoked_by_user_id` (`revoked_by_user_id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+        EnsureColumnExists(conn, "user_sessions", "organization_id", "BIGINT NULL");
+        EnsureColumnExists(conn, "user_sessions", "restaurant_id", "BIGINT NULL");
+        EnsureColumnExists(conn, "user_sessions", "branch_id", "BIGINT NULL");
+        EnsureColumnExists(conn, "user_sessions", "role_name", "VARCHAR(60) NOT NULL DEFAULT ''");
+        EnsureColumnExists(conn, "user_sessions", "ip_address", "VARCHAR(64) NULL");
+        EnsureColumnExists(conn, "user_sessions", "user_agent", "VARCHAR(512) NULL");
+        EnsureColumnExists(conn, "user_sessions", "device_summary", "VARCHAR(160) NULL");
+        EnsureColumnExists(conn, "user_sessions", "status", "VARCHAR(20) NOT NULL DEFAULT 'Active'");
+        EnsureColumnExists(conn, "user_sessions", "created_at", "DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)");
+        EnsureColumnExists(conn, "user_sessions", "last_activity_at", "DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)");
+        EnsureColumnExists(conn, "user_sessions", "expires_at", "DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)");
+        EnsureColumnExists(conn, "user_sessions", "revoked_at", "DATETIME(6) NULL");
+        EnsureColumnExists(conn, "user_sessions", "revoked_by_user_id", "BIGINT NULL");
+        EnsureColumnExists(conn, "user_sessions", "revocation_reason", "VARCHAR(500) NULL");
+        EnsureColumnExists(conn, "user_sessions", "updated_at", "DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)");
+        SafeExecuteSql(conn, "ALTER TABLE `user_sessions` MODIFY COLUMN `revocation_reason` VARCHAR(500) NULL;");
+        SafeExecuteSql(conn, "ALTER TABLE `user_sessions` ADD INDEX `ix_us_user_status_expires` (`user_id`, `status`, `expires_at`);");
+        SafeExecuteSql(conn, "ALTER TABLE `user_sessions` ADD INDEX `ix_us_org_status_created` (`organization_id`, `status`, `created_at`);");
+        SafeExecuteSql(conn, "ALTER TABLE `user_sessions` ADD INDEX `ix_us_status_created` (`status`, `created_at`);");
     }
 
     private static void SafeExecuteSql(DbConnection conn, string sql)

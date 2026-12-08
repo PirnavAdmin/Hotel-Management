@@ -70,6 +70,7 @@ export default function SuperAdminPortalPage({ session, onLogout, onLoginSuccess
   const [showPassword, setShowPassword] = useState(false);
   const [loginError, setLoginError] = useState("");
   const [loginBusy, setLoginBusy] = useState(false);
+  const [mfaChallenge, setMfaChallenge] = useState(null); // { token, useRecovery, code }
   const [superAdminTheme, setSuperAdminTheme] = useState(readSuperAdminTheme);
 
   const activeSection = resolveSectionFromPath(location.pathname);
@@ -189,6 +190,50 @@ export default function SuperAdminPortalPage({ session, onLogout, onLoginSuccess
     e.preventDefault();
     if (loginBusy) return;
     const cleanUser = loginUsername.trim();
+
+    if (mfaChallenge) {
+      const code = String(mfaChallenge.code || "").trim();
+      if (!code) {
+        setLoginError(
+          mfaChallenge.useRecovery
+            ? "Please enter one of your recovery codes."
+            : "Please enter the 6-digit code from your authenticator app."
+        );
+        return;
+      }
+      setLoginBusy(true);
+      setLoginError("");
+      try {
+        const res = await verifyMfaLogin({
+          mfaChallengeToken: mfaChallenge.token,
+          otpCode: mfaChallenge.useRecovery ? "" : code,
+          recoveryCode: mfaChallenge.useRecovery ? code : "",
+          loginIdentifier: cleanUser,
+          expectedRole: "PlatformSuperAdmin",
+        });
+        if (!res.success) {
+          setLoginError(res.error || "Invalid verification code.");
+          if (res.isLockedOut) {
+            setMfaChallenge(null);
+            setLoginPassword("");
+          }
+          return;
+        }
+        if (!isAllowedForRoute(res.session, "/super-admin")) {
+          logoutUser();
+          setMfaChallenge(null);
+          setLoginError("Access denied. This account does not have PlatformSuperAdmin privileges.");
+          return;
+        }
+        setMfaChallenge(null);
+        setLoginPassword("");
+        onLoginSuccess?.(res.session, res.session?.rawRole || "PlatformSuperAdmin");
+      } finally {
+        setLoginBusy(false);
+      }
+      return;
+    }
+
     if (!cleanUser || !loginPassword) {
       setLoginError("Please enter your Super Admin username/email and password.");
       return;
@@ -197,6 +242,14 @@ export default function SuperAdminPortalPage({ session, onLogout, onLoginSuccess
     setLoginError("");
     try {
       const res = await loginUser(cleanUser, loginPassword, "PlatformSuperAdmin");
+      if (res.requiresMfa && res.mfaChallengeToken) {
+        setMfaChallenge({
+          token: res.mfaChallengeToken,
+          useRecovery: false,
+          code: "",
+        });
+        return;
+      }
       if (!res.success) {
         setLoginError(res.error || "Invalid Super Admin credentials.");
         return;
@@ -252,51 +305,111 @@ export default function SuperAdminPortalPage({ session, onLogout, onLoginSuccess
                 </div>
               )}
 
-              <div className="sa-field">
-                <label className="sa-label" htmlFor="sa-login-username">
-                  Super Admin Username or Email
-                </label>
-                <input
-                  id="sa-login-username"
-                  className="sa-input"
-                  type="text"
-                  autoComplete="username"
-                  required
-                  value={loginUsername}
-                  onChange={(e) => setLoginUsername(e.target.value)}
-                  placeholder="superadmin"
-                />
-              </div>
-
-              <div className="sa-field">
-                <label className="sa-label" htmlFor="sa-login-password">
-                  Password
-                </label>
-                <div style={{ display: "flex", gap: 8 }}>
-                  <input
-                    id="sa-login-password"
-                    className="sa-input"
-                    style={{ flex: 1 }}
-                    type={showPassword ? "text" : "password"}
-                    autoComplete="current-password"
-                    required
-                    value={loginPassword}
-                    onChange={(e) => setLoginPassword(e.target.value)}
-                    placeholder="Enter Super Admin password"
-                  />
-                  <button
-                    type="button"
-                    className="sa-btn sa-btn-secondary"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                  >
-                    {showPassword ? "Hide" : "Show"}
+              {mfaChallenge ? (
+                <>
+                  <div className="sa-banner sa-banner-info" style={{ fontSize: 12.5 }}>
+                    Two-factor authentication is enabled for <strong>@{loginUsername.trim()}</strong>.
+                  </div>
+                  <div className="sa-field">
+                    <label className="sa-label" htmlFor="sa-login-mfa-code">
+                      {mfaChallenge.useRecovery ? "Backup Recovery Code" : "6-Digit Authenticator Code"}
+                    </label>
+                    <input
+                      id="sa-login-mfa-code"
+                      className="sa-input"
+                      type="text"
+                      inputMode={mfaChallenge.useRecovery ? "text" : "numeric"}
+                      autoComplete="one-time-code"
+                      required
+                      value={mfaChallenge.code}
+                      onChange={(e) =>
+                        setMfaChallenge((prev) => ({ ...prev, code: e.target.value }))
+                      }
+                      placeholder={mfaChallenge.useRecovery ? "XXXX-XXXX" : "123456"}
+                    />
+                  </div>
+                  <button type="submit" className="sa-btn sa-btn-primary" disabled={loginBusy} style={{ width: "100%" }}>
+                    {loginBusy ? "Verifying..." : "Verify & Sign In"}
                   </button>
-                </div>
-              </div>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <button
+                      type="button"
+                      className="sa-btn sa-btn-secondary"
+                      style={{ flex: 1 }}
+                      disabled={loginBusy}
+                      onClick={() => {
+                        setLoginError("");
+                        setMfaChallenge((prev) => ({
+                          ...prev,
+                          useRecovery: !prev.useRecovery,
+                          code: "",
+                        }));
+                      }}
+                    >
+                      {mfaChallenge.useRecovery ? "Use Authenticator App" : "Use Recovery Code"}
+                    </button>
+                    <button
+                      type="button"
+                      className="sa-btn sa-btn-secondary"
+                      disabled={loginBusy}
+                      onClick={() => {
+                        setMfaChallenge(null);
+                        setLoginError("");
+                      }}
+                    >
+                      Back
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="sa-field">
+                    <label className="sa-label" htmlFor="sa-login-username">
+                      Super Admin Username or Email
+                    </label>
+                    <input
+                      id="sa-login-username"
+                      className="sa-input"
+                      type="text"
+                      autoComplete="username"
+                      required
+                      value={loginUsername}
+                      onChange={(e) => setLoginUsername(e.target.value)}
+                      placeholder="superadmin"
+                    />
+                  </div>
 
-              <button type="submit" className="sa-btn sa-btn-primary" disabled={loginBusy} style={{ width: "100%" }}>
-                {loginBusy ? "Signing In..." : "Sign In to Super Admin"}
-              </button>
+                  <div className="sa-field">
+                    <label className="sa-label" htmlFor="sa-login-password">
+                      Password
+                    </label>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <input
+                        id="sa-login-password"
+                        className="sa-input"
+                        style={{ flex: 1 }}
+                        type={showPassword ? "text" : "password"}
+                        autoComplete="current-password"
+                        required
+                        value={loginPassword}
+                        onChange={(e) => setLoginPassword(e.target.value)}
+                        placeholder="Enter Super Admin password"
+                      />
+                      <button
+                        type="button"
+                        className="sa-btn sa-btn-secondary"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                      >
+                        {showPassword ? "Hide" : "Show"}
+                      </button>
+                    </div>
+                  </div>
+
+                  <button type="submit" className="sa-btn sa-btn-primary" disabled={loginBusy} style={{ width: "100%" }}>
+                    {loginBusy ? "Signing In..." : "Sign In to Super Admin"}
+                  </button>
+                </>
+              )}
 
               <button type="button" className="sa-btn sa-btn-secondary" onClick={() => go("/")} style={{ width: "100%" }}>
                 Public SaaS Home

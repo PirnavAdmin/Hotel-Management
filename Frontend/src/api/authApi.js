@@ -141,3 +141,62 @@ export async function apiResetPassword(email, otp, newPassword, confirmPassword 
 export async function apiGetMe() {
   return await apiClient('/api/v1/auth/me');
 }
+
+/**
+ * 8. POST /api/v1/auth/mfa/verify-login
+ */
+export async function apiVerifyMfaLogin({ mfaChallengeToken, otpCode = '', recoveryCode = '' }) {
+  return await apiClient('/api/v1/auth/mfa/verify-login', {
+    method: 'POST',
+    remoteOnly: true,
+    body: JSON.stringify({
+      mfaChallengeToken,
+      otpCode: otpCode ? String(otpCode).trim() : undefined,
+      recoveryCode: recoveryCode ? String(recoveryCode).trim() : undefined,
+    })
+  });
+}
+
+/**
+ * 9. GET /api/v1/auth/mfa/status
+ */
+export async function apiGetMfaStatus() {
+  return await apiClient('/api/v1/auth/mfa/status');
+}
+
+/**
+ * 10. POST /api/v1/auth/mfa/enroll/start
+ */
+export async function apiStartMfaEnrollment() {
+  return await apiClient('/api/v1/auth/mfa/enroll/start', {
+    method: 'POST',
+    body: JSON.stringify({})
+  });
+}
+
+/**
+ * 11. POST /api/v1/auth/mfa/enroll/verify
+ */
+export async function apiVerifyMfaEnrollment(code) {
+  return await apiClient('/api/v1/auth/mfa/enroll/verify', {
+    method: 'POST',
+    body: JSON.stringify({
+      code: String(code || '').trim(),
+      otpCode: String(code || '').trim(),
+    })
+  });
+}
+
+/**
+ * 12. POST /api/v1/auth/mfa/disable
+ */
+export async function apiDisableMfa({ password, otpCode = '', recoveryCode = '' }) {
+  return await apiClient('/api/v1/auth/mfa/disable', {
+    method: 'POST',
+    body: JSON.stringify({
+      password,
+      otpCode: otpCode ? String(otpCode).trim() : undefined,
+      recoveryCode: recoveryCode ? String(recoveryCode).trim() : undefined,
+    })
+  });
+}

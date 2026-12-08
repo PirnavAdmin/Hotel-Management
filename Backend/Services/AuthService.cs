@@ -6,6 +6,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Threading.Tasks;
 using HMS.Data;
 using HMS.DTOs;
@@ -24,6 +25,8 @@ public class AuthService
     private readonly IEmailService _emailService;
     private readonly ILogger<AuthService> _logger;
     private readonly AppDbContext? _dbContext;
+    private readonly AuthRateLimiter _rateLimiter;
+    private readonly StaffMfaService _mfaService;
     private static readonly ConcurrentDictionary<string, (string OtpHash, DateTime ExpiresAt)> MemoryOtpStore = new();
 
     public AuthService(
@@ -31,13 +34,17 @@ public class AuthService
         IConfiguration configuration,
         IEmailService emailService,
         ILogger<AuthService> logger,
-        AppDbContext? dbContext = null)
+        AppDbContext? dbContext = null,
+        AuthRateLimiter? rateLimiter = null,
+        StaffMfaService? mfaService = null)
     {
         _spService = spService;
         _configuration = configuration;
         _emailService = emailService;
         _logger = logger;
         _dbContext = dbContext;
+        _rateLimiter = rateLimiter ?? new AuthRateLimiter();
+        _mfaService = mfaService ?? new StaffMfaService(configuration);
     }
 
     public async Task<RegisterResponseDto> RegisterAsync(RegisterRequestDto request)
@@ -200,112 +207,626 @@ public class AuthService
             return new LoginResponseDto { Success = false, Message = "Username/email and password are required." };
         }
 
-        List<User> users = new();
-        try
-        {
-            users = await _spService.ExecuteQueryAsync("sp_GetUserByUsernameOrEmail", MapUserFromReader, new Dictionary<string, object?> { { "p_login_value", loginValue } });
-        }
-        catch { }
+        int ipRateLimit = Math.Clamp(_configuration.GetValue<int?>("StaffAuth:LoginRateLimitPer15Minutes") ?? 15, 1, 500);
+        int acctRateLimit = Math.Clamp(_configuration.GetValue<int?>("StaffAuth:AccountRateLimitPer15Minutes") ?? 10, 1, 500);
+        var rateWindow = TimeSpan.FromMinutes(15);
 
-        if (users.Count == 0 && _dbContext != null)
+        var ipLimitDecision = _rateLimiter.CheckAndConsume($"staff:login:ip:{ipAddress ?? "unknown"}", ipRateLimit, rateWindow);
+        if (!ipLimitDecision.Allowed)
         {
-            try
+            await WriteAuthAuditAsync(null, loginValue, "LOGIN_RATE_LIMITED", "users", null, new { identifier = loginValue, scope = "ip", retryAfterSeconds = ipLimitDecision.RetryAfterSeconds }, ipAddress, "WARN");
+            return new LoginResponseDto
             {
-                var dbUser = await _dbContext.Users
-                    .Include(u => u.Role)
-                    .FirstOrDefaultAsync(u => u.DeletedAt == null &&
-                        (u.UserName.ToLower() == normUser || u.Email.ToLower() == normUser));
-                if (dbUser != null)
-                {
-                    users.Add(dbUser);
-                }
-            }
-            catch { }
+                Success = false,
+                RetryAfterSeconds = ipLimitDecision.RetryAfterSeconds,
+                Message = $"Too many login attempts from this network. Please wait {ipLimitDecision.RetryAfterSeconds} seconds before trying again."
+            };
         }
 
-        if (users.Count == 0)
+        var acctLimitDecision = _rateLimiter.CheckAndConsume($"staff:login:acct:{ipAddress ?? "unknown"}:{normUser}", acctRateLimit, rateWindow);
+        if (!acctLimitDecision.Allowed)
         {
+            await WriteAuthAuditAsync(null, loginValue, "LOGIN_RATE_LIMITED", "users", null, new { identifier = loginValue, scope = "account", retryAfterSeconds = acctLimitDecision.RetryAfterSeconds }, ipAddress, "WARN");
+            return new LoginResponseDto
+            {
+                Success = false,
+                RetryAfterSeconds = acctLimitDecision.RetryAfterSeconds,
+                Message = $"Too many login attempts for this account. Please wait {acctLimitDecision.RetryAfterSeconds} seconds before trying again."
+            };
+        }
+
+        var user = await FindStaffUserByIdentifierAsync(loginValue, normUser);
+        if (user == null)
+        {
+            await WriteAuthAuditAsync(null, loginValue, "LOGIN_FAILED", "users", null, new { identifier = loginValue, reason = "user_not_found" }, ipAddress, "WARN");
             return new LoginResponseDto { Success = false, Message = "Invalid username/email or password." };
         }
 
-        var user = users[0];
-
-        if (user.Role == null)
-        {
-            try
-            {
-                var roles = await _spService.ExecuteQueryAsync("sp_GetRoleById", MapRoleFromReader, new Dictionary<string, object?> { { "p_role_id", user.RoleId } });
-                if (roles.Count > 0)
-                {
-                    user.Role = roles[0];
-                }
-            }
-            catch { }
-
-            if (user.Role == null && _dbContext != null)
-            {
-                user.Role = await _dbContext.Roles.FirstOrDefaultAsync(r => r.RoleId == user.RoleId && r.DeletedAt == null);
-            }
-        }
+        await EnsureUserRoleLoadedAsync(user);
 
         if (!user.IsActive || user.DeletedAt != null)
         {
+            await WriteAuthAuditAsync(user.UserId, user.UserName, "LOGIN_FAILED", "users", user.UserId.ToString(), new { reason = "account_inactive" }, ipAddress, "WARN");
             return new LoginResponseDto { Success = false, Message = "Account is inactive or pending approval." };
         }
 
         if (user.Role == null || !user.Role.IsActive)
         {
+            await WriteAuthAuditAsync(user.UserId, user.UserName, "LOGIN_FAILED", "users", user.UserId.ToString(), new { reason = "role_inactive" }, ipAddress, "WARN");
             return new LoginResponseDto { Success = false, Message = "Assigned user role is inactive." };
         }
 
-        var passwordValid = false;
-        try
+        DateTime utcNow = DateTime.UtcNow;
+        if (user.LockoutUntil.HasValue)
         {
-            if (!string.IsNullOrEmpty(user.PasswordHash))
+            if (user.LockoutUntil.Value > utcNow)
             {
-                passwordValid = BCrypt.Net.BCrypt.Verify(rawPassword, user.PasswordHash);
+                int retryAfter = Math.Max(1, (int)Math.Ceiling((user.LockoutUntil.Value - utcNow).TotalSeconds));
+                await WriteAuthAuditAsync(user.UserId, user.UserName, "LOGIN_BLOCKED_LOCKED", "users", user.UserId.ToString(), new { lockoutUntil = user.LockoutUntil.Value, retryAfterSeconds = retryAfter }, ipAddress, "WARN");
+                return new LoginResponseDto
+                {
+                    Success = false,
+                    IsLockedOut = true,
+                    LockoutUntil = user.LockoutUntil.Value,
+                    RetryAfterSeconds = retryAfter,
+                    Message = "Account is temporarily locked due to repeated failed login attempts. Try again later or contact a Super Admin to unlock."
+                };
             }
-            else if (!string.IsNullOrEmpty(user.Password))
+
+            // Lockout window expired cleanly — recover counter before checking credentials.
+            user.LockoutUntil = null;
+            user.FailedLoginAttempts = 0;
+            user.UpdatedAt = utcNow;
+            await PersistUserSecurityStateAsync(user);
+        }
+
+        int maxFailedAttempts = Math.Clamp(_configuration.GetValue<int?>("StaffAuth:MaxFailedLoginAttempts") ?? 5, 1, 50);
+        int lockoutMinutes = Math.Clamp(_configuration.GetValue<int?>("StaffAuth:LockoutMinutes") ?? 15, 1, 1440);
+
+        if (!VerifyUserPassword(user, rawPassword))
+        {
+            return await HandleFailedAttemptAsync(user, "invalid_password", maxFailedAttempts, lockoutMinutes, ipAddress, utcNow);
+        }
+
+        var workspaceError = await ValidateActiveWorkspaceContextAsync(user);
+        if (workspaceError != null)
+        {
+            return workspaceError;
+        }
+
+        if (user.MfaEnabled)
+        {
+            string? suppliedCode = !string.IsNullOrWhiteSpace(request.OtpCode) ? request.OtpCode : null;
+            string? suppliedRecovery = !string.IsNullOrWhiteSpace(request.RecoveryCode) ? request.RecoveryCode : null;
+
+            if (string.IsNullOrWhiteSpace(suppliedCode) && string.IsNullOrWhiteSpace(suppliedRecovery))
             {
-                passwordValid = string.Equals(rawPassword, user.Password, StringComparison.Ordinal);
+                // Password succeeded; clear stale failed-attempt counters and issue step-2 MFA challenge.
+                if (user.FailedLoginAttempts > 0 || user.LockoutUntil != null)
+                {
+                    user.FailedLoginAttempts = 0;
+                    user.LockoutUntil = null;
+                    user.UpdatedAt = utcNow;
+                    await PersistUserSecurityStateAsync(user);
+                }
+
+                int challengeExpiry = Math.Clamp(_configuration.GetValue<int?>("StaffAuth:MfaChallengeExpiryMinutes") ?? 5, 1, 15);
+                string challengeToken = _mfaService.CreateChallengeToken(user.UserId, challengeExpiry);
+                await WriteAuthAuditAsync(user.UserId, user.UserName, "LOGIN_MFA_CHALLENGE", "users", user.UserId.ToString(), new { method = "totp" }, ipAddress, "INFO");
+
+                return new LoginResponseDto
+                {
+                    Success = false,
+                    RequiresMfa = true,
+                    MfaMethod = "totp",
+                    MfaChallengeToken = challengeToken,
+                    Message = "Multi-factor authentication verification is required."
+                };
+            }
+
+            bool mfaValid = await ValidateAndConsumeMfaFactorAsync(user, suppliedCode, suppliedRecovery);
+            if (!mfaValid)
+            {
+                return await HandleFailedAttemptAsync(user, "invalid_mfa_code", maxFailedAttempts, lockoutMinutes, ipAddress, utcNow);
             }
         }
-        catch { }
 
-        if (!passwordValid)
+        return await CompleteSuccessfulLoginAsync(user, normUser, ipAddress, userAgent, utcNow);
+    }
+
+    public async Task<LoginResponseDto> VerifyMfaLoginAsync(
+        MfaLoginVerifyRequestDto request,
+        string? ipAddress = null,
+        string? userAgent = null)
+    {
+        if (request == null || string.IsNullOrWhiteSpace(request.MfaChallengeToken))
         {
-            return new LoginResponseDto { Success = false, Message = "Invalid username/email or password." };
+            return new LoginResponseDto { Success = false, Message = "MFA challenge token is required." };
         }
 
-        // Tenant status & branch context validation (non-SuperAdmin)
-        var isSuperAdmin = string.Equals(user.Role.RoleName, "PlatformSuperAdmin", StringComparison.OrdinalIgnoreCase);
-        if (!isSuperAdmin && _dbContext != null && user.BranchId.HasValue)
+        string? otpCode = !string.IsNullOrWhiteSpace(request.OtpCode) ? request.OtpCode : request.Code;
+        string? recoveryCode = !string.IsNullOrWhiteSpace(request.RecoveryCode) ? request.RecoveryCode : null;
+        if (string.IsNullOrWhiteSpace(otpCode) && string.IsNullOrWhiteSpace(recoveryCode))
+        {
+            return new LoginResponseDto { Success = false, Message = "Authenticator TOTP code or recovery code is required." };
+        }
+
+        int mfaRateLimit = Math.Clamp(_configuration.GetValue<int?>("StaffAuth:AccountRateLimitPer15Minutes") ?? 10, 1, 500);
+        var rateDecision = _rateLimiter.CheckAndConsume($"staff:mfa:ip:{ipAddress ?? "unknown"}", mfaRateLimit, TimeSpan.FromMinutes(15));
+        if (!rateDecision.Allowed)
+        {
+            await WriteAuthAuditAsync(null, "mfa-challenge", "LOGIN_RATE_LIMITED", "users", null, new { scope = "mfa_verify", retryAfterSeconds = rateDecision.RetryAfterSeconds }, ipAddress, "WARN");
+            return new LoginResponseDto
+            {
+                Success = false,
+                RetryAfterSeconds = rateDecision.RetryAfterSeconds,
+                Message = $"Too many MFA verification attempts. Please wait {rateDecision.RetryAfterSeconds} seconds."
+            };
+        }
+
+        if (!_mfaService.TryValidateChallengeToken(request.MfaChallengeToken, out long userId))
+        {
+            await WriteAuthAuditAsync(null, "mfa-challenge", "MFA_FAILED", "users", null, new { reason = "invalid_or_expired_challenge_token" }, ipAddress, "WARN");
+            return new LoginResponseDto { Success = false, Message = "MFA challenge has expired or is invalid. Please sign in again." };
+        }
+
+        if (_dbContext == null)
+        {
+            return new LoginResponseDto { Success = false, Message = "Database context unavailable for MFA verification." };
+        }
+
+        var user = await _dbContext.Users
+            .Include(u => u.Role)
+            .FirstOrDefaultAsync(u => u.UserId == userId && u.DeletedAt == null);
+
+        if (user == null || !user.IsActive || user.Role == null || !user.Role.IsActive)
+        {
+            return new LoginResponseDto { Success = false, Message = "Account is inactive or unavailable." };
+        }
+
+        if (!user.MfaEnabled)
+        {
+            return new LoginResponseDto { Success = false, Message = "Multi-factor authentication is not enabled for this account." };
+        }
+
+        DateTime utcNow = DateTime.UtcNow;
+        if (user.LockoutUntil.HasValue)
+        {
+            if (user.LockoutUntil.Value > utcNow)
+            {
+                int retryAfter = Math.Max(1, (int)Math.Ceiling((user.LockoutUntil.Value - utcNow).TotalSeconds));
+                return new LoginResponseDto
+                {
+                    Success = false,
+                    IsLockedOut = true,
+                    LockoutUntil = user.LockoutUntil.Value,
+                    RetryAfterSeconds = retryAfter,
+                    Message = "Account is temporarily locked due to repeated failed attempts."
+                };
+            }
+
+            user.LockoutUntil = null;
+            user.FailedLoginAttempts = 0;
+            user.UpdatedAt = utcNow;
+            await PersistUserSecurityStateAsync(user);
+        }
+
+        int maxFailedAttempts = Math.Clamp(_configuration.GetValue<int?>("StaffAuth:MaxFailedLoginAttempts") ?? 5, 1, 50);
+        int lockoutMinutes = Math.Clamp(_configuration.GetValue<int?>("StaffAuth:LockoutMinutes") ?? 15, 1, 1440);
+
+        bool mfaValid = await ValidateAndConsumeMfaFactorAsync(user, otpCode, recoveryCode);
+        if (!mfaValid)
+        {
+            return await HandleFailedAttemptAsync(user, "invalid_mfa_code", maxFailedAttempts, lockoutMinutes, ipAddress, utcNow);
+        }
+
+        var workspaceError = await ValidateActiveWorkspaceContextAsync(user);
+        if (workspaceError != null)
+        {
+            return workspaceError;
+        }
+
+        return await CompleteSuccessfulLoginAsync(user, user.UserName.ToLower(), ipAddress, userAgent, utcNow);
+    }
+
+    public async Task<object> GetMfaStatusAsync(long userId)
+    {
+        if (_dbContext == null)
+        {
+            return new { success = false, message = "Database context unavailable." };
+        }
+
+        var user = await _dbContext.Users.AsNoTracking().FirstOrDefaultAsync(u => u.UserId == userId && u.DeletedAt == null);
+        if (user == null)
+        {
+            return new { success = false, message = "User account not found." };
+        }
+
+        return new
+        {
+            success = true,
+            mfaEnabled = user.MfaEnabled,
+            mfaEnrolledAt = user.MfaEnrolledAt,
+            recoveryCodesRemaining = _mfaService.CountRemainingRecoveryCodes(user.MfaRecoveryCodesJson)
+        };
+    }
+
+    public async Task<(bool Success, int StatusCode, object Payload)> StartMfaEnrollmentAsync(long userId, string? ipAddress = null)
+    {
+        if (_dbContext == null)
+        {
+            return (false, 500, new { success = false, message = "Database context unavailable." });
+        }
+
+        var user = await _dbContext.Users.FirstOrDefaultAsync(u => u.UserId == userId && u.DeletedAt == null);
+        if (user == null || !user.IsActive)
+        {
+            return (false, 404, new { success = false, message = "Active user account not found." });
+        }
+
+        if (user.MfaEnabled)
+        {
+            return (false, 409, new { success = false, message = "TOTP MFA is already enabled. Disable it first to re-enroll." });
+        }
+
+        string secret = _mfaService.GenerateBase32Secret();
+        user.MfaSecretEncrypted = _mfaService.EncryptSecret(secret);
+        user.MfaEnabled = false;
+        user.UpdatedAt = DateTime.UtcNow;
+        await _dbContext.SaveChangesAsync();
+
+        string issuer = _configuration["StaffAuth:MfaIssuer"] ?? "PIRNAV HMS";
+        string accountLabel = !string.IsNullOrWhiteSpace(user.Email) ? user.Email : user.UserName;
+        string otpAuthUri = _mfaService.BuildOtpAuthUri(issuer, accountLabel, secret);
+
+        await WriteAuthAuditAsync(user.UserId, user.UserName, "MFA_ENROLL_STARTED", "users", user.UserId.ToString(), new { issuer }, ipAddress, "INFO");
+
+        return (true, 200, new
+        {
+            success = true,
+            mfaEnabled = false,
+            issuer,
+            accountName = accountLabel,
+            manualEntryKey = secret,
+            otpAuthUri
+        });
+    }
+
+    public async Task<(bool Success, int StatusCode, object Payload)> VerifyMfaEnrollmentAsync(
+        long userId,
+        MfaEnrollVerifyRequestDto request,
+        string? ipAddress = null)
+    {
+        if (_dbContext == null)
+        {
+            return (false, 500, new { success = false, message = "Database context unavailable." });
+        }
+
+        string code = (!string.IsNullOrWhiteSpace(request?.Code) ? request.Code : request?.OtpCode ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(code))
+        {
+            return (false, 400, new { success = false, message = "Authenticator 6-digit verification code is required." });
+        }
+
+        var user = await _dbContext.Users.FirstOrDefaultAsync(u => u.UserId == userId && u.DeletedAt == null);
+        if (user == null || !user.IsActive)
+        {
+            return (false, 404, new { success = false, message = "Active user account not found." });
+        }
+
+        if (user.MfaEnabled)
+        {
+            return (false, 409, new { success = false, message = "MFA is already enabled on this account." });
+        }
+
+        string? secret = _mfaService.DecryptSecret(user.MfaSecretEncrypted);
+        if (string.IsNullOrWhiteSpace(secret))
+        {
+            return (false, 400, new { success = false, message = "No pending MFA enrollment found. Start enrollment first." });
+        }
+
+        if (!_mfaService.VerifyTotpCode(secret, code))
+        {
+            await WriteAuthAuditAsync(user.UserId, user.UserName, "MFA_ENROLL_FAILED", "users", user.UserId.ToString(), new { reason = "invalid_totp" }, ipAddress, "WARN");
+            return (false, 400, new { success = false, message = "Invalid authenticator verification code. Check your device clock and try again." });
+        }
+
+        var (plaintextCodes, hashesJson) = _mfaService.GenerateRecoveryCodes();
+        DateTime now = DateTime.UtcNow;
+        user.MfaEnabled = true;
+        user.MfaEnrolledAt = now;
+        user.MfaRecoveryCodesJson = hashesJson;
+        user.UpdatedAt = now;
+        await _dbContext.SaveChangesAsync();
+
+        await WriteAuthAuditAsync(user.UserId, user.UserName, "MFA_ENROLLED", "users", user.UserId.ToString(), new { enrolledAt = now, recoveryCodesIssued = plaintextCodes.Count }, ipAddress, "INFO");
+
+        return (true, 200, new
+        {
+            success = true,
+            message = "Multi-factor authentication enabled. Store these recovery codes securely; they will not be shown again.",
+            mfaEnabled = true,
+            mfaEnrolledAt = now,
+            recoveryCodes = plaintextCodes
+        });
+    }
+
+    public async Task<(bool Success, int StatusCode, object Payload)> DisableMfaAsync(
+        long userId,
+        MfaDisableRequestDto request,
+        string? currentSessionKey = null,
+        string? ipAddress = null)
+    {
+        if (_dbContext == null)
+        {
+            return (false, 500, new { success = false, message = "Database context unavailable." });
+        }
+
+        if (request == null || string.IsNullOrWhiteSpace(request.Password))
+        {
+            return (false, 400, new { success = false, message = "Current password is required to disable MFA." });
+        }
+
+        string? otpCode = !string.IsNullOrWhiteSpace(request.OtpCode) ? request.OtpCode : request.Code;
+        string? recoveryCode = !string.IsNullOrWhiteSpace(request.RecoveryCode) ? request.RecoveryCode : null;
+        if (string.IsNullOrWhiteSpace(otpCode) && string.IsNullOrWhiteSpace(recoveryCode))
+        {
+            return (false, 400, new { success = false, message = "A valid authenticator code or recovery code is required to disable MFA." });
+        }
+
+        var user = await _dbContext.Users.FirstOrDefaultAsync(u => u.UserId == userId && u.DeletedAt == null);
+        if (user == null || !user.IsActive)
+        {
+            return (false, 404, new { success = false, message = "Active user account not found." });
+        }
+
+        if (!user.MfaEnabled)
+        {
+            return (false, 400, new { success = false, message = "MFA is not currently enabled on this account." });
+        }
+
+        if (!VerifyUserPassword(user, request.Password))
+        {
+            await WriteAuthAuditAsync(user.UserId, user.UserName, "MFA_DISABLE_FAILED", "users", user.UserId.ToString(), new { reason = "invalid_password" }, ipAddress, "WARN");
+            return (false, 401, new { success = false, message = "Incorrect password." });
+        }
+
+        bool validFactor = await ValidateAndConsumeMfaFactorAsync(user, otpCode, recoveryCode);
+        if (!validFactor)
+        {
+            await WriteAuthAuditAsync(user.UserId, user.UserName, "MFA_DISABLE_FAILED", "users", user.UserId.ToString(), new { reason = "invalid_mfa_factor" }, ipAddress, "WARN");
+            return (false, 401, new { success = false, message = "Invalid authenticator code or recovery code." });
+        }
+
+        user.MfaEnabled = false;
+        user.MfaSecretEncrypted = null;
+        user.MfaRecoveryCodesJson = null;
+        user.MfaEnrolledAt = null;
+        user.UpdatedAt = DateTime.UtcNow;
+        await _dbContext.SaveChangesAsync();
+
+        int revokedOtherSessions = await SessionSecurityService.RevokeUserSessionsAsync(
+            _dbContext,
+            user.UserId,
+            user.UserId,
+            "MFA disabled by user",
+            excludeSessionKey: currentSessionKey);
+
+        await WriteAuthAuditAsync(user.UserId, user.UserName, "MFA_DISABLED", "users", user.UserId.ToString(), new { revokedOtherSessions }, ipAddress, "WARN");
+
+        return (true, 200, new
+        {
+            success = true,
+            message = "Multi-factor authentication has been disabled.",
+            mfaEnabled = false,
+            revokedOtherSessions
+        });
+    }
+
+    private async Task<User?> FindStaffUserByIdentifierAsync(string loginValue, string normUser)
+    {
+        if (_dbContext != null)
         {
             try
             {
-                var branch = await _dbContext.Branches
-                    .Include(b => b.Restaurant)
-                    .ThenInclude(r => r!.Organization)
-                    .AsNoTracking()
-                    .FirstOrDefaultAsync(b => b.BranchId == user.BranchId.Value && b.DeletedAt == null);
-
-                if (branch == null || !branch.IsActive)
+                var tracked = await _dbContext.Users
+                    .Include(u => u.Role)
+                    .FirstOrDefaultAsync(u => u.DeletedAt == null &&
+                        (u.UserName.ToLower() == normUser || u.Email.ToLower() == normUser));
+                if (tracked != null)
                 {
-                    return new LoginResponseDto { Success = false, Message = "Assigned branch is inactive or unavailable." };
-                }
-
-                if (branch.Restaurant != null && !string.Equals(branch.Restaurant.Status, "Active", StringComparison.OrdinalIgnoreCase))
-                {
-                    return new LoginResponseDto { Success = false, Message = "Restaurant workspace is not active." };
-                }
-
-                if (branch.Restaurant?.Organization != null && !string.Equals(branch.Restaurant.Organization.Status, "Active", StringComparison.OrdinalIgnoreCase))
-                {
-                    return new LoginResponseDto { Success = false, Message = "Organization account is suspended or pending approval." };
+                    return tracked;
                 }
             }
             catch { }
         }
+
+        try
+        {
+            var users = await _spService.ExecuteQueryAsync("sp_GetUserByUsernameOrEmail", MapUserFromReader, new Dictionary<string, object?> { { "p_login_value", loginValue } });
+            return users.Count > 0 ? users[0] : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private async Task EnsureUserRoleLoadedAsync(User user)
+    {
+        if (user.Role != null) return;
+
+        try
+        {
+            var roles = await _spService.ExecuteQueryAsync("sp_GetRoleById", MapRoleFromReader, new Dictionary<string, object?> { { "p_role_id", user.RoleId } });
+            if (roles.Count > 0)
+            {
+                user.Role = roles[0];
+            }
+        }
+        catch { }
+
+        if (user.Role == null && _dbContext != null)
+        {
+            user.Role = await _dbContext.Roles.FirstOrDefaultAsync(r => r.RoleId == user.RoleId && r.DeletedAt == null);
+        }
+    }
+
+    private static bool VerifyUserPassword(User user, string rawPassword)
+    {
+        try
+        {
+            if (!string.IsNullOrEmpty(user.PasswordHash))
+            {
+                return BCrypt.Net.BCrypt.Verify(rawPassword, user.PasswordHash);
+            }
+            if (!string.IsNullOrEmpty(user.Password))
+            {
+                return string.Equals(rawPassword, user.Password, StringComparison.Ordinal);
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    private async Task<LoginResponseDto?> ValidateActiveWorkspaceContextAsync(User user)
+    {
+        var isSuperAdmin = string.Equals(user.Role?.RoleName, "PlatformSuperAdmin", StringComparison.OrdinalIgnoreCase);
+        if (isSuperAdmin || _dbContext == null || !user.BranchId.HasValue)
+        {
+            return null;
+        }
+
+        try
+        {
+            var branch = await _dbContext.Branches
+                .Include(b => b.Restaurant)
+                .ThenInclude(r => r!.Organization)
+                .AsNoTracking()
+                .FirstOrDefaultAsync(b => b.BranchId == user.BranchId.Value && b.DeletedAt == null);
+
+            if (branch == null || !branch.IsActive)
+            {
+                return new LoginResponseDto { Success = false, Message = "Assigned branch is inactive or unavailable." };
+            }
+
+            if (branch.Restaurant != null && !string.Equals(branch.Restaurant.Status, "Active", StringComparison.OrdinalIgnoreCase))
+            {
+                return new LoginResponseDto { Success = false, Message = "Restaurant workspace is not active." };
+            }
+
+            if (branch.Restaurant?.Organization != null && !string.Equals(branch.Restaurant.Organization.Status, "Active", StringComparison.OrdinalIgnoreCase))
+            {
+                return new LoginResponseDto { Success = false, Message = "Organization account is suspended or pending approval." };
+            }
+        }
+        catch { }
+
+        return null;
+    }
+
+    private async Task<bool> ValidateAndConsumeMfaFactorAsync(User user, string? otpCode, string? recoveryCode)
+    {
+        if (!string.IsNullOrWhiteSpace(otpCode))
+        {
+            string? secret = _mfaService.DecryptSecret(user.MfaSecretEncrypted);
+            if (!string.IsNullOrWhiteSpace(secret) && _mfaService.VerifyTotpCode(secret, otpCode))
+            {
+                return true;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(recoveryCode) &&
+            _mfaService.TryConsumeRecoveryCode(user.MfaRecoveryCodesJson, recoveryCode, out string updatedJson))
+        {
+            user.MfaRecoveryCodesJson = updatedJson;
+            user.UpdatedAt = DateTime.UtcNow;
+            await PersistUserSecurityStateAsync(user);
+            return true;
+        }
+
+        return false;
+    }
+
+    private async Task<LoginResponseDto> HandleFailedAttemptAsync(
+        User user,
+        string reason,
+        int maxFailedAttempts,
+        int lockoutMinutes,
+        string? ipAddress,
+        DateTime utcNow)
+    {
+        user.FailedLoginAttempts += 1;
+        user.LastFailedLoginAt = utcNow;
+        user.UpdatedAt = utcNow;
+
+        bool triggeredLockout = user.FailedLoginAttempts >= maxFailedAttempts;
+        if (triggeredLockout)
+        {
+            user.LockoutUntil = utcNow.AddMinutes(lockoutMinutes);
+        }
+
+        await PersistUserSecurityStateAsync(user);
+
+        string failAction = string.Equals(reason, "invalid_mfa_code", StringComparison.Ordinal) ? "MFA_FAILED" : "LOGIN_FAILED";
+        await WriteAuthAuditAsync(
+            user.UserId,
+            user.UserName,
+            failAction,
+            "users",
+            user.UserId.ToString(),
+            new { reason, failedAttempts = user.FailedLoginAttempts, maxFailedAttempts },
+            ipAddress,
+            "WARN");
+
+        if (triggeredLockout && user.LockoutUntil.HasValue)
+        {
+            await WriteAuthAuditAsync(
+                user.UserId,
+                user.UserName,
+                "ACCOUNT_LOCKED",
+                "users",
+                user.UserId.ToString(),
+                new { failedAttempts = user.FailedLoginAttempts, lockoutUntil = user.LockoutUntil.Value, lockoutMinutes },
+                ipAddress,
+                "WARN");
+
+            return new LoginResponseDto
+            {
+                Success = false,
+                IsLockedOut = true,
+                LockoutUntil = user.LockoutUntil.Value,
+                RetryAfterSeconds = lockoutMinutes * 60,
+                RemainingAttempts = 0,
+                Message = $"Account locked for {lockoutMinutes} minutes after {user.FailedLoginAttempts} failed login attempts."
+            };
+        }
+
+        int remaining = Math.Max(0, maxFailedAttempts - user.FailedLoginAttempts);
+        string msg = string.Equals(reason, "invalid_mfa_code", StringComparison.Ordinal)
+            ? $"Invalid authenticator or recovery code. {remaining} attempt(s) remaining before lockout."
+            : "Invalid username/email or password.";
+
+        return new LoginResponseDto
+        {
+            Success = false,
+            RemainingAttempts = remaining,
+            Message = msg
+        };
+    }
+
+    private async Task<LoginResponseDto> CompleteSuccessfulLoginAsync(
+        User user,
+        string normUser,
+        string? ipAddress,
+        string? userAgent,
+        DateTime utcNow)
+    {
+        user.FailedLoginAttempts = 0;
+        user.LockoutUntil = null;
+        user.LastLogin = utcNow;
+        user.UpdatedAt = utcNow;
+        await PersistUserSecurityStateAsync(user);
 
         try
         {
@@ -327,6 +848,17 @@ public class AuthService
                 Message = "Unable to establish server-side session. Please try again."
             };
         }
+
+        await WriteAuthAuditAsync(
+            user.UserId,
+            user.UserName,
+            "LOGIN_SUCCESS",
+            "users",
+            user.UserId.ToString(),
+            new { role = user.Role?.RoleName ?? "", mfaUsed = user.MfaEnabled },
+            ipAddress,
+            "INFO");
+
         var effectiveFullName = normUser.Contains("pirnav") ? "pirnav" : (user.FullName ?? user.UserName);
         if (effectiveFullName.Contains("SURESH REDDY", StringComparison.OrdinalIgnoreCase))
         {
@@ -350,10 +882,61 @@ public class AuthService
                 Email = effectiveEmail,
                 Phone = user.Phone,
                 RoleId = user.RoleId,
-                RoleName = user.Role.RoleName,
+                RoleName = user.Role?.RoleName ?? string.Empty,
                 BranchId = user.BranchId
             }
         };
+    }
+
+    private async Task PersistUserSecurityStateAsync(User user)
+    {
+        if (_dbContext == null) return;
+        try
+        {
+            if (_dbContext.Entry(user).State == EntityState.Detached)
+            {
+                _dbContext.Users.Attach(user);
+            }
+            await _dbContext.SaveChangesAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Unable to persist security state for user {UserId}.", user.UserId);
+        }
+    }
+
+    private async Task WriteAuthAuditAsync(
+        long? userId,
+        string? username,
+        string action,
+        string tableName,
+        string? recordId,
+        object? details,
+        string? ipAddress,
+        string severity)
+    {
+        if (_dbContext == null) return;
+        try
+        {
+            string? payloadJson = details != null ? JsonSerializer.Serialize(details) : null;
+            _dbContext.AuditLogs.Add(new AuditLog
+            {
+                UserId = userId,
+                Username = SessionSecurityService.Truncate(username, 100) ?? "System",
+                Action = action,
+                TableName = tableName,
+                RecordId = SessionSecurityService.Truncate(recordId, 100),
+                NewValue = payloadJson,
+                IpAddress = SessionSecurityService.Truncate(ipAddress, 50),
+                Severity = severity,
+                CreatedAt = DateTime.UtcNow
+            });
+            await _dbContext.SaveChangesAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Non-fatal error writing auth audit event {Action}.", action);
+        }
     }
 
     public async Task<object> SendOtpAsync(SendOtpRequestDto request)

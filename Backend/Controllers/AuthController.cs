@@ -82,12 +82,126 @@ public class AuthController : ControllerBase
         var result =
             await _authService.LoginAsync(request, GetClientIp(), GetUserAgent());
 
+        if (result.RequiresMfa)
+        {
+            return Ok(result);
+        }
+
         if (!result.Success)
         {
+            if (result.IsLockedOut)
+            {
+                if (result.RetryAfterSeconds.HasValue)
+                {
+                    Response.Headers["Retry-After"] = result.RetryAfterSeconds.Value.ToString();
+                }
+                return StatusCode(StatusCodes.Status423Locked, result);
+            }
+
+            if (result.RetryAfterSeconds.HasValue)
+            {
+                Response.Headers["Retry-After"] = result.RetryAfterSeconds.Value.ToString();
+                return StatusCode(StatusCodes.Status429TooManyRequests, result);
+            }
+
             return Unauthorized(result);
         }
 
         return Ok(result);
+    }
+
+    [AllowAnonymous]
+    [HttpPost("mfa/verify-login")]
+    public async Task<IActionResult> VerifyMfaLogin([FromBody] MfaLoginVerifyRequestDto request)
+    {
+        var result = await _authService.VerifyMfaLoginAsync(request, GetClientIp(), GetUserAgent());
+        if (!result.Success)
+        {
+            if (result.IsLockedOut)
+            {
+                if (result.RetryAfterSeconds.HasValue)
+                {
+                    Response.Headers["Retry-After"] = result.RetryAfterSeconds.Value.ToString();
+                }
+                return StatusCode(StatusCodes.Status423Locked, result);
+            }
+
+            if (result.RetryAfterSeconds.HasValue)
+            {
+                Response.Headers["Retry-After"] = result.RetryAfterSeconds.Value.ToString();
+                return StatusCode(StatusCodes.Status429TooManyRequests, result);
+            }
+
+            return Unauthorized(result);
+        }
+
+        return Ok(result);
+    }
+
+    [Authorize]
+    [HttpGet("mfa/status")]
+    public async Task<IActionResult> GetMfaStatus()
+    {
+        if (!TryGetStaffUserId(out long userId))
+        {
+            return Unauthorized(new { success = false, message = "Authenticated staff account required." });
+        }
+
+        return Ok(await _authService.GetMfaStatusAsync(userId));
+    }
+
+    [Authorize]
+    [HttpPost("mfa/enroll/start")]
+    public async Task<IActionResult> StartMfaEnrollment()
+    {
+        if (!TryGetStaffUserId(out long userId))
+        {
+            return Unauthorized(new { success = false, message = "Authenticated staff account required." });
+        }
+
+        var (success, statusCode, payload) = await _authService.StartMfaEnrollmentAsync(userId, GetClientIp());
+        return StatusCode(statusCode, payload);
+    }
+
+    [Authorize]
+    [HttpPost("mfa/enroll/verify")]
+    public async Task<IActionResult> VerifyMfaEnrollment([FromBody] MfaEnrollVerifyRequestDto request)
+    {
+        if (!TryGetStaffUserId(out long userId))
+        {
+            return Unauthorized(new { success = false, message = "Authenticated staff account required." });
+        }
+
+        var (success, statusCode, payload) = await _authService.VerifyMfaEnrollmentAsync(userId, request, GetClientIp());
+        return StatusCode(statusCode, payload);
+    }
+
+    [Authorize]
+    [HttpPost("mfa/disable")]
+    public async Task<IActionResult> DisableMfa([FromBody] MfaDisableRequestDto request)
+    {
+        if (!TryGetStaffUserId(out long userId))
+        {
+            return Unauthorized(new { success = false, message = "Authenticated staff account required." });
+        }
+
+        string? sid = User.FindFirstValue("sid");
+        var (success, statusCode, payload) = await _authService.DisableMfaAsync(userId, request, sid, GetClientIp());
+        return StatusCode(statusCode, payload);
+    }
+
+    private bool TryGetStaffUserId(out long userId)
+    {
+        userId = 0;
+        if (User?.Identity?.IsAuthenticated != true) return false;
+        if (string.Equals(User.FindFirstValue("token_type"), "customer", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        string? rawUid = User.FindFirstValue("userId")
+            ?? User.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? User.FindFirstValue("sub");
+        return long.TryParse(rawUid, out userId) && userId > 0;
     }
 
     [HttpPost("logout")]
