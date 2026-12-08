@@ -179,20 +179,20 @@ public static class Phase377MultiBrandTests
 
         await RunTest("Brand creation validates required fields, key format, logo URL, email, and status", async () =>
         {
-            var missingName = await controller.CreateBrand(new SuperAdminController.BrandDto
+            var missingName = await controller.CreateBrand(new SuperAdminController.BrandUpsertDto
             {
                 BrandKey = "valid-key"
             });
             if (GetStatusCode(missingName) != 400) throw new Exception($"Expected 400 for missing brandName, got {GetStatusCode(missingName)}");
 
-            var invalidKey = await controller.CreateBrand(new SuperAdminController.BrandDto
+            var invalidKey = await controller.CreateBrand(new SuperAdminController.BrandUpsertDto
             {
                 BrandName = "Coastal Spice",
                 BrandKey = "Invalid Key!!"
             });
             if (GetStatusCode(invalidKey) != 400) throw new Exception($"Expected 400 for invalid brandKey, got {GetStatusCode(invalidKey)}");
 
-            var unsafeLogo = await controller.CreateBrand(new SuperAdminController.BrandDto
+            var unsafeLogo = await controller.CreateBrand(new SuperAdminController.BrandUpsertDto
             {
                 BrandName = "Coastal Spice",
                 BrandKey = "coastal-spice",
@@ -200,7 +200,7 @@ public static class Phase377MultiBrandTests
             });
             if (GetStatusCode(unsafeLogo) != 400) throw new Exception($"Expected 400 for unsafe logoUrl, got {GetStatusCode(unsafeLogo)}");
 
-            var badEmail = await controller.CreateBrand(new SuperAdminController.BrandDto
+            var badEmail = await controller.CreateBrand(new SuperAdminController.BrandUpsertDto
             {
                 BrandName = "Coastal Spice",
                 BrandKey = "coastal-spice",
@@ -208,7 +208,7 @@ public static class Phase377MultiBrandTests
             });
             if (GetStatusCode(badEmail) != 400) throw new Exception($"Expected 400 for invalid email, got {GetStatusCode(badEmail)}");
 
-            var badStatus = await controller.CreateBrand(new SuperAdminController.BrandDto
+            var badStatus = await controller.CreateBrand(new SuperAdminController.BrandUpsertDto
             {
                 BrandName = "Coastal Spice",
                 BrandKey = "coastal-spice",
@@ -219,7 +219,7 @@ public static class Phase377MultiBrandTests
 
         await RunTest("Invalid tenant/restaurant IDs and cross-tenant associations are rejected with 400", async () =>
         {
-            var missingOrg = await controller.CreateBrand(new SuperAdminController.BrandDto
+            var missingOrg = await controller.CreateBrand(new SuperAdminController.BrandUpsertDto
             {
                 BrandName = "Ghost Brand",
                 BrandKey = "ghost-brand",
@@ -227,7 +227,7 @@ public static class Phase377MultiBrandTests
             });
             if (GetStatusCode(missingOrg) != 400) throw new Exception($"Expected 400 for missing org, got {GetStatusCode(missingOrg)}");
 
-            var deletedOrgAttempt = await controller.CreateBrand(new SuperAdminController.BrandDto
+            var deletedOrgAttempt = await controller.CreateBrand(new SuperAdminController.BrandUpsertDto
             {
                 BrandName = "Archived Brand",
                 BrandKey = "archived-brand",
@@ -235,7 +235,7 @@ public static class Phase377MultiBrandTests
             });
             if (GetStatusCode(deletedOrgAttempt) != 400) throw new Exception($"Expected 400 for deleted org, got {GetStatusCode(deletedOrgAttempt)}");
 
-            var missingRest = await controller.CreateBrand(new SuperAdminController.BrandDto
+            var missingRest = await controller.CreateBrand(new SuperAdminController.BrandUpsertDto
             {
                 BrandName = "Ghost Rest Brand",
                 BrandKey = "ghost-rest-brand",
@@ -244,7 +244,7 @@ public static class Phase377MultiBrandTests
             });
             if (GetStatusCode(missingRest) != 400) throw new Exception($"Expected 400 for missing restaurant, got {GetStatusCode(missingRest)}");
 
-            var deletedRestAttempt = await controller.CreateBrand(new SuperAdminController.BrandDto
+            var deletedRestAttempt = await controller.CreateBrand(new SuperAdminController.BrandUpsertDto
             {
                 BrandName = "Deleted Rest Brand",
                 BrandKey = "deleted-rest-brand",
@@ -254,7 +254,7 @@ public static class Phase377MultiBrandTests
             if (GetStatusCode(deletedRestAttempt) != 400) throw new Exception($"Expected 400 for deleted restaurant, got {GetStatusCode(deletedRestAttempt)}");
 
             // Cross-tenant mismatch: Org 1 + Restaurant 20 (belongs to Org 2)
-            var crossTenant = await controller.CreateBrand(new SuperAdminController.BrandDto
+            var crossTenant = await controller.CreateBrand(new SuperAdminController.BrandUpsertDto
             {
                 BrandName = "Cross Tenant Brand",
                 BrandKey = "cross-tenant-brand",
@@ -264,7 +264,7 @@ public static class Phase377MultiBrandTests
             if (GetStatusCode(crossTenant) != 400) throw new Exception($"Expected 400 for cross-tenant association, got {GetStatusCode(crossTenant)}");
 
             // Implicit multi-tenant restaurants without explicit organizationIds
-            var implicitCrossTenant = await controller.CreateBrand(new SuperAdminController.BrandDto
+            var implicitCrossTenant = await controller.CreateBrand(new SuperAdminController.BrandUpsertDto
             {
                 BrandName = "Implicit Cross Brand",
                 BrandKey = "implicit-cross-brand",
@@ -275,7 +275,7 @@ public static class Phase377MultiBrandTests
 
         await RunTest("Brand creation succeeds with valid tenant and multiple restaurants and rejects duplicate brand key", async () =>
         {
-            var createRes = await controller.CreateBrand(new SuperAdminController.BrandDto
+            var createRes = await controller.CreateBrand(new SuperAdminController.BrandUpsertDto
             {
                 BrandName = "Coastal Spice Signature",
                 BrandKey = "Coastal-Spice",
@@ -299,7 +299,7 @@ public static class Phase377MultiBrandTests
             if (data.GetProperty("restaurantCount").GetInt32() != 2)
                 throw new Exception("Expected 2 linked restaurants.");
 
-            var dupRes = await controller.CreateBrand(new SuperAdminController.BrandDto
+            var dupRes = await controller.CreateBrand(new SuperAdminController.BrandUpsertDto
             {
                 BrandName = "Another Coastal",
                 BrandKey = "coastal-spice",
@@ -318,11 +318,11 @@ public static class Phase377MultiBrandTests
                 if (arr.GetArrayLength() != 1) throw new Exception($"Expected 1 filtered brand, got {arr.GetArrayLength()}");
             }
 
-            var getRes = await controller.GetBrand(createdBrandId);
-            if (GetStatusCode(getRes) != 200) throw new Exception($"Expected 200 on GetBrand, got {GetStatusCode(getRes)}");
+            var getRes = await controller.GetBrandById(createdBrandId);
+            if (GetStatusCode(getRes) != 200) throw new Exception($"Expected 200 on GetBrandById, got {GetStatusCode(getRes)}");
 
             // Create second brand to verify duplicate key rejection on update
-            var secondCreate = await controller.CreateBrand(new SuperAdminController.BrandDto
+            var secondCreate = await controller.CreateBrand(new SuperAdminController.BrandUpsertDto
             {
                 BrandName = "Urban Wok Brand",
                 BrandKey = "urban-wok-brand",
@@ -331,20 +331,20 @@ public static class Phase377MultiBrandTests
             });
             if (GetStatusCode(secondCreate) != 201) throw new Exception("Failed to create second brand.");
 
-            var dupKeyOnUpdate = await controller.UpdateBrand(createdBrandId, new SuperAdminController.BrandDto
+            var dupKeyOnUpdate = await controller.UpdateBrand(createdBrandId, new SuperAdminController.BrandUpsertDto
             {
                 BrandKey = "urban-wok-brand"
             });
             if (GetStatusCode(dupKeyOnUpdate) != 409) throw new Exception($"Expected 409 on duplicate key update, got {GetStatusCode(dupKeyOnUpdate)}");
 
             // Attempt to change OrganizationId to 2 without updating restaurants (still linked to rest 10, 11 in Org 1) -> rejected
-            var crossUpdate = await controller.UpdateBrand(createdBrandId, new SuperAdminController.BrandDto
+            var crossUpdate = await controller.UpdateBrand(createdBrandId, new SuperAdminController.BrandUpsertDto
             {
                 OrganizationId = 2
             });
             if (GetStatusCode(crossUpdate) != 400) throw new Exception($"Expected 400 when switching tenant while keeping Org 1 restaurants, got {GetStatusCode(crossUpdate)}");
 
-            var okUpdate = await controller.UpdateBrand(createdBrandId, new SuperAdminController.BrandDto
+            var okUpdate = await controller.UpdateBrand(createdBrandId, new SuperAdminController.BrandUpsertDto
             {
                 BrandName = "Coastal Spice Heritage",
                 Description = "Updated heritage dining brand",
@@ -365,13 +365,13 @@ public static class Phase377MultiBrandTests
 
         await RunTest("Activate/deactivate updates brand status and rejects invalid status", async () =>
         {
-            var badStatus = await controller.SetBrandStatus(createdBrandId, new SuperAdminController.PlanStatusDto
+            var badStatus = await controller.SetBrandStatus(createdBrandId, new SuperAdminController.BrandStatusDto
             {
                 Status = "Deleted"
             });
             if (GetStatusCode(badStatus) != 400) throw new Exception($"Expected 400 on invalid status, got {GetStatusCode(badStatus)}");
 
-            var deactivate = await controller.SetBrandStatus(createdBrandId, new SuperAdminController.PlanStatusDto
+            var deactivate = await controller.SetBrandStatus(createdBrandId, new SuperAdminController.BrandStatusDto
             {
                 Status = "Inactive",
                 Reason = "Seasonal pause"
@@ -383,7 +383,7 @@ public static class Phase377MultiBrandTests
                     throw new Exception("Expected status Inactive.");
             }
 
-            var activate = await controller.SetBrandStatus(createdBrandId, new SuperAdminController.PlanStatusDto
+            var activate = await controller.SetBrandStatus(createdBrandId, new SuperAdminController.BrandStatusDto
             {
                 Status = "Active",
                 Reason = "Reopened"
@@ -398,13 +398,13 @@ public static class Phase377MultiBrandTests
 
         await RunTest("Missing brand returns 404 across get, update, and status endpoints", async () =>
         {
-            var get404 = await controller.GetBrand(999999);
-            if (GetStatusCode(get404) != 404) throw new Exception($"Expected 404 on GetBrand, got {GetStatusCode(get404)}");
+            var get404 = await controller.GetBrandById(999999);
+            if (GetStatusCode(get404) != 404) throw new Exception($"Expected 404 on GetBrandById, got {GetStatusCode(get404)}");
 
-            var put404 = await controller.UpdateBrand(999999, new SuperAdminController.BrandDto { BrandName = "Missing" });
+            var put404 = await controller.UpdateBrand(999999, new SuperAdminController.BrandUpsertDto { BrandName = "Missing" });
             if (GetStatusCode(put404) != 404) throw new Exception($"Expected 404 on UpdateBrand, got {GetStatusCode(put404)}");
 
-            var patch404 = await controller.SetBrandStatus(999999, new SuperAdminController.PlanStatusDto { Status = "Inactive" });
+            var patch404 = await controller.SetBrandStatus(999999, new SuperAdminController.BrandStatusDto { Status = "Inactive" });
             if (GetStatusCode(patch404) != 404) throw new Exception($"Expected 404 on SetBrandStatus, got {GetStatusCode(patch404)}");
         });
 
@@ -417,7 +417,7 @@ public static class Phase377MultiBrandTests
             var brandMethods = new[]
             {
                 nameof(SuperAdminController.GetBrands),
-                nameof(SuperAdminController.GetBrand),
+                nameof(SuperAdminController.GetBrandById),
                 nameof(SuperAdminController.CreateBrand),
                 nameof(SuperAdminController.UpdateBrand),
                 nameof(SuperAdminController.SetBrandStatus),

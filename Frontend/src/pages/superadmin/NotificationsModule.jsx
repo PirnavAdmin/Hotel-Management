@@ -11,7 +11,9 @@ import {
   apiGetTenants,
   apiMarkAllNotificationsRead,
   apiMarkNotificationRead,
+  createSuperAdminNotificationConnection,
 } from "../../api/superAdminApi";
+import { getSession, isAllowedForRoute } from "../../utils/auth";
 import SaDateRangeFilter from "../../components/superadmin/SaDateRangeFilter";
 import { toLocalYmd } from "../../utils/superAdminExport";
 import {
@@ -102,6 +104,64 @@ function validateCreateForm(form) {
   return errors;
 }
 
+const EMPTY_REALTIME_PATCH = {
+  inserted: [],
+  patchedById: {},
+  unreadDelta: 0,
+  markAllReadUnreadCount: null,
+};
+
+function matchesCurrentNotificationFilters(item, filters) {
+  if (!item) return false;
+  const st = String(item.status || "Unread");
+  if (filters.statusFilter === "active" && st.toLowerCase() === "archived") return false;
+  if (
+    filters.statusFilter !== "all" &&
+    filters.statusFilter !== "active" &&
+    st.toLowerCase() !== String(filters.statusFilter).toLowerCase()
+  ) {
+    return false;
+  }
+  if (
+    filters.severityFilter !== "all" &&
+    String(item.severity || "").toUpperCase() !== String(filters.severityFilter).toUpperCase()
+  ) {
+    return false;
+  }
+  if (
+    filters.inboxCategoryFilter !== "all" &&
+    String(item.category || "").toLowerCase() !== String(filters.inboxCategoryFilter).toLowerCase()
+  ) {
+    return false;
+  }
+  if (
+    filters.scopeFilter !== "all" &&
+    String(item.scope || "").toLowerCase() !== String(filters.scopeFilter).toLowerCase()
+  ) {
+    return false;
+  }
+  if (
+    filters.scopeFilter !== "Platform" &&
+    filters.orgFilter !== "all" &&
+    String(item.organizationId ?? "") !== String(filters.orgFilter)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function getRealtimeBadgeMeta(status) {
+  switch (status) {
+    case "connected":
+      return { label: "Live Push: Connected", className: "sa-badge-active" };
+    case "reconnecting":
+    case "connecting":
+      return { label: "Live Push: Reconnecting...", className: "sa-badge-pending" };
+    default:
+      return { label: "Live Push: Offline (API Fallback)", className: "sa-badge-neutral" };
+  }
+}
+
 export default function NotificationsModule({ onNavigateModule }) {
   const [sectionTab, setSectionTab] = useState("all");
 
@@ -119,6 +179,14 @@ export default function NotificationsModule({ onNavigateModule }) {
   // Notification inbox state
   const [inboxState, setInboxState] = useState({ loading: true, res: null });
   const [tenantsList, setTenantsList] = useState([]);
+  const [realtimeStatus, setRealtimeStatus] = useState("disconnected");
+  const [realtimePatch, setRealtimePatch] = useState(EMPTY_REALTIME_PATCH);
+  const [liveToast, setLiveToast] = useState(null);
+
+  const realtimeConnRef = useRef(null);
+  const seenEventIdsRef = useRef(new Set());
+  const loadInboxRef = useRef(null);
+  const filterSnapshotRef = useRef({});
 
   // Live operational alerts state (preserved)
   const [alertsState, setAlertsState] = useState({
@@ -157,6 +225,9 @@ export default function NotificationsModule({ onNavigateModule }) {
       pageSize,
     });
     setInboxState({ loading: false, res });
+    if (res?.success) {
+      setRealtimePatch(EMPTY_REALTIME_PATCH);
+    }
   }, [
     statusFilter,
     severityFilter,
@@ -196,8 +267,219 @@ export default function NotificationsModule({ onNavigateModule }) {
   }, [loadInbox, loadOperationalAlerts]);
 
   useEffect(() => {
+    loadInboxRef.current = loadInbox;
+    filterSnapshotRef.current = {
+      statusFilter,
+      severityFilter,
+      inboxCategoryFilter,
+      scopeFilter,
+      orgFilter,
+      searchQuery,
+      fromDate: dateRange.startDate,
+      toDate: dateRange.endDate,
+      page,
+    };
+  }, [
+    loadInbox,
+    statusFilter,
+    severityFilter,
+    inboxCategoryFilter,
+    scopeFilter,
+    orgFilter,
+    searchQuery,
+    dateRange.startDate,
+    dateRange.endDate,
+    page,
+  ]);
+
+  useEffect(() => {
     loadInbox();
   }, [loadInbox]);
+
+  const recordSeenEventId = useCallback((eventId) => {
+    if (!eventId) return true;
+    const seen = seenEventIdsRef.current;
+    if (seen.has(eventId)) return false;
+    if (seen.size >= 250) {
+      const oldestKey = seen.values().next().value;
+      if (oldestKey !== undefined) seen.delete(oldestKey);
+    }
+    seen.add(eventId);
+    return true;
+  }, []);
+
+  const handleRealtimeEvent = useCallback(
+    (eventName, payload) => {
+      if (!payload || eventName === "Connected") return;
+      if (!recordSeenEventId(payload.eventId)) {
+        return;
+      }
+
+      if (eventName === "NotificationsAllRead") {
+        setRealtimePatch((prev) => ({
+          ...prev,
+          unreadDelta: 0,
+          markAllReadUnreadCount:
+            payload.unreadCount !== undefined ? Number(payload.unreadCount) : 0,
+        }));
+        loadInboxRef.current?.();
+        return;
+      }
+
+      const incoming = payload.notification;
+      const incomingId = incoming?.notificationId ?? incoming?.id;
+      if (!incoming || !incomingId) return;
+
+      if (eventName === "NotificationCreated") {
+        const filters = filterSnapshotRef.current;
+        const canPrependDirectly =
+          filters.page === 1 &&
+          !String(filters.searchQuery || "").trim() &&
+          !filters.fromDate &&
+          !filters.toDate &&
+          matchesCurrentNotificationFilters(incoming, filters);
+
+        setRealtimePatch((prev) => {
+          const alreadyInserted = prev.inserted.some(
+            (n) => (n.notificationId ?? n.id) === incomingId
+          );
+          const alreadyPatched = Boolean(prev.patchedById[incomingId]);
+          const shouldIncrementUnread =
+            String(incoming.status || "").toLowerCase() === "unread" &&
+            !alreadyInserted &&
+            !alreadyPatched;
+
+          return {
+            ...prev,
+            unreadDelta: prev.unreadDelta + (shouldIncrementUnread ? 1 : 0),
+            markAllReadUnreadCount: null,
+            inserted:
+              canPrependDirectly && !alreadyInserted
+                ? [incoming, ...prev.inserted]
+                : prev.inserted,
+          };
+        });
+
+        setLiveToast({
+          id: incomingId,
+          severity: incoming.severity || "INFO",
+          title: incoming.title || "New platform notification",
+        });
+
+        if (!canPrependDirectly) {
+          loadInboxRef.current?.();
+        }
+        return;
+      }
+
+      if (eventName === "NotificationRead" || eventName === "NotificationArchived") {
+        setRealtimePatch((prev) => {
+          const existingPatched = prev.patchedById[incomingId];
+          const wasUnreadInBase =
+            !existingPatched ||
+            String(existingPatched.status || "").toLowerCase() === "unread";
+          const nextDelta =
+            wasUnreadInBase && String(incoming.status || "").toLowerCase() !== "unread"
+              ? prev.unreadDelta - 1
+              : prev.unreadDelta;
+
+          return {
+            ...prev,
+            unreadDelta: nextDelta,
+            markAllReadUnreadCount: null,
+            inserted: prev.inserted.map((n) =>
+              (n.notificationId ?? n.id) === incomingId ? { ...n, ...incoming } : n
+            ),
+            patchedById: {
+              ...prev.patchedById,
+              [incomingId]: incoming,
+            },
+          };
+        });
+
+        setSelectedNotification((curr) =>
+          curr && (curr.notificationId ?? curr.id) === incomingId
+            ? { ...curr, ...incoming }
+            : curr
+        );
+
+        const stFilter = String(filterSnapshotRef.current.statusFilter || "");
+        if (stFilter === "Unread" || (eventName === "NotificationArchived" && stFilter === "active")) {
+          loadInboxRef.current?.();
+        }
+      }
+    },
+    [recordSeenEventId]
+  );
+
+  useEffect(() => {
+    const readValidToken = () => {
+      if (typeof window === "undefined") return "";
+      const token = String(localStorage.getItem("avsr_jwt_token") || "").trim();
+      const session = getSession();
+      if (!token || !isAllowedForRoute(session, "/super-admin")) return "";
+      return token;
+    };
+
+    const startOrRestartConnection = () => {
+      const token = readValidToken();
+      if (!token) {
+        if (realtimeConnRef.current) {
+          realtimeConnRef.current.stop();
+          realtimeConnRef.current = null;
+        }
+        return;
+      }
+
+      if (realtimeConnRef.current) {
+        return;
+      }
+
+      const client = createSuperAdminNotificationConnection({
+        getAccessToken: readValidToken,
+        onEvent: handleRealtimeEvent,
+        onStatusChange: (status) => setRealtimeStatus(status),
+        onReconnected: () => {
+          loadInboxRef.current?.();
+        },
+      });
+      realtimeConnRef.current = client;
+      client.start();
+    };
+
+    startOrRestartConnection();
+
+    const handleAuthOrStorageChange = () => {
+      const token = readValidToken();
+      if (!token && realtimeConnRef.current) {
+        realtimeConnRef.current.stop();
+        realtimeConnRef.current = null;
+      } else if (token && !realtimeConnRef.current) {
+        startOrRestartConnection();
+      }
+    };
+
+    window.addEventListener("avsr-auth-changed", handleAuthOrStorageChange);
+    window.addEventListener("storage", handleAuthOrStorageChange);
+
+    return () => {
+      window.removeEventListener("avsr-auth-changed", handleAuthOrStorageChange);
+      window.removeEventListener("storage", handleAuthOrStorageChange);
+      if (realtimeConnRef.current) {
+        realtimeConnRef.current.stop();
+        realtimeConnRef.current = null;
+      }
+    };
+  }, [handleRealtimeEvent]);
+
+  // Graceful periodic API fallback ONLY while SignalR live push is offline/reconnecting.
+  useEffect(() => {
+    if (realtimeStatus === "connected") return undefined;
+    const timer = window.setInterval(() => {
+      loadInboxRef.current?.();
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, [realtimeStatus]);
 
   useEffect(() => {
     loadOperationalAlerts();
@@ -205,12 +487,54 @@ export default function NotificationsModule({ onNavigateModule }) {
 
   const inboxData = inboxState.res?.success ? inboxState.res.data : null;
   const notifications = useMemo(() => {
-    if (!inboxData) return [];
-    return Array.isArray(inboxData.items) ? inboxData.items : Array.isArray(inboxData) ? inboxData : [];
-  }, [inboxData]);
+    const baseItems = inboxData
+      ? Array.isArray(inboxData.items)
+        ? inboxData.items
+        : Array.isArray(inboxData)
+          ? inboxData
+          : []
+      : [];
 
-  const totalCount = Number(inboxData?.totalCount ?? notifications.length ?? 0);
-  const unreadCount = inboxData && inboxData.unreadCount !== undefined ? Number(inboxData.unreadCount) : null;
+    const patchedBase = baseItems.map((item) => {
+      const id = item.notificationId ?? item.id;
+      const patch = realtimePatch.patchedById[id];
+      return patch ? { ...item, ...patch } : item;
+    });
+
+    const baseIds = new Set(patchedBase.map((n) => n.notificationId ?? n.id));
+    const uniqueInserted = realtimePatch.inserted.filter(
+      (n) => !baseIds.has(n.notificationId ?? n.id)
+    );
+
+    const combined = [...uniqueInserted, ...patchedBase];
+    return combined.filter((item) =>
+      matchesCurrentNotificationFilters(item, {
+        statusFilter,
+        severityFilter,
+        inboxCategoryFilter,
+        scopeFilter,
+        orgFilter,
+      })
+    );
+  }, [
+    inboxData,
+    realtimePatch,
+    statusFilter,
+    severityFilter,
+    inboxCategoryFilter,
+    scopeFilter,
+    orgFilter,
+  ]);
+
+  const totalCount = Number(inboxData?.totalCount ?? notifications.length ?? 0) + realtimePatch.inserted.length;
+  const apiUnreadCount =
+    inboxData && inboxData.unreadCount !== undefined ? Number(inboxData.unreadCount) : null;
+  const unreadCount =
+    realtimePatch.markAllReadUnreadCount !== null
+      ? realtimePatch.markAllReadUnreadCount
+      : apiUnreadCount !== null
+        ? Math.max(0, apiUnreadCount + realtimePatch.unreadDelta)
+        : null;
   const totalPages = Math.max(1, Number(inboxData?.totalPages ?? Math.ceil(totalCount / pageSize)));
 
   useEffect(() => {
@@ -462,13 +786,34 @@ export default function NotificationsModule({ onNavigateModule }) {
 
   const showSection = (key) => sectionTab === "all" || sectionTab === key;
 
+  const handleReconnectLive = () => {
+    if (realtimeConnRef.current) {
+      realtimeConnRef.current.start();
+    }
+    loadInbox();
+  };
+
+  const realtimeBadge = getRealtimeBadgeMeta(realtimeStatus);
+
   return (
     <div style={{ display: "grid", gap: 18 }}>
       <SaModuleHeader
         title="Notifications & Platform Alerts"
-        subtitle="Persistent Super Admin notification inbox plus live operational alerts from Registrations, Subscriptions, Billing, and Audit/System Health."
+        subtitle="Persistent Super Admin notification inbox plus real-time SignalR push updates and live operational alerts."
         actions={
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <span className={`sa-badge ${realtimeBadge.className}`} role="status" aria-live="polite">
+              {realtimeBadge.label}
+            </span>
+            {realtimeStatus !== "connected" && (
+              <button
+                type="button"
+                className="sa-btn sa-btn-secondary"
+                onClick={handleReconnectLive}
+              >
+                Reconnect Live
+              </button>
+            )}
             <button
               type="button"
               className="sa-btn sa-btn-secondary"
@@ -491,6 +836,26 @@ export default function NotificationsModule({ onNavigateModule }) {
           </div>
         }
       />
+
+      {liveToast && (
+        <div
+          className="sa-banner sa-banner-info"
+          role="status"
+          style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}
+        >
+          <span>
+            Real-time notification arrived: <strong>[{liveToast.severity}]</strong> {liveToast.title}
+          </span>
+          <button
+            type="button"
+            className="sa-btn sa-btn-secondary"
+            style={{ padding: "3px 8px", fontSize: 12 }}
+            onClick={() => setLiveToast(null)}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {actionBanner && (
         <div

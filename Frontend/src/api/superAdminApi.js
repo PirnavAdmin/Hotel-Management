@@ -1,4 +1,5 @@
-import { apiClient, apiUrl } from "./apiConfig";
+import { HubConnectionBuilder, LogLevel } from "@microsoft/signalr";
+import { apiClient, apiUrl, getActiveApiBase } from "./apiConfig";
 import { apiGetUsers, apiCreateUser, apiUpdateUser, apiUpdateUserPassword } from "./userApi";
 import { apiGetRoles, apiCreateRole } from "./roleApi";
 import { apiGetAuditLogs } from "./auditApi";
@@ -486,4 +487,162 @@ export async function apiUnlockUserAccount(userId, payload = {}, params = {}) {
     body: JSON.stringify(payload),
   });
   return wrapSuperAdminResponse(res, endpoint, "unlock locked user account");
+}
+
+// ---------------------------------------------------------------------------
+// 17. Super Admin Notification SignalR Client (Phase 3.95)
+// ---------------------------------------------------------------------------
+export const SUPER_ADMIN_NOTIFICATION_HUB_PATH = "/hubs/super-admin-notifications";
+export const SUPER_ADMIN_NOTIFICATION_EVENTS = [
+  "Connected",
+  "NotificationCreated",
+  "NotificationRead",
+  "NotificationArchived",
+  "NotificationsAllRead",
+];
+
+export function getSuperAdminNotificationHubUrl() {
+  const base = String(getActiveApiBase() || "").trim().replace(/\/$/, "");
+  return `${base}${SUPER_ADMIN_NOTIFICATION_HUB_PATH}`;
+}
+
+export function createSuperAdminNotificationConnection({
+  getAccessToken,
+  onEvent,
+  onStatusChange,
+  onReconnected,
+} = {}) {
+  let connection = null;
+  let stopped = false;
+  let retryTimer = null;
+  let retryAttempt = 0;
+  let currentStatus = "disconnected";
+
+  const setStatus = (nextStatus) => {
+    if (currentStatus === nextStatus) return;
+    currentStatus = nextStatus;
+    onStatusChange?.(nextStatus);
+  };
+
+  const clearRetry = () => {
+    if (retryTimer && typeof window !== "undefined") {
+      window.clearTimeout(retryTimer);
+    }
+    retryTimer = null;
+  };
+
+  const scheduleRetry = () => {
+    if (stopped || typeof window === "undefined") return;
+    clearRetry();
+    const delayMs = Math.min(30000, 2000 * Math.max(1, 2 ** Math.min(retryAttempt, 4)));
+    retryAttempt += 1;
+    setStatus("reconnecting");
+    retryTimer = window.setTimeout(() => {
+      retryTimer = null;
+      if (!stopped) {
+        start();
+      }
+    }, delayMs);
+  };
+
+  async function start() {
+    if (stopped) return;
+    const token = typeof getAccessToken === "function" ? String(getAccessToken() || "").trim() : "";
+    if (!token) {
+      setStatus("disconnected");
+      return;
+    }
+
+    if (connection) {
+      return;
+    }
+
+    clearRetry();
+    setStatus("connecting");
+
+    const conn = new HubConnectionBuilder()
+      .withUrl(getSuperAdminNotificationHubUrl(), {
+        accessTokenFactory: () => (typeof getAccessToken === "function" ? String(getAccessToken() || "").trim() : ""),
+      })
+      .withAutomaticReconnect([0, 2000, 5000, 10000, 30000])
+      .configureLogging(import.meta.env.DEV ? LogLevel.Warning : LogLevel.Error)
+      .build();
+
+    connection = conn;
+
+    SUPER_ADMIN_NOTIFICATION_EVENTS.forEach((eventName) => {
+      conn.on(eventName, (payload) => {
+        if (stopped || connection !== conn) return;
+        onEvent?.(eventName, payload);
+      });
+    });
+
+    conn.onreconnecting(() => {
+      if (stopped || connection !== conn) return;
+      setStatus("reconnecting");
+    });
+
+    conn.onreconnected(() => {
+      if (stopped || connection !== conn) return;
+      retryAttempt = 0;
+      setStatus("connected");
+      onReconnected?.();
+    });
+
+    conn.onclose(() => {
+      if (connection !== conn) return;
+      connection = null;
+      if (stopped) {
+        setStatus("disconnected");
+        return;
+      }
+      scheduleRetry();
+    });
+
+    try {
+      await conn.start();
+      if (stopped) {
+        await conn.stop().catch(() => {});
+        if (connection === conn) connection = null;
+        setStatus("disconnected");
+        return;
+      }
+      retryAttempt = 0;
+      setStatus("connected");
+    } catch {
+      if (connection === conn) connection = null;
+      try {
+        await conn.stop();
+      } catch {
+        // Ignore cleanup errors on failed start attempt.
+      }
+      if (!stopped) {
+        scheduleRetry();
+      } else {
+        setStatus("disconnected");
+      }
+    }
+  }
+
+  async function stop() {
+    stopped = true;
+    clearRetry();
+    const conn = connection;
+    connection = null;
+    setStatus("disconnected");
+    if (conn) {
+      SUPER_ADMIN_NOTIFICATION_EVENTS.forEach((eventName) => conn.off(eventName));
+      try {
+        await conn.stop();
+      } catch {
+        // Ignore stop cleanup errors on teardown.
+      }
+    }
+  }
+
+  return {
+    start,
+    stop,
+    getStatus: () => currentStatus,
+  };
 }

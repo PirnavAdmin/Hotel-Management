@@ -83,6 +83,13 @@ if (args.Length > 0 && args.Contains("--run-phase393-tests"))
     return;
 }
 
+if (args.Length > 0 && args.Contains("--run-phase395-tests"))
+{
+    var exitCode = await Phase395RealtimeNotificationsTests.RunAsync(args);
+    Environment.Exit(exitCode);
+    return;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Respect URLs configured via launchSettings.json, ASPNETCORE_URLS (e.g. Docker), or --urls;
@@ -475,6 +482,7 @@ builder.Services.AddScoped<AccountingService>();
 builder.Services.AddSingleton<ISseBroadcaster, SseBroadcaster>();
 builder.Services.AddSingleton<ITableLockService, TableLockService>();
 builder.Services.AddSingleton<IRealtimeSyncService, RealtimeSyncService>();
+builder.Services.AddSingleton<ISuperAdminNotificationPublisher, SuperAdminNotificationRealtimeService>();
 builder.Services.AddSignalR();
 
 // ============================================================
@@ -685,6 +693,6 @@ app.MapGet("/", (HttpContext context) =>
 
 app.MapControllers();
 app.MapHub<HMS.Hubs.PosHub>("/hubs/pos");
-app.MapHub<HMS.Hubs.SuperAdminNotificationHub>("/hubs/superadmin-notifications");
+app.MapHub<HMS.Hubs.SuperAdminNotificationHub>("/hubs/super-admin-notifications");
 
 app.Run();
