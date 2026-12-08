@@ -685,5 +685,6 @@ app.MapGet("/", (HttpContext context) =>
 
 app.MapControllers();
 app.MapHub<HMS.Hubs.PosHub>("/hubs/pos");
+app.MapHub<HMS.Hubs.SuperAdminNotificationHub>("/hubs/superadmin-notifications");
 
 app.Run();

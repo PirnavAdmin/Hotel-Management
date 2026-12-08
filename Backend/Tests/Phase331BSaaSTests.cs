@@ -504,7 +504,7 @@ public static class Phase331BSaaSTests
             var plansListRes = await superAdminController.GetPlans(includeInactive: true, status: null);
             if (GetStatusCode(plansListRes) != 200) throw new Exception("GetPlans failed.");
 
-            var dupCreate = await superAdminController.CreatePlan(new SuperAdminController.SubscriptionPlanUpsertDto
+            var dupCreate = await superAdminController.CreatePlan(new SuperAdminController.SubscriptionPlanDto
             {
                 PlanKey = "growth-multi",
                 PlanName = "Duplicate Plan",
@@ -514,7 +514,7 @@ public static class Phase331BSaaSTests
             });
             if (GetStatusCode(dupCreate) != 409) throw new Exception($"Expected 409 on duplicate planKey, got {GetStatusCode(dupCreate)}.");
 
-            var createPlan = await superAdminController.CreatePlan(new SuperAdminController.SubscriptionPlanUpsertDto
+            var createPlan = await superAdminController.CreatePlan(new SuperAdminController.SubscriptionPlanDto
             {
                 PlanKey = "cloud-kitchen-pro",
                 PlanName = "Cloud Kitchen Pro",
@@ -534,7 +534,7 @@ public static class Phase331BSaaSTests
 
             // Update existing growth-multi catalog price and verify already-assigned tenant subscription retains prior price
             var existingTenantSubBefore = await db.TenantSubscriptions.AsNoTracking().FirstAsync(s => s.OrganizationId == provisionedOrgId);
-            var updateGrowth = await superAdminController.UpdatePlan(2, new SuperAdminController.SubscriptionPlanUpsertDto
+            var updateGrowth = await superAdminController.UpdatePlan(2, new SuperAdminController.SubscriptionPlanDto
             {
                 MonthlyPriceInr = 5499m
             });
@@ -545,7 +545,7 @@ public static class Phase331BSaaSTests
                 throw new Exception("Updating catalog plan silently overwrote existing tenant subscription.");
 
             // Deactivate newly created plan and ensure assignment rejects inactive plan
-            var deactivate = await superAdminController.SetPlanStatus(createdPlanEntity.SubscriptionPlanId, new SuperAdminController.SubscriptionPlanStatusDto
+            var deactivate = await superAdminController.SetPlanStatus(createdPlanEntity.SubscriptionPlanId, new SuperAdminController.PlanStatusDto
             {
                 IsActive = false
             });
@@ -560,7 +560,7 @@ public static class Phase331BSaaSTests
 
         await RunTest("CustomPricingQuote calculates authoritatively server-side, persists status, and enforces tenant check on conversion", async () =>
         {
-            var badAddon = await superAdminController.CreateCustomPricingQuote(new SuperAdminController.CustomPricingUpsertDto
+            var badAddon = await superAdminController.CreateCustomPricing(new SuperAdminController.CustomPricingDto
             {
                 OrganizationId = provisionedOrgId,
                 BranchCount = 3,
@@ -570,7 +570,7 @@ public static class Phase331BSaaSTests
             });
             if (GetStatusCode(badAddon) != 400) throw new Exception($"Expected 400 on unknown add-on, got {GetStatusCode(badAddon)}.");
 
-            var createQuote = await superAdminController.CreateCustomPricingQuote(new SuperAdminController.CustomPricingUpsertDto
+            var createQuote = await superAdminController.CreateCustomPricing(new SuperAdminController.CustomPricingDto
             {
                 OrganizationId = provisionedOrgId,
                 BasePlanId = 3,
@@ -587,12 +587,12 @@ public static class Phase331BSaaSTests
             if (quoteEntity.MonthlyPriceInr != 4477.60m || quoteEntity.AnnualPriceInr != 53731.20m)
                 throw new Exception($"Unexpected authoritative quote calculation: Monthly={quoteEntity.MonthlyPriceInr}, Annual={quoteEntity.AnnualPriceInr}");
 
-            var approveQuote = await superAdminController.SetCustomPricingQuoteStatus(quoteEntity.CustomPricingQuoteId, new SuperAdminController.CustomPricingStatusDto
+            var approveQuote = await superAdminController.SetCustomPricingStatus(quoteEntity.CustomPricingQuoteId, new SuperAdminController.PlanStatusDto
             {
                 Status = "Approved",
                 Notes = "Signed by founder"
             });
-            if (GetStatusCode(approveQuote) != 200) throw new Exception("SetCustomPricingQuoteStatus failed.");
+            if (GetStatusCode(approveQuote) != 200) throw new Exception("SetCustomPricingStatus failed.");
 
             var otherOrg = new Organization { OrganizationId = 9991, Name = "Other Org", Slug = "other-org-quote", Status = "Active" };
             var otherSub = new TenantSubscription { TenantSubscriptionId = 9991, OrganizationId = 9991, PlanKey = "single-outlet", PlanName = "Single Outlet" };
