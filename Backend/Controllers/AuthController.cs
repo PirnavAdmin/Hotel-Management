@@ -21,19 +21,22 @@ public class AuthController : ControllerBase
     private readonly CustomerAuthService _customerAuthService;
     private readonly ILogger<AuthController> _logger;
     private readonly AppDbContext? _dbContext;
+    private readonly ISuperAdminNotificationPublisher? _notificationPublisher;
 
     public AuthController(
         AuthService authService,
         LoginManagementService loginManagementService,
         CustomerAuthService customerAuthService,
         ILogger<AuthController> logger,
-        AppDbContext? dbContext = null)
+        AppDbContext? dbContext = null,
+        ISuperAdminNotificationPublisher? notificationPublisher = null)
     {
         _authService = authService;
         _loginManagementService = loginManagementService;
         _customerAuthService = customerAuthService;
         _logger = logger;
         _dbContext = dbContext;
+        _notificationPublisher = notificationPublisher;
     }
 
     // ============================================================
@@ -217,12 +220,23 @@ public class AuthController : ControllerBase
 
             if (!string.IsNullOrWhiteSpace(sid))
             {
-                await SessionSecurityService.RevokeSessionByKeyAsync(
+                bool revoked = await SessionSecurityService.RevokeSessionByKeyAsync(
                     _dbContext,
                     sid,
                     userId,
                     userId,
                     "User logout");
+                if (revoked && _notificationPublisher != null)
+                {
+                    try
+                    {
+                        await _notificationPublisher.RevokeSessionConnectionsAsync(sid, "User logged out.");
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Non-fatal SignalR disconnect failure during logout for session {SessionKey}.", sid);
+                    }
+                }
             }
         }
 

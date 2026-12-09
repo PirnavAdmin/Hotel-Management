@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace HMS.Controllers;
 
@@ -31,6 +32,7 @@ public class SuperAdminController : ControllerBase
     private readonly IHostEnvironment? _hostEnvironment;
     private readonly IRealtimeSyncService? _realtimeSync;
     private readonly ISuperAdminNotificationPublisher? _notificationPublisher;
+    private readonly ILogger<SuperAdminController>? _logger;
 
     private static readonly Dictionary<string, decimal> CalculatorAddonRates =
         new(StringComparer.OrdinalIgnoreCase)
@@ -59,7 +61,8 @@ public class SuperAdminController : ControllerBase
         IConfiguration? configuration = null,
         IHostEnvironment? hostEnvironment = null,
         IRealtimeSyncService? realtimeSync = null,
-        ISuperAdminNotificationPublisher? notificationPublisher = null)
+        ISuperAdminNotificationPublisher? notificationPublisher = null,
+        ILogger<SuperAdminController>? logger = null)
     {
         _context = context;
         _spService = spService;
@@ -67,6 +70,7 @@ public class SuperAdminController : ControllerBase
         _hostEnvironment = hostEnvironment;
         _realtimeSync = realtimeSync;
         _notificationPublisher = notificationPublisher;
+        _logger = logger;
     }
 
     private bool UseStoredProcedures => _context.Database.IsRelational() && _spService != null;
@@ -4563,8 +4567,9 @@ public class SuperAdminController : ControllerBase
 
         bool useTxn = _context.Database.IsRelational();
         var strategy = _context.Database.CreateExecutionStrategy();
+        PlatformNotification? createdNotificationToPublish = null;
 
-        return await strategy.ExecuteAsync<IActionResult>(async () =>
+        var result = await strategy.ExecuteAsync<IActionResult>(async () =>
         {
             if (useTxn)
             {
@@ -4613,18 +4618,14 @@ public class SuperAdminController : ControllerBase
                     .Include(n => n.Organization)
                     .FirstOrDefaultAsync(n => n.NotificationId == entity.NotificationId);
 
-                var createdNotification = hydrated ?? entity;
-                if (_notificationPublisher != null)
-                {
-                    await _notificationPublisher.PublishNotificationCreatedAsync(createdNotification);
-                }
+                createdNotificationToPublish = hydrated ?? entity;
 
                 return StatusCode(201, new
                 {
                     success = true,
                     deduplicated = false,
                     message = "Notification created successfully.",
-                    data = MapNotificationResponse(createdNotification)
+                    data = MapNotificationResponse(createdNotificationToPublish)
                 });
             }
             catch (DbUpdateException)
@@ -4664,6 +4665,20 @@ public class SuperAdminController : ControllerBase
                 return StatusCode(500, new { success = false, message = "An unexpected error occurred while creating the notification." });
             }
         });
+
+        if (createdNotificationToPublish != null && _notificationPublisher != null)
+        {
+            try
+            {
+                await _notificationPublisher.PublishNotificationCreatedAsync(createdNotificationToPublish);
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "Non-fatal SignalR publish failure for NotificationCreated #{NotificationId}.", createdNotificationToPublish.NotificationId);
+            }
+        }
+
+        return result;
     }
 
     [HttpPatch("notifications/{id:long}/read")]
@@ -4698,8 +4713,9 @@ public class SuperAdminController : ControllerBase
 
         bool useTxn = _context.Database.IsRelational();
         var strategy = _context.Database.CreateExecutionStrategy();
+        PlatformNotification? readNotificationToPublish = null;
 
-        return await strategy.ExecuteAsync<IActionResult>(async () =>
+        var result = await strategy.ExecuteAsync<IActionResult>(async () =>
         {
             if (useTxn)
             {
@@ -4734,9 +4750,9 @@ public class SuperAdminController : ControllerBase
                     await tx.CommitAsync();
                 }
 
-                if (statusChanged && _notificationPublisher != null)
+                if (statusChanged)
                 {
-                    await _notificationPublisher.PublishNotificationReadAsync(tracked);
+                    readNotificationToPublish = tracked;
                 }
 
                 return Ok(new
@@ -4752,6 +4768,20 @@ public class SuperAdminController : ControllerBase
                 return StatusCode(500, new { success = false, message = "An unexpected error occurred while updating the notification." });
             }
         });
+
+        if (readNotificationToPublish != null && _notificationPublisher != null)
+        {
+            try
+            {
+                await _notificationPublisher.PublishNotificationReadAsync(readNotificationToPublish);
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "Non-fatal SignalR publish failure for NotificationRead #{NotificationId}.", readNotificationToPublish.NotificationId);
+            }
+        }
+
+        return result;
     }
 
     [HttpPost("notifications/read-all")]
@@ -4810,8 +4840,9 @@ public class SuperAdminController : ControllerBase
 
         bool useTxn = _context.Database.IsRelational();
         var strategy = _context.Database.CreateExecutionStrategy();
+        (long? ActorId, long? OrgId, int UpdatedCount, int RemainingUnread, bool UserTargetedOnly)? allReadToPublish = null;
 
-        return await strategy.ExecuteAsync<IActionResult>(async () =>
+        var result = await strategy.ExecuteAsync<IActionResult>(async () =>
         {
             if (useTxn)
             {
@@ -4871,9 +4902,10 @@ public class SuperAdminController : ControllerBase
                 int remainingUnread = await BuildEligibleNotificationsQuery(orgScope.OrganizationId)
                     .CountAsync(n => n.Status == "Unread");
 
-                if (targets.Count > 0 && _notificationPublisher != null)
+                if (targets.Count > 0)
                 {
-                    await _notificationPublisher.PublishNotificationsAllReadAsync(actorId, orgScope.OrganizationId, targets.Count, remainingUnread);
+                    bool userTargetedOnly = actorId.HasValue && targets.All(t => t.TargetUserId == actorId.Value);
+                    allReadToPublish = (actorId, orgScope.OrganizationId, targets.Count, remainingUnread, userTargetedOnly);
                 }
 
                 return Ok(new
@@ -4895,6 +4927,29 @@ public class SuperAdminController : ControllerBase
                 return StatusCode(500, new { success = false, message = "An unexpected error occurred while marking notifications as read." });
             }
         });
+
+        if (allReadToPublish.HasValue && _notificationPublisher != null)
+        {
+            var p = allReadToPublish.Value;
+            try
+            {
+                await _notificationPublisher.PublishNotificationsAllReadAsync(
+                    p.ActorId,
+                    p.OrgId,
+                    p.UpdatedCount,
+                    p.RemainingUnread,
+                    normalizedScope,
+                    normalizedCategory,
+                    normalizedSeverity,
+                    p.UserTargetedOnly);
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "Non-fatal SignalR publish failure for NotificationsAllRead.");
+            }
+        }
+
+        return result;
     }
 
     [HttpPatch("notifications/{id:long}/archive")]
@@ -4924,8 +4979,9 @@ public class SuperAdminController : ControllerBase
 
         bool useTxn = _context.Database.IsRelational();
         var strategy = _context.Database.CreateExecutionStrategy();
+        (PlatformNotification Notification, bool WasUnread)? archivedToPublish = null;
 
-        return await strategy.ExecuteAsync<IActionResult>(async () =>
+        var result = await strategy.ExecuteAsync<IActionResult>(async () =>
         {
             if (useTxn)
             {
@@ -4941,6 +4997,7 @@ public class SuperAdminController : ControllerBase
 
                 DateTime now = DateTime.UtcNow;
                 bool statusChanged = false;
+                bool wasUnread = string.Equals(tracked.Status, "Unread", StringComparison.OrdinalIgnoreCase);
                 if (!string.Equals(tracked.Status, "Archived", StringComparison.OrdinalIgnoreCase))
                 {
                     tracked.Status = "Archived";
@@ -4960,9 +5017,9 @@ public class SuperAdminController : ControllerBase
                     await tx.CommitAsync();
                 }
 
-                if (statusChanged && _notificationPublisher != null)
+                if (statusChanged)
                 {
-                    await _notificationPublisher.PublishNotificationArchivedAsync(tracked);
+                    archivedToPublish = (tracked, wasUnread);
                 }
 
                 return Ok(new
@@ -4978,6 +5035,22 @@ public class SuperAdminController : ControllerBase
                 return StatusCode(500, new { success = false, message = "An unexpected error occurred while archiving the notification." });
             }
         });
+
+        if (archivedToPublish.HasValue && _notificationPublisher != null)
+        {
+            try
+            {
+                await _notificationPublisher.PublishNotificationArchivedAsync(
+                    archivedToPublish.Value.Notification,
+                    archivedToPublish.Value.WasUnread);
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "Non-fatal SignalR publish failure for NotificationArchived #{NotificationId}.", archivedToPublish.Value.Notification.NotificationId);
+            }
+        }
+
+        return result;
     }
 
     // ============================================================
@@ -5271,8 +5344,10 @@ public class SuperAdminController : ControllerBase
 
         bool useTxn = _context.Database.IsRelational();
         var strategy = _context.Database.CreateExecutionStrategy();
+        string? revokedSessionKey = null;
+        string? revokedReason = null;
 
-        return await strategy.ExecuteAsync<IActionResult>(async () =>
+        var result = await strategy.ExecuteAsync<IActionResult>(async () =>
         {
             if (useTxn) _context.ChangeTracker.Clear();
             await using var tx = useTxn ? await _context.Database.BeginTransactionAsync() : null;
@@ -5302,6 +5377,9 @@ public class SuperAdminController : ControllerBase
 
                 if (tx != null) await tx.CommitAsync();
 
+                revokedSessionKey = tracked.SessionKey;
+                revokedReason = reason;
+
                 var hydrated = await _context.UserSessions
                     .AsNoTracking()
                     .Include(s => s.User)
@@ -5322,6 +5400,20 @@ public class SuperAdminController : ControllerBase
                 return StatusCode(500, new { success = false, message = "An unexpected error occurred while revoking the session." });
             }
         });
+
+        if (!string.IsNullOrWhiteSpace(revokedSessionKey) && _notificationPublisher != null)
+        {
+            try
+            {
+                await _notificationPublisher.RevokeSessionConnectionsAsync(revokedSessionKey, revokedReason ?? "Session revoked.");
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "Non-fatal SignalR connection eviction failure for revoked session #{SessionId}.", id);
+            }
+        }
+
+        return result;
     }
 
     [HttpPost("users/{userId:long}/revoke-sessions")]
@@ -5362,8 +5454,9 @@ public class SuperAdminController : ControllerBase
 
         bool useTxn = _context.Database.IsRelational();
         var strategy = _context.Database.CreateExecutionStrategy();
+        (bool ShouldEvict, string? ExcludeSid)? evictUsersInfo = null;
 
-        return await strategy.ExecuteAsync<IActionResult>(async () =>
+        var result = await strategy.ExecuteAsync<IActionResult>(async () =>
         {
             if (useTxn) _context.ChangeTracker.Clear();
             await using var tx = useTxn ? await _context.Database.BeginTransactionAsync() : null;
@@ -5408,6 +5501,11 @@ public class SuperAdminController : ControllerBase
 
                 if (tx != null) await tx.CommitAsync();
 
+                if (targets.Count > 0)
+                {
+                    evictUsersInfo = (true, excludeSid);
+                }
+
                 return Ok(new
                 {
                     success = true,
@@ -5428,6 +5526,23 @@ public class SuperAdminController : ControllerBase
                 return StatusCode(500, new { success = false, message = "An unexpected error occurred while revoking user sessions." });
             }
         });
+
+        if (evictUsersInfo.HasValue && _notificationPublisher != null)
+        {
+            try
+            {
+                await _notificationPublisher.RevokeUserConnectionsAsync(
+                    userId,
+                    evictUsersInfo.Value.ExcludeSid,
+                    reason);
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "Non-fatal SignalR connection eviction failure for user #{UserId}.", userId);
+            }
+        }
+
+        return result;
     }
 
     // ============================================================

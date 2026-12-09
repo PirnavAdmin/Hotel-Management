@@ -14,6 +14,7 @@ import {
   createSuperAdminNotificationConnection,
 } from "../../api/superAdminApi";
 import { getSession, isAllowedForRoute } from "../../utils/auth";
+import { decodeJwtClaims, isTokenExpired } from "../../utils/authSecurity";
 import SaDateRangeFilter from "../../components/superadmin/SaDateRangeFilter";
 import { toLocalYmd } from "../../utils/superAdminExport";
 import {
@@ -108,8 +109,64 @@ const EMPTY_REALTIME_PATCH = {
   inserted: [],
   patchedById: {},
   unreadDelta: 0,
+  totalDelta: 0,
   markAllReadUnreadCount: null,
 };
+
+function readValidSuperAdminContext() {
+  if (typeof window === "undefined") return { token: "", userId: null };
+  let token = "";
+  let session = getSession();
+  try {
+    token = String(localStorage.getItem("avsr_jwt_token") || "").trim();
+    if (!session) {
+      session = JSON.parse(localStorage.getItem("avsr_admin_session") || "null");
+    }
+  } catch {
+    session = null;
+  }
+  if (!token || isTokenExpired(token) || !isAllowedForRoute(session, "/super-admin")) {
+    return { token: "", userId: null };
+  }
+  const claims = decodeJwtClaims(token);
+  const rawUid = session?.userId ?? claims?.userId ?? claims?.nameid ?? claims?.sub ?? null;
+  const uid = Number(rawUid);
+  return {
+    token,
+    userId: Number.isFinite(uid) && uid > 0 ? uid : null,
+  };
+}
+
+function matchesSearchAndDateFilters(item, filters) {
+  if (!item) return false;
+  const q = String(filters.searchQuery || "").trim().toLowerCase();
+  if (q) {
+    const haystack = [
+      item.title,
+      item.message,
+      item.category,
+      item.sourceType,
+      item.organizationName,
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    if (!haystack.includes(q)) return false;
+  }
+  if (filters.fromDate || filters.toDate) {
+    const createdMs = item.createdAt ? Date.parse(item.createdAt) : NaN;
+    if (!Number.isFinite(createdMs)) return false;
+    if (filters.fromDate) {
+      const fromMs = Date.parse(`${filters.fromDate}T00:00:00.000Z`);
+      if (Number.isFinite(fromMs) && createdMs < fromMs) return false;
+    }
+    if (filters.toDate) {
+      const toMs = Date.parse(`${filters.toDate}T23:59:59.999Z`);
+      if (Number.isFinite(toMs) && createdMs > toMs) return false;
+    }
+  }
+  return true;
+}
 
 function matchesCurrentNotificationFilters(item, filters) {
   if (!item) return false;
@@ -144,6 +201,36 @@ function matchesCurrentNotificationFilters(item, filters) {
     filters.scopeFilter !== "Platform" &&
     filters.orgFilter !== "all" &&
     String(item.organizationId ?? "") !== String(filters.orgFilter)
+  ) {
+    return false;
+  }
+  return matchesSearchAndDateFilters(item, filters);
+}
+
+function matchesMarkAllReadScope(item, payload) {
+  if (!item) return false;
+  if (
+    payload.organizationId !== undefined &&
+    payload.organizationId !== null &&
+    String(item.organizationId ?? "") !== String(payload.organizationId)
+  ) {
+    return false;
+  }
+  if (
+    payload.scope &&
+    String(item.scope || "").toLowerCase() !== String(payload.scope).toLowerCase()
+  ) {
+    return false;
+  }
+  if (
+    payload.category &&
+    String(item.category || "").toLowerCase() !== String(payload.category).toLowerCase()
+  ) {
+    return false;
+  }
+  if (
+    payload.severity &&
+    String(item.severity || "").toUpperCase() !== String(payload.severity).toUpperCase()
   ) {
     return false;
   }
@@ -184,6 +271,9 @@ export default function NotificationsModule({ onNavigateModule }) {
   const [liveToast, setLiveToast] = useState(null);
 
   const realtimeConnRef = useRef(null);
+  const connectedTokenRef = useRef("");
+  const currentUserIdRef = useRef(null);
+  const inboxItemsRef = useRef([]);
   const seenEventIdsRef = useRef(new Set());
   const loadInboxRef = useRef(null);
   const filterSnapshotRef = useRef({});
@@ -310,18 +400,56 @@ export default function NotificationsModule({ onNavigateModule }) {
 
   const handleRealtimeEvent = useCallback(
     (eventName, payload) => {
-      if (!payload || eventName === "Connected") return;
+      if (!payload || eventName === "Connected" || eventName === "SessionRevoked") return;
       if (!recordSeenEventId(payload.eventId)) {
         return;
       }
 
       if (eventName === "NotificationsAllRead") {
-        setRealtimePatch((prev) => ({
-          ...prev,
-          unreadDelta: 0,
-          markAllReadUnreadCount:
-            payload.unreadCount !== undefined ? Number(payload.unreadCount) : 0,
-        }));
+        const isSameActorOrGlobal =
+          !payload.actorUserId ||
+          !currentUserIdRef.current ||
+          Number(payload.actorUserId) === Number(currentUserIdRef.current);
+
+        setRealtimePatch((prev) => {
+          const nextPatched = { ...prev.patchedById };
+          const nextInserted = prev.inserted.map((n) => {
+            if (
+              String(n.status || "").toLowerCase() === "unread" &&
+              matchesMarkAllReadScope(n, payload)
+            ) {
+              return { ...n, status: "Read", isRead: true, readAt: n.readAt || payload.timestamp || new Date().toISOString() };
+            }
+            return n;
+          });
+
+          inboxItemsRef.current.forEach((item) => {
+            const id = item.notificationId ?? item.id;
+            const current = nextPatched[id] ? { ...item, ...nextPatched[id] } : item;
+            if (
+              String(current.status || "").toLowerCase() === "unread" &&
+              matchesMarkAllReadScope(current, payload)
+            ) {
+              nextPatched[id] = {
+                ...current,
+                status: "Read",
+                isRead: true,
+                readAt: current.readAt || payload.timestamp || new Date().toISOString(),
+              };
+            }
+          });
+
+          return {
+            ...prev,
+            unreadDelta: 0,
+            markAllReadUnreadCount:
+              isSameActorOrGlobal && payload.unreadCount !== undefined
+                ? Number(payload.unreadCount)
+                : null,
+            inserted: nextInserted,
+            patchedById: nextPatched,
+          };
+        });
         loadInboxRef.current?.();
         return;
       }
@@ -339,24 +467,26 @@ export default function NotificationsModule({ onNavigateModule }) {
           !filters.toDate &&
           matchesCurrentNotificationFilters(incoming, filters);
 
+        const existsInBase = inboxItemsRef.current.some(
+          (n) => (n.notificationId ?? n.id) === incomingId
+        );
+
         setRealtimePatch((prev) => {
           const alreadyInserted = prev.inserted.some(
             (n) => (n.notificationId ?? n.id) === incomingId
           );
           const alreadyPatched = Boolean(prev.patchedById[incomingId]);
+          const isNewToClient = !existsInBase && !alreadyInserted && !alreadyPatched;
           const shouldIncrementUnread =
-            String(incoming.status || "").toLowerCase() === "unread" &&
-            !alreadyInserted &&
-            !alreadyPatched;
+            isNewToClient && String(incoming.status || "").toLowerCase() === "unread";
+          const shouldPrepend = canPrependDirectly && !existsInBase && !alreadyInserted;
 
           return {
             ...prev,
             unreadDelta: prev.unreadDelta + (shouldIncrementUnread ? 1 : 0),
+            totalDelta: prev.totalDelta + (isNewToClient && matchesCurrentNotificationFilters(incoming, filters) ? 1 : 0),
             markAllReadUnreadCount: null,
-            inserted:
-              canPrependDirectly && !alreadyInserted
-                ? [incoming, ...prev.inserted]
-                : prev.inserted,
+            inserted: shouldPrepend ? [incoming, ...prev.inserted] : prev.inserted,
           };
         });
 
@@ -373,19 +503,52 @@ export default function NotificationsModule({ onNavigateModule }) {
       }
 
       if (eventName === "NotificationRead" || eventName === "NotificationArchived") {
+        const filters = filterSnapshotRef.current;
+        const stFilter = String(filters.statusFilter || "");
+
         setRealtimePatch((prev) => {
-          const existingPatched = prev.patchedById[incomingId];
-          const wasUnreadInBase =
-            !existingPatched ||
-            String(existingPatched.status || "").toLowerCase() === "unread";
+          const baseItem = inboxItemsRef.current.find(
+            (n) => (n.notificationId ?? n.id) === incomingId
+          );
+          const insertedItem = prev.inserted.find(
+            (n) => (n.notificationId ?? n.id) === incomingId
+          );
+          const knownItem = prev.patchedById[incomingId] || insertedItem || baseItem || null;
+          const previousStatus = knownItem ? String(knownItem.status || "").toLowerCase() : "";
+          const nextStatus = String(incoming.status || "").toLowerCase();
+          const statusActuallyChanged = !knownItem || previousStatus !== nextStatus;
+
+          let wasPreviouslyUnread = false;
+          if (knownItem) {
+            wasPreviouslyUnread = previousStatus === "unread";
+          } else if (eventName === "NotificationRead") {
+            wasPreviouslyUnread = payload.wasUnread !== false;
+          } else {
+            wasPreviouslyUnread = payload.wasUnread === true;
+          }
+
           const nextDelta =
-            wasUnreadInBase && String(incoming.status || "").toLowerCase() !== "unread"
+            statusActuallyChanged && wasPreviouslyUnread && nextStatus !== "unread"
               ? prev.unreadDelta - 1
               : prev.unreadDelta;
+
+          let nextTotalDelta = prev.totalDelta;
+          if (statusActuallyChanged) {
+            const wasInFiltered = knownItem
+              ? matchesCurrentNotificationFilters(knownItem, filters)
+              : false;
+            const nowInFiltered = matchesCurrentNotificationFilters(incoming, filters);
+            if (wasInFiltered && !nowInFiltered) {
+              nextTotalDelta -= 1;
+            } else if (!wasInFiltered && nowInFiltered) {
+              nextTotalDelta += 1;
+            }
+          }
 
           return {
             ...prev,
             unreadDelta: nextDelta,
+            totalDelta: nextTotalDelta,
             markAllReadUnreadCount: null,
             inserted: prev.inserted.map((n) =>
               (n.notificationId ?? n.id) === incomingId ? { ...n, ...incoming } : n
@@ -403,8 +566,10 @@ export default function NotificationsModule({ onNavigateModule }) {
             : curr
         );
 
-        const stFilter = String(filterSnapshotRef.current.statusFilter || "");
-        if (stFilter === "Unread" || (eventName === "NotificationArchived" && stFilter === "active")) {
+        const shouldRefresh =
+          (eventName === "NotificationRead" && (stFilter === "Unread" || stFilter === "Read")) ||
+          (eventName === "NotificationArchived" && stFilter !== "all");
+        if (shouldRefresh) {
           loadInboxRef.current?.();
         }
       }
@@ -413,34 +578,87 @@ export default function NotificationsModule({ onNavigateModule }) {
   );
 
   useEffect(() => {
-    const readValidToken = () => {
-      if (typeof window === "undefined") return "";
-      const token = String(localStorage.getItem("avsr_jwt_token") || "").trim();
-      const session = getSession();
-      if (!token || !isAllowedForRoute(session, "/super-admin")) return "";
-      return token;
+    let expiryTimer = null;
+
+    const clearExpiryTimer = () => {
+      if (expiryTimer && typeof window !== "undefined") {
+        window.clearTimeout(expiryTimer);
+      }
+      expiryTimer = null;
+    };
+
+    const stopRealtimeClient = () => {
+      clearExpiryTimer();
+      connectedTokenRef.current = "";
+      if (realtimeConnRef.current) {
+        realtimeConnRef.current.stop();
+        realtimeConnRef.current = null;
+      }
+    };
+
+    const handleUnauthorizedOrRevoked = (reason) => {
+      stopRealtimeClient();
+      setRealtimeStatus("disconnected");
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("avsr-auth-expired", {
+            detail: { endpoint: "/hubs/super-admin-notifications", reason },
+          })
+        );
+      }
+    };
+
+    const scheduleTokenExpiry = (token) => {
+      clearExpiryTimer();
+      const claims = decodeJwtClaims(token);
+      const expSec = Number(claims?.exp);
+      if (!Number.isFinite(expSec)) return;
+      const msUntilExpiry = expSec * 1000 - Date.now();
+      if (msUntilExpiry <= 0) {
+        handleUnauthorizedOrRevoked("JWT session expired.");
+        return;
+      }
+      // Clamp setTimeout to 24h max signed 32-bit int safety
+      const safeDelay = Math.min(msUntilExpiry, 2147483000);
+      expiryTimer = window.setTimeout(() => {
+        if (Date.now() >= expSec * 1000) {
+          handleUnauthorizedOrRevoked("JWT session expired.");
+        } else {
+          scheduleTokenExpiry(token);
+        }
+      }, safeDelay);
     };
 
     const startOrRestartConnection = () => {
-      const token = readValidToken();
-      if (!token) {
-        if (realtimeConnRef.current) {
-          realtimeConnRef.current.stop();
-          realtimeConnRef.current = null;
-        }
+      const ctx = readValidSuperAdminContext();
+      currentUserIdRef.current = ctx.userId;
+
+      if (!ctx.token) {
+        stopRealtimeClient();
+        setRealtimeStatus("disconnected");
         return;
       }
 
-      if (realtimeConnRef.current) {
+      if (realtimeConnRef.current && connectedTokenRef.current === ctx.token) {
         return;
       }
+
+      stopRealtimeClient();
+      connectedTokenRef.current = ctx.token;
+      scheduleTokenExpiry(ctx.token);
 
       const client = createSuperAdminNotificationConnection({
-        getAccessToken: readValidToken,
+        getAccessToken: () => readValidSuperAdminContext().token,
         onEvent: handleRealtimeEvent,
         onStatusChange: (status) => setRealtimeStatus(status),
         onReconnected: () => {
           loadInboxRef.current?.();
+        },
+        onSessionRevoked: (payload) => {
+          handleUnauthorizedOrRevoked(payload?.reason || "Session revoked.");
+        },
+        onAuthError: () => {
+          handleUnauthorizedOrRevoked("Authentication rejected by notification hub.");
         },
       });
       realtimeConnRef.current = client;
@@ -450,33 +668,47 @@ export default function NotificationsModule({ onNavigateModule }) {
     startOrRestartConnection();
 
     const handleAuthOrStorageChange = () => {
-      const token = readValidToken();
-      if (!token && realtimeConnRef.current) {
-        realtimeConnRef.current.stop();
-        realtimeConnRef.current = null;
-      } else if (token && !realtimeConnRef.current) {
-        startOrRestartConnection();
+      startOrRestartConnection();
+    };
+
+    const handleAuthExpired = () => {
+      stopRealtimeClient();
+      setRealtimeStatus("disconnected");
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        const ctx = readValidSuperAdminContext();
+        if (!ctx.token) {
+          stopRealtimeClient();
+          return;
+        }
+        realtimeConnRef.current?.verifySession?.();
       }
     };
 
     window.addEventListener("avsr-auth-changed", handleAuthOrStorageChange);
+    window.addEventListener("avsr-auth-expired", handleAuthExpired);
     window.addEventListener("storage", handleAuthOrStorageChange);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
       window.removeEventListener("avsr-auth-changed", handleAuthOrStorageChange);
+      window.removeEventListener("avsr-auth-expired", handleAuthExpired);
       window.removeEventListener("storage", handleAuthOrStorageChange);
-      if (realtimeConnRef.current) {
-        realtimeConnRef.current.stop();
-        realtimeConnRef.current = null;
-      }
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      stopRealtimeClient();
     };
   }, [handleRealtimeEvent]);
 
   // Graceful periodic API fallback ONLY while SignalR live push is offline/reconnecting.
   useEffect(() => {
     if (realtimeStatus === "connected") return undefined;
+    if (!readValidSuperAdminContext().token) return undefined;
     const timer = window.setInterval(() => {
-      loadInboxRef.current?.();
+      if (readValidSuperAdminContext().token) {
+        loadInboxRef.current?.();
+      }
     }, 30000);
     return () => window.clearInterval(timer);
   }, [realtimeStatus]);
@@ -486,15 +718,23 @@ export default function NotificationsModule({ onNavigateModule }) {
   }, [loadOperationalAlerts]);
 
   const inboxData = inboxState.res?.success ? inboxState.res.data : null;
-  const notifications = useMemo(() => {
-    const baseItems = inboxData
-      ? Array.isArray(inboxData.items)
-        ? inboxData.items
-        : Array.isArray(inboxData)
-          ? inboxData
-          : []
-      : [];
+  const baseItems = useMemo(
+    () =>
+      inboxData
+        ? Array.isArray(inboxData.items)
+          ? inboxData.items
+          : Array.isArray(inboxData)
+            ? inboxData
+            : []
+        : [],
+    [inboxData]
+  );
 
+  useEffect(() => {
+    inboxItemsRef.current = baseItems;
+  }, [baseItems]);
+
+  const notifications = useMemo(() => {
     const patchedBase = baseItems.map((item) => {
       const id = item.notificationId ?? item.id;
       const patch = realtimePatch.patchedById[id];
@@ -507,26 +747,38 @@ export default function NotificationsModule({ onNavigateModule }) {
     );
 
     const combined = [...uniqueInserted, ...patchedBase];
-    return combined.filter((item) =>
+    const filtered = combined.filter((item) =>
       matchesCurrentNotificationFilters(item, {
         statusFilter,
         severityFilter,
         inboxCategoryFilter,
         scopeFilter,
         orgFilter,
+        searchQuery,
+        fromDate: dateRange.startDate,
+        toDate: dateRange.endDate,
       })
     );
+    return page === 1 ? filtered.slice(0, pageSize) : filtered;
   }, [
-    inboxData,
+    baseItems,
     realtimePatch,
     statusFilter,
     severityFilter,
     inboxCategoryFilter,
     scopeFilter,
     orgFilter,
+    searchQuery,
+    dateRange.startDate,
+    dateRange.endDate,
+    page,
+    pageSize,
   ]);
 
-  const totalCount = Number(inboxData?.totalCount ?? notifications.length ?? 0) + realtimePatch.inserted.length;
+  const totalCount =
+    inboxData && inboxData.totalCount !== undefined
+      ? Math.max(0, Number(inboxData.totalCount) + realtimePatch.totalDelta)
+      : notifications.length;
   const apiUnreadCount =
     inboxData && inboxData.unreadCount !== undefined ? Number(inboxData.unreadCount) : null;
   const unreadCount =
@@ -535,7 +787,7 @@ export default function NotificationsModule({ onNavigateModule }) {
       : apiUnreadCount !== null
         ? Math.max(0, apiUnreadCount + realtimePatch.unreadDelta)
         : null;
-  const totalPages = Math.max(1, Number(inboxData?.totalPages ?? Math.ceil(totalCount / pageSize)));
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
 
   useEffect(() => {
     if (inboxState.res?.success && page > totalPages) {
@@ -1386,9 +1638,17 @@ export default function NotificationsModule({ onNavigateModule }) {
             <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
               <span>
                 <strong>Real-Time Push Delivery (SignalR Super Admin Channel):</strong>{" "}
-                Future dependency (PosHub is branch-scoped for POS/KOT; notifications use reliable API refresh)
+                Live channel via <code>/hubs/super-admin-notifications</code> ({realtimeBadge.label})
               </span>
-              <SaStatusBadge status="Pending" />
+              <SaStatusBadge
+                status={
+                  realtimeStatus === "connected"
+                    ? "Active"
+                    : realtimeStatus === "reconnecting" || realtimeStatus === "connecting"
+                      ? "Pending"
+                      : "Inactive"
+                }
+              />
             </div>
           </div>
         </section>

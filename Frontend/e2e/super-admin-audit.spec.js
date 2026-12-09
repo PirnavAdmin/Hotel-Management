@@ -347,3 +347,208 @@ test.describe("Phase 3.43 – Super Admin Portal QA", () => {
     expect(pageErrors).toEqual([]);
   });
 });
+
+test.describe("Phase 3.96 – Super Admin Real-Time Notification SignalR Delivery", () => {
+  test("NotificationsModule receives live SignalR events, deduplicates, respects filters, and disconnects on logout", async ({ page }) => {
+    const pageErrors = [];
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+
+    let activeSocket = null;
+    let socketClosed = false;
+    let wsConnectionCount = 0;
+
+    const notificationsDb = [
+      {
+        id: 101,
+        notificationId: 101,
+        scope: "Platform",
+        organizationId: null,
+        organizationName: "Platform",
+        targetUserId: null,
+        title: "Initial Platform Alert",
+        message: "Seeded notification for inbox verification.",
+        category: "System",
+        severity: "INFO",
+        status: "Unread",
+        isRead: false,
+        isArchived: false,
+        actionModule: "",
+        actionRecordId: null,
+        dedupeKey: "seed-101",
+        createdAt: "2026-12-09T09:00:00Z",
+        updatedAt: "2026-12-09T09:00:00Z",
+      },
+    ];
+
+    await page.routeWebSocket("**/hubs/super-admin-notifications**", (ws) => {
+      wsConnectionCount += 1;
+      activeSocket = ws;
+      socketClosed = false;
+
+      ws.onMessage((msg) => {
+        const text = typeof msg === "string" ? msg : msg.toString("utf8");
+        if (text.includes('"protocol"')) {
+          ws.send("{}\x1e");
+          ws.send(
+            `${JSON.stringify({
+              type: 1,
+              target: "Connected",
+              arguments: [{ connectionId: `e2e-conn-${wsConnectionCount}`, authenticated: true, userId: 99 }],
+            })}\x1e`
+          );
+        }
+      });
+
+      ws.onClose(() => {
+        socketClosed = true;
+      });
+    });
+
+    await page.route("**/hubs/super-admin-notifications/negotiate**", async (route) => {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          negotiateVersion: 1,
+          connectionId: "e2e-conn-1",
+          connectionToken: "e2e-token-1",
+          availableTransports: [
+            { transport: "WebSockets", transferFormats: ["Text", "Binary"] },
+          ],
+        }),
+      });
+    });
+
+    await mockSuperAdminApis(page);
+    await page.route("**/api/v1/super-admin/notifications**", async (route) => {
+      const urlObj = new URL(route.request().url());
+      const status = urlObj.searchParams.get("status") || "active";
+      const severity = urlObj.searchParams.get("severity") || "all";
+      const filtered = notificationsDb.filter((n) => {
+        if (status === "active" && n.status === "Archived") return false;
+        if (status !== "all" && status !== "active" && n.status.toLowerCase() !== status.toLowerCase()) return false;
+        if (severity !== "all" && n.severity !== severity) return false;
+        return true;
+      });
+      const unreadCount = notificationsDb.filter((n) => n.status === "Unread").length;
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          data: {
+            items: filtered,
+            totalCount: filtered.length,
+            unreadCount,
+            page: 1,
+            pageSize: 10,
+            totalPages: 1,
+          },
+        }),
+      });
+    });
+
+    await page.goto("/super-admin/notifications");
+    await page.fill("#sa-login-username", "superadmin");
+    await page.fill("#sa-login-password", "SuperAdmin@123");
+    await page.getByRole("button", { name: "Sign In to Super Admin" }).click();
+
+    await expect(page.getByRole("heading", { name: "Platform Dashboard" })).toBeVisible();
+    await page
+      .getByRole("navigation", { name: "Super Admin modules" })
+      .getByRole("button", { name: "Notifications & Alerts", exact: true })
+      .click();
+
+    await expect(page.getByRole("heading", { name: "Notifications & Platform Alerts" })).toBeVisible();
+    await expect(page.getByText("Live Push: Connected", { exact: true })).toBeVisible();
+    await expect(page.getByText("Initial Platform Alert")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Mark All Read (1)" })).toBeVisible();
+
+    // Push NotificationCreated + duplicate eventId over live WebSocket
+    const liveItem = {
+      id: 202,
+      notificationId: 202,
+      scope: "Platform",
+      organizationId: null,
+      organizationName: "Platform",
+      targetUserId: null,
+      title: "Live Critical Security Alert",
+      message: "Brute force threshold triggered.",
+      category: "Security",
+      severity: "CRITICAL",
+      status: "Unread",
+      isRead: false,
+      isArchived: false,
+      actionModule: "security",
+      actionRecordId: null,
+      dedupeKey: "live-202",
+      createdAt: "2026-12-09T10:00:00Z",
+      updatedAt: "2026-12-09T10:00:00Z",
+    };
+    notificationsDb.unshift(liveItem);
+
+    const pushFrame = (target, payload) => {
+      activeSocket.send(`${JSON.stringify({ type: 1, target, arguments: [payload] })}\x1e`);
+    };
+
+    const createdPayload = {
+      eventId: "NotificationCreated:202:1000",
+      eventType: "NotificationCreated",
+      notification: liveItem,
+    };
+    pushFrame("NotificationCreated", createdPayload);
+    // Duplicate push with identical eventId must be suppressed
+    pushFrame("NotificationCreated", createdPayload);
+
+    const inboxSection = page.getByLabel("Persistent notification inbox");
+    await expect(inboxSection.getByText("Live Critical Security Alert")).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Mark All Read (2)" })).toBeVisible();
+
+    // Verify severity filter hides INFO item while keeping CRITICAL live item
+    await page.getByLabel("Filter notifications by severity").selectOption("CRITICAL");
+    await expect(inboxSection.getByText("Live Critical Security Alert")).toBeVisible();
+    await expect(inboxSection.getByText("Initial Platform Alert")).toHaveCount(0);
+    await page.getByLabel("Filter notifications by severity").selectOption("all");
+
+    // Push NotificationRead -> updates unread count immediately to 1
+    liveItem.status = "Read";
+    liveItem.isRead = true;
+    pushFrame("NotificationRead", {
+      eventId: "NotificationRead:202:2000",
+      eventType: "NotificationRead",
+      wasUnread: true,
+      notification: { ...liveItem },
+    });
+    await expect(page.getByRole("button", { name: "Mark All Read (1)" })).toBeVisible();
+
+    // Push NotificationArchived for already-Read item -> disappears from active inbox, unread stays 1
+    liveItem.status = "Archived";
+    liveItem.isArchived = true;
+    pushFrame("NotificationArchived", {
+      eventId: "NotificationArchived:202:3000",
+      eventType: "NotificationArchived",
+      wasUnread: false,
+      notification: { ...liveItem },
+    });
+    await expect(inboxSection.getByText("Live Critical Security Alert")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Mark All Read (1)" })).toBeVisible();
+
+    // Push NotificationsAllRead -> unread count updates to 0
+    notificationsDb[1].status = "Read";
+    notificationsDb[1].isRead = true;
+    pushFrame("NotificationsAllRead", {
+      eventId: "NotificationsAllRead:99:0:1:0",
+      eventType: "NotificationsAllRead",
+      actorUserId: 99,
+      updatedCount: 1,
+      unreadCount: 0,
+    });
+    await expect(page.getByRole("button", { name: "Mark All Read (0)" })).toBeVisible();
+
+    // Logout must immediately close SignalR WebSocket connection
+    await page.getByRole("button", { name: "Sign Out" }).click();
+    await expect.poll(() => socketClosed).toBe(true);
+
+    expect(pageErrors).toEqual([]);
+  });
+});

@@ -499,7 +499,15 @@ export const SUPER_ADMIN_NOTIFICATION_EVENTS = [
   "NotificationRead",
   "NotificationArchived",
   "NotificationsAllRead",
+  "SessionRevoked",
 ];
+
+function isSignalRAuthError(err) {
+  const status = Number(err?.statusCode ?? err?.status ?? 0);
+  if (status === 401 || status === 403) return true;
+  const msg = String(err?.message || "");
+  return /\b(401|403|unauthorized|forbidden)\b/i.test(msg);
+}
 
 export function getSuperAdminNotificationHubUrl() {
   const base = String(getActiveApiBase() || "").trim().replace(/\/$/, "");
@@ -511,12 +519,19 @@ export function createSuperAdminNotificationConnection({
   onEvent,
   onStatusChange,
   onReconnected,
+  onSessionRevoked,
+  onAuthError,
 } = {}) {
   let connection = null;
   let stopped = false;
   let retryTimer = null;
   let retryAttempt = 0;
   let currentStatus = "disconnected";
+  let hasConnectedOnce = false;
+  let needsReconnectSync = false;
+
+  const readToken = () =>
+    typeof getAccessToken === "function" ? String(getAccessToken() || "").trim() : "";
 
   const setStatus = (nextStatus) => {
     if (currentStatus === nextStatus) return;
@@ -533,22 +548,30 @@ export function createSuperAdminNotificationConnection({
 
   const scheduleRetry = () => {
     if (stopped || typeof window === "undefined") return;
+    if (!readToken()) {
+      clearRetry();
+      setStatus("disconnected");
+      return;
+    }
     clearRetry();
     const delayMs = Math.min(30000, 2000 * Math.max(1, 2 ** Math.min(retryAttempt, 4)));
     retryAttempt += 1;
     setStatus("reconnecting");
     retryTimer = window.setTimeout(() => {
       retryTimer = null;
-      if (!stopped) {
+      if (!stopped && readToken()) {
         start();
+      } else {
+        setStatus("disconnected");
       }
     }, delayMs);
   };
 
   async function start() {
     if (stopped) return;
-    const token = typeof getAccessToken === "function" ? String(getAccessToken() || "").trim() : "";
+    const token = readToken();
     if (!token) {
+      clearRetry();
       setStatus("disconnected");
       return;
     }
@@ -562,7 +585,7 @@ export function createSuperAdminNotificationConnection({
 
     const conn = new HubConnectionBuilder()
       .withUrl(getSuperAdminNotificationHubUrl(), {
-        accessTokenFactory: () => (typeof getAccessToken === "function" ? String(getAccessToken() || "").trim() : ""),
+        accessTokenFactory: () => readToken(),
       })
       .withAutomaticReconnect([0, 2000, 5000, 10000, 30000])
       .configureLogging(import.meta.env.DEV ? LogLevel.Warning : LogLevel.Error)
@@ -573,28 +596,47 @@ export function createSuperAdminNotificationConnection({
     SUPER_ADMIN_NOTIFICATION_EVENTS.forEach((eventName) => {
       conn.on(eventName, (payload) => {
         if (stopped || connection !== conn) return;
+        if (eventName === "SessionRevoked") {
+          stop();
+          onSessionRevoked?.(payload);
+          return;
+        }
         onEvent?.(eventName, payload);
       });
     });
 
     conn.onreconnecting(() => {
       if (stopped || connection !== conn) return;
+      needsReconnectSync = true;
       setStatus("reconnecting");
     });
 
     conn.onreconnected(() => {
       if (stopped || connection !== conn) return;
       retryAttempt = 0;
+      needsReconnectSync = false;
       setStatus("connected");
       onReconnected?.();
     });
 
-    conn.onclose(() => {
+    conn.onclose((err) => {
       if (connection !== conn) return;
       connection = null;
       if (stopped) {
         setStatus("disconnected");
         return;
+      }
+      if (isSignalRAuthError(err) || !readToken()) {
+        stopped = true;
+        clearRetry();
+        setStatus("disconnected");
+        if (isSignalRAuthError(err)) {
+          onAuthError?.(err);
+        }
+        return;
+      }
+      if (hasConnectedOnce) {
+        needsReconnectSync = true;
       }
       scheduleRetry();
     });
@@ -607,20 +649,35 @@ export function createSuperAdminNotificationConnection({
         setStatus("disconnected");
         return;
       }
+      hasConnectedOnce = true;
       retryAttempt = 0;
       setStatus("connected");
-    } catch {
+      if (needsReconnectSync) {
+        needsReconnectSync = false;
+        onReconnected?.();
+      }
+    } catch (err) {
       if (connection === conn) connection = null;
       try {
         await conn.stop();
       } catch {
         // Ignore cleanup errors on failed start attempt.
       }
-      if (!stopped) {
-        scheduleRetry();
-      } else {
+      if (stopped) {
         setStatus("disconnected");
+        return;
       }
+      if (isSignalRAuthError(err)) {
+        stopped = true;
+        clearRetry();
+        setStatus("disconnected");
+        onAuthError?.(err);
+        return;
+      }
+      if (hasConnectedOnce) {
+        needsReconnectSync = true;
+      }
+      scheduleRetry();
     }
   }
 
@@ -640,9 +697,26 @@ export function createSuperAdminNotificationConnection({
     }
   }
 
+  async function verifySession() {
+    if (stopped || !connection || currentStatus !== "connected") {
+      return false;
+    }
+    try {
+      const ok = await connection.invoke("VerifySessionAsync");
+      if (!ok) {
+        await stop();
+        onSessionRevoked?.({ reason: "Session expired or revoked." });
+      }
+      return Boolean(ok);
+    } catch {
+      return false;
+    }
+  }
+
   return {
     start,
     stop,
+    verifySession,
     getStatus: () => currentStatus,
   };
 }

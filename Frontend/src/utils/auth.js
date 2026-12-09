@@ -1,4 +1,5 @@
 import { apiGetUsers, apiUpdateUser, apiDeleteUser, apiUpdateUserPassword } from '../api/userApi';
+import { apiUrl } from '../api/apiConfig';
 import { apiLogin, apiVerifyMfaLogin, apiRegister, apiGetMe } from '../api/authApi';
 import { AUTH_SESSION_STORAGE_KEYS, isAllowedForRoute as checkRouteAccess, isTokenExpired } from './authSecurity';
 import { clearTenantBrandingCache } from './branding';
@@ -381,6 +382,17 @@ export function setSession(session, token = null) {
 
 export function logoutUser() {
   try {
+    const token = typeof localStorage !== 'undefined' ? String(localStorage.getItem('avsr_jwt_token') || '').trim() : '';
+    if (token && !token.startsWith('mock-jwt-token') && !isTokenExpired(token) && typeof fetch === 'function') {
+      fetch(apiUrl('/api/v1/auth/logout'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        keepalive: true,
+      }).catch(() => {});
+    }
     AUTH_SESSION_STORAGE_KEYS.forEach(key => {
       localStorage.removeItem(key);
       sessionStorage.removeItem(key);

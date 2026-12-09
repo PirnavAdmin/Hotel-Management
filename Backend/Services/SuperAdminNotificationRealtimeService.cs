@@ -11,17 +11,37 @@ namespace HMS.Services;
 
 /// <summary>
 /// Pushes verified, post-commit Super Admin notification events over SignalR
-/// exclusively to authenticated PlatformSuperAdmin groups with duplicate-event suppression.
+/// exclusively to authenticated PlatformSuperAdmin groups with duplicate-event suppression
+/// and active session eviction on revocation/expiry.
 /// </summary>
 public interface ISuperAdminNotificationPublisher
 {
     int ActiveConnectionCount { get; }
     void TrackConnection(string connectionId, long userId);
+    void TrackConnection(string connectionId, long userId, string? sessionKey, DateTime? expiresAtUtc, Action? abortAction = null) =>
+        TrackConnection(connectionId, userId);
     void UntrackConnection(string connectionId);
+    Task RevokeSessionConnectionsAsync(string sessionKey, string reason = "Session revoked.", CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
+    Task RevokeUserConnectionsAsync(long userId, string? excludeSessionKey = null, string reason = "User sessions revoked.", CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
     Task PublishNotificationCreatedAsync(PlatformNotification notification, CancellationToken cancellationToken = default);
     Task PublishNotificationReadAsync(PlatformNotification notification, CancellationToken cancellationToken = default);
     Task PublishNotificationArchivedAsync(PlatformNotification notification, CancellationToken cancellationToken = default);
+    Task PublishNotificationArchivedAsync(PlatformNotification notification, bool wasUnread, CancellationToken cancellationToken = default) =>
+        PublishNotificationArchivedAsync(notification, cancellationToken);
     Task PublishNotificationsAllReadAsync(long? actorUserId, long? organizationId, int updatedCount, int unreadCount, CancellationToken cancellationToken = default);
+    Task PublishNotificationsAllReadAsync(
+        long? actorUserId,
+        long? organizationId,
+        int updatedCount,
+        int unreadCount,
+        string? scope,
+        string? category,
+        string? severity,
+        bool userTargetedOnly,
+        CancellationToken cancellationToken = default) =>
+        PublishNotificationsAllReadAsync(actorUserId, organizationId, updatedCount, unreadCount, cancellationToken);
 }
 
 public class SuperAdminNotificationRealtimeService : ISuperAdminNotificationPublisher
@@ -30,10 +50,18 @@ public class SuperAdminNotificationRealtimeService : ISuperAdminNotificationPubl
     private const string UserGroupPrefix = "super-admin-user:";
     private static readonly TimeSpan DedupeWindow = TimeSpan.FromSeconds(15);
 
+    private sealed record ConnectionEntry(
+        string ConnectionId,
+        long UserId,
+        string? SessionKey,
+        DateTime? ExpiresAtUtc,
+        Action? AbortAction);
+
     private readonly IHubContext<SuperAdminNotificationHub> _hubContext;
     private readonly ILogger<SuperAdminNotificationRealtimeService> _logger;
-    private readonly ConcurrentDictionary<string, long> _connections = new();
+    private readonly ConcurrentDictionary<string, ConnectionEntry> _connections = new();
     private readonly ConcurrentDictionary<string, DateTime> _recentEventIds = new();
+    private readonly object _dedupeLock = new();
 
     public SuperAdminNotificationRealtimeService(
         IHubContext<SuperAdminNotificationHub> hubContext,
@@ -47,11 +75,15 @@ public class SuperAdminNotificationRealtimeService : ISuperAdminNotificationPubl
 
     public static string GetUserGroupName(long userId) => $"{UserGroupPrefix}{userId}";
 
-    public void TrackConnection(string connectionId, long userId)
+    public void TrackConnection(string connectionId, long userId) =>
+        TrackConnection(connectionId, userId, null, null, null);
+
+    public void TrackConnection(string connectionId, long userId, string? sessionKey, DateTime? expiresAtUtc, Action? abortAction = null)
     {
         if (!string.IsNullOrWhiteSpace(connectionId) && userId > 0)
         {
-            _connections[connectionId] = userId;
+            string? cleanSid = string.IsNullOrWhiteSpace(sessionKey) ? null : sessionKey.Trim();
+            _connections[connectionId] = new ConnectionEntry(connectionId, userId, cleanSid, expiresAtUtc, abortAction);
         }
     }
 
@@ -63,20 +95,119 @@ public class SuperAdminNotificationRealtimeService : ISuperAdminNotificationPubl
         }
     }
 
+    public async Task RevokeSessionConnectionsAsync(string sessionKey, string reason = "Session revoked.", CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(sessionKey))
+        {
+            return;
+        }
+
+        string cleanSid = sessionKey.Trim();
+        foreach (var entry in _connections.Values)
+        {
+            if (string.Equals(entry.SessionKey, cleanSid, StringComparison.Ordinal))
+            {
+                await EvictConnectionAsync(entry, reason, cancellationToken);
+            }
+        }
+    }
+
+    public async Task RevokeUserConnectionsAsync(long userId, string? excludeSessionKey = null, string reason = "User sessions revoked.", CancellationToken cancellationToken = default)
+    {
+        if (userId <= 0)
+        {
+            return;
+        }
+
+        string? keepSid = string.IsNullOrWhiteSpace(excludeSessionKey) ? null : excludeSessionKey.Trim();
+        foreach (var entry in _connections.Values)
+        {
+            if (entry.UserId == userId &&
+                (keepSid == null || !string.Equals(entry.SessionKey, keepSid, StringComparison.Ordinal)))
+            {
+                await EvictConnectionAsync(entry, reason, cancellationToken);
+            }
+        }
+    }
+
+    private async Task PruneExpiredConnectionsAsync(CancellationToken cancellationToken)
+    {
+        DateTime utcNow = DateTime.UtcNow;
+        foreach (var entry in _connections.Values)
+        {
+            if (entry.ExpiresAtUtc.HasValue && entry.ExpiresAtUtc.Value <= utcNow)
+            {
+                await EvictConnectionAsync(entry, "JWT session expired.", cancellationToken);
+            }
+        }
+    }
+
+    private async Task EvictConnectionAsync(ConnectionEntry entry, string reason, CancellationToken cancellationToken)
+    {
+        _connections.TryRemove(entry.ConnectionId, out _);
+
+        try
+        {
+            await _hubContext.Groups.RemoveFromGroupAsync(entry.ConnectionId, PlatformAdminsGroup, cancellationToken);
+            await _hubContext.Groups.RemoveFromGroupAsync(entry.ConnectionId, GetUserGroupName(entry.UserId), cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Non-fatal group cleanup failure while evicting connection {ConnectionId}.", entry.ConnectionId);
+        }
+
+        try
+        {
+            await _hubContext.Clients.Client(entry.ConnectionId).SendAsync("SessionRevoked", new
+            {
+                reason,
+                timestamp = DateTime.UtcNow
+            }, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Non-fatal SessionRevoked push failure for connection {ConnectionId}.", entry.ConnectionId);
+        }
+
+        try
+        {
+            entry.AbortAction?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Non-fatal abort callback failure for connection {ConnectionId}.", entry.ConnectionId);
+        }
+    }
+
     public Task PublishNotificationCreatedAsync(PlatformNotification notification, CancellationToken cancellationToken = default) =>
-        PublishNotificationEventAsync("NotificationCreated", notification, cancellationToken);
+        PublishNotificationEventAsync("NotificationCreated", notification, null, cancellationToken);
 
     public Task PublishNotificationReadAsync(PlatformNotification notification, CancellationToken cancellationToken = default) =>
-        PublishNotificationEventAsync("NotificationRead", notification, cancellationToken);
+        PublishNotificationEventAsync("NotificationRead", notification, true, cancellationToken);
 
     public Task PublishNotificationArchivedAsync(PlatformNotification notification, CancellationToken cancellationToken = default) =>
-        PublishNotificationEventAsync("NotificationArchived", notification, cancellationToken);
+        PublishNotificationEventAsync("NotificationArchived", notification, null, cancellationToken);
+
+    public Task PublishNotificationArchivedAsync(PlatformNotification notification, bool wasUnread, CancellationToken cancellationToken = default) =>
+        PublishNotificationEventAsync("NotificationArchived", notification, wasUnread, cancellationToken);
+
+    public Task PublishNotificationsAllReadAsync(
+        long? actorUserId,
+        long? organizationId,
+        int updatedCount,
+        int unreadCount,
+        CancellationToken cancellationToken = default) =>
+        PublishNotificationsAllReadAsync(actorUserId, organizationId, updatedCount, unreadCount, null, null, null, false, cancellationToken);
 
     public async Task PublishNotificationsAllReadAsync(
         long? actorUserId,
         long? organizationId,
         int updatedCount,
         int unreadCount,
+        string? scope,
+        string? category,
+        string? severity,
+        bool userTargetedOnly,
         CancellationToken cancellationToken = default)
     {
         if (updatedCount <= 0)
@@ -84,12 +215,18 @@ public class SuperAdminNotificationRealtimeService : ISuperAdminNotificationPubl
             return;
         }
 
+        await PruneExpiredConnectionsAsync(cancellationToken);
+
         DateTime now = DateTime.UtcNow;
-        string eventId = $"NotificationsAllRead:{actorUserId ?? 0}:{organizationId ?? 0}:{updatedCount}:{unreadCount}:{now.Ticks / TimeSpan.TicksPerSecond}";
+        string eventId = $"NotificationsAllRead:{actorUserId ?? 0}:{organizationId ?? 0}:{scope ?? "all"}:{category ?? "all"}:{severity ?? "all"}:{updatedCount}:{unreadCount}:{now.Ticks / TimeSpan.TicksPerSecond}";
         if (!TryAcquireEventSlot(eventId, now))
         {
             return;
         }
+
+        string targetGroup = userTargetedOnly && actorUserId.HasValue
+            ? GetUserGroupName(actorUserId.Value)
+            : PlatformAdminsGroup;
 
         var payload = new
         {
@@ -97,6 +234,10 @@ public class SuperAdminNotificationRealtimeService : ISuperAdminNotificationPubl
             eventType = "NotificationsAllRead",
             actorUserId,
             organizationId,
+            scope,
+            category,
+            severity,
+            userTargetedOnly,
             updatedCount,
             unreadCount,
             timestamp = now
@@ -104,7 +245,7 @@ public class SuperAdminNotificationRealtimeService : ISuperAdminNotificationPubl
 
         try
         {
-            await _hubContext.Clients.Group(PlatformAdminsGroup).SendAsync("NotificationsAllRead", payload, cancellationToken);
+            await _hubContext.Clients.Group(targetGroup).SendAsync("NotificationsAllRead", payload, cancellationToken);
         }
         catch (Exception ex)
         {
@@ -115,12 +256,15 @@ public class SuperAdminNotificationRealtimeService : ISuperAdminNotificationPubl
     private async Task PublishNotificationEventAsync(
         string eventType,
         PlatformNotification notification,
+        bool? wasUnread,
         CancellationToken cancellationToken)
     {
         if (notification == null || notification.NotificationId <= 0)
         {
             return;
         }
+
+        await PruneExpiredConnectionsAsync(cancellationToken);
 
         DateTime utcStamp = notification.UpdatedAt != default ? notification.UpdatedAt : DateTime.UtcNow;
         string eventId = $"{eventType}:{notification.NotificationId}:{utcStamp.Ticks}";
@@ -137,6 +281,7 @@ public class SuperAdminNotificationRealtimeService : ISuperAdminNotificationPubl
         {
             eventId,
             eventType,
+            wasUnread,
             timestamp = DateTime.UtcNow,
             notification = BuildSafeNotificationProjection(notification)
         };
@@ -168,10 +313,15 @@ public class SuperAdminNotificationRealtimeService : ISuperAdminNotificationPubl
             status = n.Status,
             isRead = string.Equals(n.Status, "Read", StringComparison.OrdinalIgnoreCase),
             isArchived = string.Equals(n.Status, "Archived", StringComparison.OrdinalIgnoreCase),
+            sourceType = n.SourceType ?? "",
+            sourceRecordId = n.SourceRecordId,
             actionModule = n.ActionModule ?? "",
             actionRecordId = n.ActionRecordId,
             dedupeKey = n.DedupeKey ?? "",
+            createdByUserId = n.CreatedByUserId,
+            readByUserId = n.ReadByUserId,
             readAt = n.ReadAt,
+            archivedByUserId = n.ArchivedByUserId,
             archivedAt = n.ArchivedAt,
             createdAt = n.CreatedAt,
             updatedAt = n.UpdatedAt
@@ -180,23 +330,26 @@ public class SuperAdminNotificationRealtimeService : ISuperAdminNotificationPubl
 
     private bool TryAcquireEventSlot(string eventId, DateTime utcNow)
     {
-        if (_recentEventIds.Count > 500)
+        lock (_dedupeLock)
         {
-            foreach (var entry in _recentEventIds)
+            if (_recentEventIds.Count > 500)
             {
-                if (utcNow - entry.Value > DedupeWindow)
+                foreach (var entry in _recentEventIds)
                 {
-                    _recentEventIds.TryRemove(entry.Key, out _);
+                    if (utcNow - entry.Value > DedupeWindow)
+                    {
+                        _recentEventIds.TryRemove(entry.Key, out _);
+                    }
                 }
             }
-        }
 
-        if (_recentEventIds.TryGetValue(eventId, out DateTime seenAt) && utcNow - seenAt <= DedupeWindow)
-        {
-            return false;
-        }
+            if (_recentEventIds.TryGetValue(eventId, out DateTime seenAt) && utcNow - seenAt <= DedupeWindow)
+            {
+                return false;
+            }
 
-        _recentEventIds[eventId] = utcNow;
-        return true;
+            _recentEventIds[eventId] = utcNow;
+            return true;
+        }
     }
 }

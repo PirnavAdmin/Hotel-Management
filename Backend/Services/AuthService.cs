@@ -27,6 +27,7 @@ public class AuthService
     private readonly AppDbContext? _dbContext;
     private readonly AuthRateLimiter _rateLimiter;
     private readonly StaffMfaService _mfaService;
+    private readonly ISuperAdminNotificationPublisher? _notificationPublisher;
     private static readonly ConcurrentDictionary<string, (string OtpHash, DateTime ExpiresAt)> MemoryOtpStore = new();
 
     public AuthService(
@@ -36,7 +37,8 @@ public class AuthService
         ILogger<AuthService> logger,
         AppDbContext? dbContext = null,
         AuthRateLimiter? rateLimiter = null,
-        StaffMfaService? mfaService = null)
+        StaffMfaService? mfaService = null,
+        ISuperAdminNotificationPublisher? notificationPublisher = null)
     {
         _spService = spService;
         _configuration = configuration;
@@ -45,6 +47,7 @@ public class AuthService
         _dbContext = dbContext;
         _rateLimiter = rateLimiter ?? new AuthRateLimiter();
         _mfaService = mfaService ?? new StaffMfaService(configuration);
+        _notificationPublisher = notificationPublisher;
     }
 
     public async Task<RegisterResponseDto> RegisterAsync(RegisterRequestDto request)
@@ -612,6 +615,18 @@ public class AuthService
             "MFA disabled by user",
             excludeSessionKey: currentSessionKey);
 
+        if (revokedOtherSessions > 0 && _notificationPublisher != null)
+        {
+            try
+            {
+                await _notificationPublisher.RevokeUserConnectionsAsync(user.UserId, currentSessionKey, "MFA disabled by user.");
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Non-fatal SignalR disconnect failure after MFA disable for user {UserId}.", user.UserId);
+            }
+        }
+
         await WriteAuthAuditAsync(user.UserId, user.UserName, "MFA_DISABLED", "users", user.UserId.ToString(), new { revokedOtherSessions }, ipAddress, "WARN");
 
         return (true, 200, new
@@ -1177,11 +1192,22 @@ public class AuthService
 
         if (_dbContext != null)
         {
-            await SessionSecurityService.RevokeUserSessionsAsync(
+            int revokedCount = await SessionSecurityService.RevokeUserSessionsAsync(
                 _dbContext,
                 user.UserId,
                 user.UserId,
                 "Password reset via OTP");
+            if (revokedCount > 0 && _notificationPublisher != null)
+            {
+                try
+                {
+                    await _notificationPublisher.RevokeUserConnectionsAsync(user.UserId, null, "Password reset via OTP.");
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Non-fatal SignalR disconnect failure after password reset for user {UserId}.", user.UserId);
+                }
+            }
         }
 
         return new { success = true, message = "Password reset successfully." };
