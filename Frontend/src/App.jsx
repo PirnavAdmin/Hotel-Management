@@ -1,4 +1,6 @@
 import { getSavedTheme, applyTheme, normalizeTheme } from './utils/theme';
+import { getSession } from './utils/auth';
+import { getScopedSettingsKey } from './utils/branding';
 import React, { useState, useEffect, useRef, useCallback, Suspense, lazy } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 // Lazy-loaded full views & modals
@@ -121,8 +123,11 @@ const STORAGE_KEY_STAFF = "gourmet_pos_staff_v1";
 const STORAGE_KEY_INVENTORY = "gourmet_pos_inventory_v1";
 const STORAGE_KEY_SALARY_PAYMENTS = "gourmet_pos_salary_payments_v1";
 const STORAGE_KEY_INVENTORY_PURCHASES = "gourmet_pos_inventory_purchases_v1";
-const STOCK_DEDUCTION_LEDGER_KEY = "gourmet_pos_inventory_deductions_v1";
-const RESTAURANT_SETTINGS_KEY = "gourmet_pos_settings_v1";
+const getStockDeductionLedgerKey = () => {
+  const s = getSession() || {};
+  return `gourmet_pos_inventory_deductions_v1_${s.organizationId || "0"}_${s.restaurantId || "0"}_${s.branchId || "0"}`;
+};
+const getRestaurantSettingsKey = () => getScopedSettingsKey(getSession() || {});
 
 const readStoredArray = (key) => {
   try {
@@ -295,7 +300,7 @@ export const DEFAULT_RESTAURANT_LOGO = "/restaurant-logo.png";
 
 const readRestaurantSettings = () => {
   try {
-    const raw = localStorage.getItem(RESTAURANT_SETTINGS_KEY);
+    const raw = localStorage.getItem(getRestaurantSettingsKey());
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === "object") {
@@ -703,7 +708,7 @@ export function App() {
     const applySharedSettings = (settings) => {
       if (!settings || typeof settings !== "object") return;
       let local = {};
-      try { local = JSON.parse(localStorage.getItem(RESTAURANT_SETTINGS_KEY) || "{}"); } catch {}
+      try { local = JSON.parse(localStorage.getItem(getRestaurantSettingsKey()) || "{}"); } catch {}
 
       const cleanServer = {};
       Object.entries(settings).forEach(([key, val]) => {
@@ -754,7 +759,7 @@ export function App() {
 
       // Theme preference is local to this browser; use the app default until selected.
 
-      try { localStorage.setItem(RESTAURANT_SETTINGS_KEY, JSON.stringify(merged)); } catch {}
+      try { localStorage.setItem(getRestaurantSettingsKey(), JSON.stringify(merged)); } catch {}
       if (active) {
         setRestaurantSettings(merged);
         window.dispatchEvent(new Event("restaurant-settings-updated"));
@@ -774,7 +779,7 @@ export function App() {
         } catch {}
         const data = await requestSharedNetworkState();
         if (data && active) {
-          applySharedSettings(data?.[RESTAURANT_SETTINGS_KEY] || data?.data?.[RESTAURANT_SETTINGS_KEY] || data?.restaurantSettings);
+          applySharedSettings(data?.[getRestaurantSettingsKey()] || data?.data?.[getRestaurantSettingsKey()] || data?.restaurantSettings);
         }
       })().finally(() => { settingsRefreshPromise = null; });
       return settingsRefreshPromise;
@@ -798,8 +803,8 @@ export function App() {
       try {
         const message = JSON.parse(event.data);
         const settings =
-          message?.payload?.[RESTAURANT_SETTINGS_KEY] ||
-          message?.payload?.data?.[RESTAURANT_SETTINGS_KEY] ||
+          message?.payload?.[getRestaurantSettingsKey()] ||
+          message?.payload?.data?.[getRestaurantSettingsKey()] ||
           message?.payload?.restaurantSettings ||
           (message?.type === "restaurantSetting:updated" ? (message?.payload?.data || message?.payload) : null);
         if (settings) applySharedSettings(settings);
@@ -1027,7 +1032,40 @@ export function App() {
   // Navigation & Table Selection ('tables' | 'order' | 'kot')
   const [activeView, setActiveView] = useState("tables");
   const [activeKotStation, setActiveKotStation] = useState("kitchen");
-  const [selectedTableId, setSelectedTableId] = useState(null);
+  const currentSession = getSession() || {};
+  const selectedTableStorageKey = `pirnav_selected_table_${currentSession?.organizationId || "0"}_${currentSession?.restaurantId || "0"}_${currentSession?.branchId || "0"}`;
+  const [selectedTableId, setSelectedTableId] = useState(() => {
+    try {
+      return sessionStorage.getItem(selectedTableStorageKey) || null;
+    } catch {
+      return null;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      if (selectedTableId) {
+        sessionStorage.setItem(selectedTableStorageKey, String(selectedTableId));
+      } else {
+        sessionStorage.removeItem(selectedTableStorageKey);
+      }
+    } catch {}
+  }, [selectedTableId, selectedTableStorageKey]);
+
+  useEffect(() => {
+    if (!selectedTableId || String(selectedTableId) === "takeaway" || !Array.isArray(tables) || tables.length === 0) {
+      return;
+    }
+    const exists = tables.some(
+      (t) =>
+        String(t.id) === String(selectedTableId) ||
+        String(t.backendTableId) === String(selectedTableId) ||
+        String(t.tableNumber) === String(selectedTableId)
+    );
+    if (!exists) {
+      setSelectedTableId(null);
+    }
+  }, [selectedTableId, tables]);
   const [takeawayCheckoutTable, setTakeawayCheckoutTable] = useState(null);
   const [takeawayOrderRefreshToken, setTakeawayOrderRefreshToken] = useState(0);
   const takeawayCheckoutInFlightRef = useRef(false);
@@ -2506,7 +2544,7 @@ export function App() {
             setInventoryPurchases((current) => mergeInventoryPurchases(current, incomingPurchases));
           }
         } catch {}
-      } else if (e.key === RESTAURANT_SETTINGS_KEY) {
+      } else if (e.key === getRestaurantSettingsKey()) {
         try {
           const incomingSettings = JSON.parse(e.newValue);
           if (incomingSettings && typeof incomingSettings === "object") {
@@ -4256,7 +4294,7 @@ export function App() {
       ).trim();
       let deductionLedger = [];
       try {
-        deductionLedger = JSON.parse(localStorage.getItem(STOCK_DEDUCTION_LEDGER_KEY) || "[]");
+        deductionLedger = JSON.parse(localStorage.getItem(getStockDeductionLedgerKey()) || "[]");
       } catch {}
       if (!Array.isArray(deductionLedger)) deductionLedger = [];
 
@@ -4363,7 +4401,7 @@ export function App() {
           window.dispatchEvent(new CustomEvent("avsr-inventory-updated", { detail: updatedInventory }));
           if (invoiceKey) {
             const nextLedger = [...new Set([...deductionLedger, invoiceKey])].slice(-1000);
-            localStorage.setItem(STOCK_DEDUCTION_LEDGER_KEY, JSON.stringify(nextLedger));
+            localStorage.setItem(getStockDeductionLedgerKey(), JSON.stringify(nextLedger));
           }
 
           if (lowStockAlerts.length > 0) {

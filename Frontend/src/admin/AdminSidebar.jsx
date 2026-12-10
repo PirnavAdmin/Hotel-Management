@@ -69,22 +69,22 @@ export function AdminSidebar({
     }
   };
 
-  const [liveLogo, setLiveLogo] = useState(() => restaurantLogo || getStoredSettings().logo || "/restaurant-logo.png");
+  const [liveLogo, setLiveLogo] = useState(() => restaurantLogo || getStoredSettings().logo || "");
   const [liveLogoBg, setLiveLogoBg] = useState(() => getStoredSettings().logoBg || "");
   const [liveName, setLiveName] = useState(() => {
     const sName = getStoredSettings().restaurantName;
     if (sName && sName.trim() && sName.trim().toLowerCase() !== "restaurant" && !/bhanu|avsr/i.test(sName)) return sName.trim();
     if (restaurantName && restaurantName.trim() && restaurantName.trim().toLowerCase() !== "restaurant" && !/bhanu|avsr/i.test(restaurantName)) return restaurantName.trim();
-    return "The Rustic Spin";
+    return "Restaurant POS";
   });
   const [liveTagline, setLiveTagline] = useState(() => {
     const tag = getStoredSettings().tagline || restaurantTagline;
-    return tag && !/bhanu/i.test(tag) ? tag : "Restaurant Management and Fine Dining";
+    return tag && !/bhanu/i.test(tag) ? tag : "Restaurant Management";
   });
 
   useEffect(() => {
     if (restaurantLogo) setLiveLogo(restaurantLogo);
-    else setLiveLogo(getStoredSettings().logo || "/restaurant-logo.png");
+    else setLiveLogo(getStoredSettings().logo || "");
 
     if (restaurantName && restaurantName.trim().toLowerCase() !== "restaurant") {
       setLiveName(restaurantName.trim());
@@ -96,7 +96,7 @@ export function AdminSidebar({
     const handleUpdate = (e) => {
       const fresh = e?.detail || getStoredSettings();
       if (fresh?.logo) setLiveLogo(fresh.logo);
-      else setLiveLogo(getStoredSettings().logo || restaurantLogo || "/restaurant-logo.png");
+      else setLiveLogo(getStoredSettings().logo || restaurantLogo || "");
 
       if (fresh?.logoBg !== undefined) setLiveLogoBg(fresh.logoBg || "");
       else setLiveLogoBg(getStoredSettings().logoBg || "");
