@@ -1493,6 +1493,9 @@ export function App() {
   const handlePosLogin = (s) => {
     setPosSession(s);
     saveRouteSession(SESSION_KEY_POS, s);
+    setActiveView("tables");
+    setSelectedTableId(null);
+    setIsPastOrdersOpen(false);
   };
   const handleKotLogin = (s) => {
     setKotSession(s);
@@ -1524,7 +1527,7 @@ export function App() {
       navigate("/kot");
     } else {
       handlePosLogin(s);
-      navigate("/pos");
+      navigate("/", { replace: true });
     }
   };
 
@@ -1607,6 +1610,16 @@ export function App() {
       navigate("/login", { replace: true });
     }
   }, [authRestorePending, adminSession, kotSession, posSession, isAdminRoute, isKotRoute, isPosLoginRoute, isSuperAdminRoute, location.pathname, navigate]);
+
+  useEffect(() => {
+    if (authRestorePending || !posSession) return;
+    if (location.pathname === "/pos" || location.pathname === "/staff" || location.pathname === "/login") {
+      setActiveView("tables");
+      setSelectedTableId(null);
+      setIsPastOrdersOpen(false);
+      navigate("/", { replace: true });
+    }
+  }, [authRestorePending, location.pathname, navigate, posSession]);
 
   // Modals state
   const [isAdminOpen, setIsAdminOpen] = useState(false);
@@ -5412,6 +5425,7 @@ export function App() {
             tables={tables}
             activeView={activeView}
             setActiveView={setActiveView}
+            isPastOrdersOpen={isPastOrdersOpen}
             selectedTableId={selectedTableId}
             onResetData={handleResetData}
             onOpenPastOrders={() => {
