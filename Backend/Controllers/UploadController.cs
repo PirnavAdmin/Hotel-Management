@@ -23,12 +23,20 @@ public class UploadController : ControllerBase
         _logger = logger;
     }
 
-    [AllowAnonymous]
+    [Authorize]
     [HttpPost]
     [Consumes("multipart/form-data")]
     public async Task<IActionResult> Upload([FromForm] ImageUploadDto dto)
     {
-        _logger.LogInformation("Received request to upload image via UploadController.");
+        if (User?.Identity?.IsAuthenticated != true)
+        {
+            return Unauthorized(new { success = false, message = "Authentication required to upload files." });
+        }
+
+        var orgId = User.FindFirst("organizationId")?.Value;
+        var restId = User.FindFirst("restaurantId")?.Value;
+        var branchId = User.FindFirst("branchId")?.Value;
+        _logger.LogInformation("Received authenticated upload request (Org={OrgId}, Rest={RestId}, Branch={BranchId}).", orgId, restId, branchId);
 
         var file = dto?.File ?? dto?.Image ?? Request.Form.Files.FirstOrDefault();
         if (file == null || file.Length == 0)

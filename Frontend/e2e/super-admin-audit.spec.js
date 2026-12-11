@@ -305,7 +305,7 @@ test.describe("Phase 3.43 – Super Admin Portal QA", () => {
 
     const navChecks = [
       ["Tenants", "Tenant Management"],
-      ["Restaurants & Brands", "Restaurants & Brands"],
+      ["Restaurants & Brands", "Restaurants & Multi-Brand Management"],
       ["Registrations", "Restaurant Registration Approvals"],
       ["Demo Requests", "Demo Requests"],
       ["Admins & Users", "Admin & User Management"],
@@ -323,7 +323,7 @@ test.describe("Phase 3.43 – Super Admin Portal QA", () => {
 
     for (const [btnLabel, heading] of navChecks) {
       await page.getByRole("navigation", { name: "Super Admin modules" }).getByRole("button", { name: btnLabel, exact: true }).click();
-      await expect(page.getByRole("heading", { name: heading })).toBeVisible();
+      await expect(page.getByRole("heading", { name: heading, level: 1, exact: true })).toBeVisible();
     }
 
     // Verify the subscriptions custom quote editor renders its form.
@@ -424,10 +424,17 @@ test.describe("Phase 3.96 – Super Admin Real-Time Notification SignalR Deliver
       const urlObj = new URL(route.request().url());
       const status = urlObj.searchParams.get("status") || "active";
       const severity = urlObj.searchParams.get("severity") || "all";
+      const category = urlObj.searchParams.get("category") || "all";
+      const search = (urlObj.searchParams.get("search") || "").trim().toLowerCase();
       const filtered = notificationsDb.filter((n) => {
         if (status === "active" && n.status === "Archived") return false;
         if (status !== "all" && status !== "active" && n.status.toLowerCase() !== status.toLowerCase()) return false;
         if (severity !== "all" && n.severity !== severity) return false;
+        if (category !== "all" && n.category.toLowerCase() !== category.toLowerCase()) return false;
+        if (search) {
+          const hay = `${n.title} ${n.message} ${n.category} ${n.organizationName || ""}`.toLowerCase();
+          if (!hay.includes(search)) return false;
+        }
         return true;
       });
       const unreadCount = notificationsDb.filter((n) => n.status === "Unread").length;
@@ -504,13 +511,21 @@ test.describe("Phase 3.96 – Super Admin Real-Time Notification SignalR Deliver
     await expect(inboxSection.getByText("Live Critical Security Alert")).toHaveCount(1);
     await expect(page.getByRole("button", { name: "Mark All Read (2)" })).toBeVisible();
 
+    // Verify search filter hides non-matching live notifications while preserving matching items
+    const searchInput = page.getByLabel("Search notifications");
+    await searchInput.fill("Initial");
+    await expect(inboxSection.getByText("Initial Platform Alert")).toBeVisible();
+    await expect(inboxSection.getByText("Live Critical Security Alert")).toHaveCount(0);
+    await searchInput.fill("");
+    await expect(inboxSection.getByText("Live Critical Security Alert")).toBeVisible();
+
     // Verify severity filter hides INFO item while keeping CRITICAL live item
     await page.getByLabel("Filter notifications by severity").selectOption("CRITICAL");
     await expect(inboxSection.getByText("Live Critical Security Alert")).toBeVisible();
     await expect(inboxSection.getByText("Initial Platform Alert")).toHaveCount(0);
     await page.getByLabel("Filter notifications by severity").selectOption("all");
 
-    // Push NotificationRead -> updates unread count immediately to 1
+    // Push NotificationRead -> updates row status and unread count immediately to 1
     liveItem.status = "Read";
     liveItem.isRead = true;
     pushFrame("NotificationRead", {
@@ -520,6 +535,7 @@ test.describe("Phase 3.96 – Super Admin Real-Time Notification SignalR Deliver
       notification: { ...liveItem },
     });
     await expect(page.getByRole("button", { name: "Mark All Read (1)" })).toBeVisible();
+    await expect(inboxSection.getByRole("button", { name: "Mark Read" })).toHaveCount(1);
 
     // Push NotificationArchived for already-Read item -> disappears from active inbox, unread stays 1
     liveItem.status = "Archived";
@@ -533,7 +549,7 @@ test.describe("Phase 3.96 – Super Admin Real-Time Notification SignalR Deliver
     await expect(inboxSection.getByText("Live Critical Security Alert")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Mark All Read (1)" })).toBeVisible();
 
-    // Push NotificationsAllRead -> unread count updates to 0
+    // Push NotificationsAllRead -> updates visible record to Read and unread count to 0
     notificationsDb[1].status = "Read";
     notificationsDb[1].isRead = true;
     pushFrame("NotificationsAllRead", {
@@ -544,6 +560,35 @@ test.describe("Phase 3.96 – Super Admin Real-Time Notification SignalR Deliver
       unreadCount: 0,
     });
     await expect(page.getByRole("button", { name: "Mark All Read (0)" })).toBeVisible();
+    await expect(inboxSection.getByRole("button", { name: "Mark Read" })).toHaveCount(0);
+
+    // Simulate transient drop + missed backend notification -> reconnect synchronizes inbox
+    notificationsDb.unshift({
+      id: 303,
+      notificationId: 303,
+      scope: "Platform",
+      organizationId: null,
+      organizationName: "Platform",
+      targetUserId: null,
+      title: "Missed During Disconnect",
+      message: "Synchronized automatically upon SignalR reconnect.",
+      category: "System",
+      severity: "WARNING",
+      status: "Unread",
+      isRead: false,
+      isArchived: false,
+      actionModule: "",
+      actionRecordId: null,
+      dedupeKey: "missed-303",
+      createdAt: "2026-12-09T10:05:00Z",
+      updatedAt: "2026-12-09T10:05:00Z",
+    });
+    const priorConnCount = wsConnectionCount;
+    await activeSocket.close({ code: 1011, reason: "Simulated transient drop" });
+    await expect.poll(() => wsConnectionCount).toBeGreaterThan(priorConnCount);
+    await expect(page.getByText("Live Push: Connected", { exact: true })).toBeVisible();
+    await expect(inboxSection.getByText("Missed During Disconnect")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Mark All Read (1)" })).toBeVisible();
 
     // Logout must immediately close SignalR WebSocket connection
     await page.getByRole("button", { name: "Sign Out" }).click();
