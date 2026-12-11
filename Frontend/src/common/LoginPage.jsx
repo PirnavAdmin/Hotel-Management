@@ -640,11 +640,11 @@ export function LoginPage({
             type="button"
             className="bhanu-login-back-btn"
             onClick={handleBackToLanding}
-            title="Back to Customer Menu"
-            aria-label="Back to Customer Menu"
+            title="Back to landing page"
+            aria-label="Back to landing page"
           >
             <ArrowLeft size={16} />
-            <span>Customer Menu</span>
+            <span>Back to Home</span>
           </button>
         </div>
       )}
@@ -1238,12 +1238,7 @@ export function LoginPage({
 // ── Tiny shared sub-components ────────────────────────────────
 function Err({ msg }) {
   return (
-    <div style={{
-      background: 'rgba(239,68,68,0.12)', border: '1.5px solid rgba(239,68,68,0.4)',
-      borderRadius:'8px', padding:'0.45rem 0.75rem',
-      color: 'var(--danger)', fontSize:'0.76rem', fontWeight:700,
-      marginBottom:'0.65rem', display:'flex', alignItems:'center', gap:'0.4rem'
-    }}>
+    <div className="bhanu-auth-error" role="alert">
       <span>⚠️</span><span>{msg}</span>
     </div>
   );

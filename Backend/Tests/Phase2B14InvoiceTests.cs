@@ -128,6 +128,73 @@ public static class Phase2B14InvoiceTests
             }
         });
 
+        await RunTest("Checkout releases a same-named table only in the order branch", async () =>
+        {
+            using var harness = new InvoiceTestHarness();
+            await harness.SeedAsync();
+
+            harness.Db.RestaurantTables.AddRange(
+                new RestaurantTable
+                {
+                    TableId = 11,
+                    BranchId = 1,
+                    TableNumber = "1",
+                    TableName = "Table 1",
+                    Status = "occupied"
+                },
+                new RestaurantTable
+                {
+                    TableId = 22,
+                    BranchId = 2,
+                    TableNumber = "1",
+                    TableName = "Table 1",
+                    Status = "occupied"
+                });
+
+            var order = new Order
+            {
+                OrderNumber = "ORD-BRANCH-2-1",
+                OutletId = 2,
+                BranchId = 2,
+                OrderType = "DineIn",
+                TableId = 99,
+                TableName = "Table 1",
+                Status = "Active",
+                IsActive = true,
+                CreatedAt = DateTime.UtcNow
+            };
+            order.Items.Add(new OrderItem
+            {
+                MenuItemId = 1,
+                Name = "Paneer Tikka",
+                Quantity = 1,
+                Price = 250m,
+                TotalPrice = 250m,
+                KotStatus = "Ready",
+                IsActive = true
+            });
+            harness.Db.Orders.Add(order);
+            await harness.Db.SaveChangesAsync();
+
+            var ordersCtrl = harness.CreateOrdersController(harness.Branch2Waiter);
+            var settleRes = await ordersCtrl.SettleOrder(order.Id, new SettleOrderRequest { PaymentMethod = "CASH" });
+            if (settleRes is not OkObjectResult)
+            {
+                throw new Exception($"Expected 200 OK from SettleOrder, got {settleRes.GetType().Name}");
+            }
+
+            var branchOneTable = await harness.Db.RestaurantTables.FirstAsync(t => t.TableId == 11);
+            var branchTwoTable = await harness.Db.RestaurantTables.FirstAsync(t => t.TableId == 22);
+            if (branchOneTable.Status != "occupied")
+            {
+                throw new Exception("Checkout released a same-named table belonging to branch 1.");
+            }
+            if (branchTwoTable.Status != "available")
+            {
+                throw new Exception("Checkout did not release the matching branch 2 table.");
+            }
+        });
+
         // 2. SelfService 0 Service Charge + Track + Initiate + Confirm -> Invoice
         await RunTest("2. SelfService enforces 0 service charge & confirm-payment issues official Invoice", async () =>
         {

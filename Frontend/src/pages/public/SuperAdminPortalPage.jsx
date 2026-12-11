@@ -1,10 +1,9 @@
 import React, { Suspense, lazy, useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Moon, Sun } from "lucide-react";
+import { Eye, EyeOff, Moon, Sun } from "lucide-react";
 import "../../styles/superAdmin.css";
 import { ErrorBoundary } from "../../common/ErrorBoundary";
 import PirnavBrandMark, { PIRNAV_BRAND } from "../../components/public/PirnavBrandMark";
-import AnimatedFoodScene from "../../components/public/AnimatedFoodScene";
 import { loginUser, logoutUser } from "../../utils/auth";
 import { isAllowedForRoute } from "../../utils/authSecurity";
 
@@ -274,16 +273,31 @@ export default function SuperAdminPortalPage({ session, onLogout, onLoginSuccess
       >
         <div className="sa-login-layout">
           <aside className="sa-login-illustration" aria-hidden="true">
-            <AnimatedFoodScene />
-            <div className="sa-login-illustration-caption">
-              <span className="sa-login-caption-mark"><PirnavBrandMark compact badgeClassName="sa-brand-badge" /></span>
-              <span><strong>PIRNAV Super Admin</strong><br />Powering smarter workforce management.</span>
+            <div className="sa-login-orbit sa-login-orbit-primary" />
+            <div className="sa-login-orbit sa-login-orbit-secondary" />
+            <div className="sa-login-control-preview">
+              <div className="sa-login-control-topline">
+                <span><i /> PLATFORM OPERATIONS</span>
+                <span className="sa-login-secure-pill">SECURE</span>
+              </div>
+              <h2>One console.<br /><span>Every workspace.</span></h2>
+              <p>Govern organizations, subscriptions, branches, and access from a single control plane.</p>
+              <div className="sa-login-control-modules">
+                <div><span>01</span><strong>Organizations</strong><small>Tenant governance</small></div>
+                <div><span>02</span><strong>Subscriptions</strong><small>Plans &amp; billing</small></div>
+                <div><span>03</span><strong>Access</strong><small>Roles &amp; security</small></div>
+              </div>
+              <div className="sa-login-control-footer">
+                <span>Control plane status</span><strong><i /> Protected</strong>
+              </div>
             </div>
           </aside>
           <section className="sa-card sa-login-card">
-          <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 10 }}>
+          <div className="sa-login-console-brand">
             <PirnavBrandMark compact badgeClassName="sa-brand-badge" />
-            <strong style={{ fontSize: 18, whiteSpace: "nowrap" }}>{PIRNAV_BRAND.name} Super Admin</strong>
+            <span className="sa-login-console-badge">
+              {PIRNAV_BRAND.name} <span aria-hidden="true">•</span> Super Admin Console
+            </span>
           </div>
 
           <div style={{ textAlign: "center", display: "grid", gap: 6 }}>
@@ -328,7 +342,8 @@ export default function SuperAdminPortalPage({ session, onLogout, onLoginSuccess
                       placeholder={mfaChallenge.useRecovery ? "XXXX-XXXX" : "123456"}
                     />
                   </div>
-                  <button type="submit" className="sa-btn sa-btn-primary" disabled={loginBusy} style={{ width: "100%" }}>
+                  <button type="submit" className="sa-btn sa-btn-primary sa-login-submit" disabled={loginBusy} aria-busy={loginBusy} style={{ width: "100%" }}>
+                    {loginBusy && <span className="sa-login-spinner" aria-hidden="true" />}
                     {loginBusy ? "Verifying..." : "Verify & Sign In"}
                   </button>
                   <div style={{ display: "flex", gap: 8 }}>
@@ -383,11 +398,10 @@ export default function SuperAdminPortalPage({ session, onLogout, onLoginSuccess
                     <label className="sa-label" htmlFor="sa-login-password">
                       Password
                     </label>
-                    <div style={{ display: "flex", gap: 8 }}>
+                    <div className="sa-login-password-wrap">
                       <input
                         id="sa-login-password"
-                        className="sa-input"
-                        style={{ flex: 1 }}
+                        className="sa-input sa-login-password-input"
                         type={showPassword ? "text" : "password"}
                         autoComplete="current-password"
                         required
@@ -397,15 +411,18 @@ export default function SuperAdminPortalPage({ session, onLogout, onLoginSuccess
                       />
                       <button
                         type="button"
-                        className="sa-btn sa-btn-secondary"
+                        className="sa-btn sa-btn-secondary sa-login-password-toggle"
                         onClick={() => setShowPassword((prev) => !prev)}
+                        aria-label={showPassword ? "Hide password" : "Show password"}
+                        aria-pressed={showPassword}
                       >
-                        {showPassword ? "Hide" : "Show"}
+                        {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
                       </button>
                     </div>
                   </div>
 
-                  <button type="submit" className="sa-btn sa-btn-primary" disabled={loginBusy} style={{ width: "100%" }}>
+                  <button type="submit" className="sa-btn sa-btn-primary sa-login-submit" disabled={loginBusy} aria-busy={loginBusy} style={{ width: "100%" }}>
+                    {loginBusy && <span className="sa-login-spinner" aria-hidden="true" />}
                     {loginBusy ? "Signing In..." : "Sign In to Super Admin"}
                   </button>
                 </>

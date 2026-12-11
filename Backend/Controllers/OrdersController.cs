@@ -2590,6 +2590,7 @@ public class OrdersController : ControllerBase
         RestaurantTable? restaurantTable = null;
         if (order.TableId.HasValue)
         {
+            long activeBranchId = order.BranchId ?? order.OutletId;
             diningTable = await _context.DiningTables
                 .FirstOrDefaultAsync(t => t.Id == order.TableId.Value && t.IsActive && !t.IsDeleted);
             if (diningTable != null && !string.IsNullOrWhiteSpace(diningTable.Name))
@@ -2597,18 +2598,22 @@ public class OrdersController : ControllerBase
                 var tableName = diningTable.Name.Trim();
                 restaurantTable = await _context.RestaurantTables.FirstOrDefaultAsync(t =>
                     t.DeletedAt == null &&
+                    t.BranchId == activeBranchId &&
                     (t.TableName == tableName || t.TableNumber == tableName));
             }
 
             // Older records can use the same numeric ID across both table stores.
             // Use that fallback only after trying the stable custom name mapping.
             restaurantTable ??= await _context.RestaurantTables.FirstOrDefaultAsync(t =>
-                t.TableId == order.TableId.Value && t.DeletedAt == null);
+                t.TableId == order.TableId.Value &&
+                t.BranchId == activeBranchId &&
+                t.DeletedAt == null);
 
             if (restaurantTable == null && !string.IsNullOrWhiteSpace(order.TableName))
             {
                 restaurantTable = await _context.RestaurantTables.FirstOrDefaultAsync(t =>
                     t.DeletedAt == null &&
+                    t.BranchId == activeBranchId &&
                     (t.TableName == order.TableName || t.TableNumber == order.TableName));
             }
         }

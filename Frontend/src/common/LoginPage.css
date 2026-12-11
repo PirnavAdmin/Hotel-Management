@@ -393,3 +393,70 @@ input::-ms-clear { display: none !important; width: 0 !important; height: 0 !imp
 @media (prefers-reduced-motion: reduce) {
   .bhanu-login *, .bhanu-login *::before, .bhanu-login *::after { transition: none !important; animation: none !important; }
 }
+
+@keyframes bhanuLoginEnter {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.bhanu-login .bhanu-story {
+  animation: bhanuLoginEnter 700ms cubic-bezier(.2, .75, .25, 1) both;
+}
+
+.bhanu-login .bhanu-login-side {
+  animation: bhanuLoginEnter 760ms 100ms cubic-bezier(.2, .75, .25, 1) both;
+}
+
+.bhanu-login .bhanu-features > div {
+  animation: bhanuLoginEnter 600ms 140ms cubic-bezier(.2, .75, .25, 1) both;
+}
+
+.bhanu-login .bhanu-features > div:nth-child(2) { animation-delay: 220ms; }
+.bhanu-login .bhanu-features > div:nth-child(3) { animation-delay: 300ms; }
+
+.bhanu-login .bhanu-login-back-btn {
+  background: rgba(15, 23, 42, .38);
+  border-color: rgba(226, 232, 240, .24);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .16);
+  color: #e2e8f0;
+  font-size: 12px;
+  padding: 7px 12px;
+}
+
+.bhanu-login .bhanu-login-back-btn:hover {
+  transform: translateY(-1px);
+  color: #fff;
+}
+
+.bhanu-login .bhanu-auth-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 0 0 12px;
+  padding: 11px 13px;
+  border: 1px solid rgba(248, 113, 113, .38);
+  border-radius: 12px;
+  background: rgba(127, 29, 29, .16);
+  color: #fecaca;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.5;
+  box-shadow: 0 8px 20px rgba(127, 29, 29, .08);
+}
+
+[data-theme="light-bistro"] .bhanu-login .bhanu-auth-error {
+  color: #b91c1c;
+  background: rgba(127, 29, 29, .24);
+}
+
+.bhanu-login .bhanu-login-card input:focus {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-amber) 18%, transparent) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bhanu-login .bhanu-story,
+  .bhanu-login .bhanu-login-side,
+  .bhanu-login .bhanu-features > div {
+    animation: none !important;
+  }
+}
