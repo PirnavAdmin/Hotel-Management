@@ -101,6 +101,44 @@ public class WorkspaceContextService
         (principal.IsInRole("PlatformSuperAdmin") ||
          string.Equals(principal.FindFirstValue(ClaimTypes.Role), "PlatformSuperAdmin", StringComparison.OrdinalIgnoreCase));
 
+    public async Task<bool> HasActiveBranchAccessAsync(
+        long userId,
+        long organizationId,
+        long restaurantId,
+        long branchId)
+    {
+        if (userId <= 0 || organizationId <= 0 || restaurantId <= 0 || branchId <= 0)
+        {
+            return false;
+        }
+
+        var hasWorkspaceAccess = await _context.UserWorkspaceAccesses
+            .AsNoTracking()
+            .AnyAsync(access =>
+                access.UserId == userId &&
+                access.OrganizationId == organizationId &&
+                access.RestaurantId == restaurantId &&
+                access.BranchId == branchId &&
+                access.IsActive);
+
+        if (!hasWorkspaceAccess)
+        {
+            return false;
+        }
+
+        return await _context.Branches
+            .AsNoTracking()
+            .AnyAsync(branch =>
+                branch.BranchId == branchId &&
+                branch.RestaurantId == restaurantId &&
+                branch.IsActive &&
+                branch.DeletedAt == null &&
+                branch.Restaurant != null &&
+                branch.Restaurant.OrganizationId == organizationId &&
+                branch.Restaurant.DeletedAt == null &&
+                branch.Restaurant.Status == "Active");
+    }
+
     public static bool TryParseRestaurantId(string? raw, out long? restaurantId)
     {
         restaurantId = null;

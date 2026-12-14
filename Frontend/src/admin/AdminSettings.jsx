@@ -1,4 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo } from "react";
+import { getSession } from "../utils/auth";
+import { getScopedSettingsKey } from "../utils/branding";
 import {
   Settings,
   Save,
@@ -69,7 +71,7 @@ const getInitialSettings = (initialSettings) => {
   };
 
   try {
-    const saved = localStorage.getItem("gourmet_pos_settings_v1");
+    const saved = localStorage.getItem(getScopedSettingsKey(getSession() || {}));
     const parsedSaved = saved ? JSON.parse(saved) : {};
     const source = {
       ...parsedSaved,
@@ -316,39 +318,66 @@ export function AdminSettings({
       setLogoError("Choose an image file for the restaurant logo.");
       return;
     }
-    processLogoImage(file, ({ dataUrl, bgColor }) => {
-      setSettings((current) => {
-        const next = {
-          ...current,
-          logo: dataUrl,
-          restaurantLogo: dataUrl,
-          logoBg: bgColor,
-          updatedAt: new Date().toISOString(),
-          isUserConfigured: true,
-        };
-        setLastSavedSettings(next);
-        // Auto-save immediately to server so all desktops / devices get the change globally
-        if (onSaveSettings) {
-          onSaveSettings(next).catch((err) => {
-            console.warn("Auto-save logo to server warning:", err);
-          });
+    if (file.size > 2 * 1024 * 1024) {
+      setLogoError("Logo image must be 2 MB or smaller.");
+      return;
+    }
+    processLogoImage(file, async ({ dataUrl, bgColor }) => {
+      const previousSettings = settings;
+      let persistedLogoUrl = dataUrl;
+
+      try {
+        const { API_BASE_URL } = await import("../api/apiConfig");
+        const token = localStorage.getItem("avsr_jwt_token") || "";
+        const formData = new FormData();
+        formData.append("file", file);
+        const uploadResp = await fetch(`${String(API_BASE_URL || "").replace(/\/$/, "")}/api/v1/upload`, {
+          method: "POST",
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          body: formData,
+        });
+        const uploadData = await uploadResp.json().catch(() => ({}));
+        if (!uploadResp.ok || !uploadData?.success || !(uploadData?.url || uploadData?.imageUrl)) {
+          throw new Error(uploadData?.message || "Failed to upload restaurant logo.");
         }
+        persistedLogoUrl = uploadData.url || uploadData.imageUrl;
+      } catch (err) {
+        setLogoError(err?.message || "Failed to upload restaurant logo.");
+        input.value = "";
+        return;
+      }
+
+      const next = {
+        ...settings,
+        logo: persistedLogoUrl,
+        restaurantLogo: persistedLogoUrl,
+        logoBg: bgColor,
+        updatedAt: new Date().toISOString(),
+        isUserConfigured: true,
+      };
+      setSettings(next);
+
+      if (onSaveSettings) {
         try {
-          localStorage.setItem("gourmet_pos_settings_v1", JSON.stringify(next));
-        } catch {
-          try {
-            localStorage.removeItem("gourmet_pos_inventory_deductions_v1");
-            const lean = { ...next, restaurantLogo: undefined };
-            localStorage.setItem("gourmet_pos_settings_v1", JSON.stringify(lean));
-          } catch {}
+          await onSaveSettings(next);
+        } catch (err) {
+          setSettings(previousSettings);
+          setLogoError(err?.message || "Failed to save restaurant logo to server.");
+          return;
         }
-        try {
-          window.dispatchEvent(new Event("storage"));
-          window.dispatchEvent(new Event("restaurant-settings-updated"));
-          window.dispatchEvent(new CustomEvent("avsr-settings-updated", { detail: next }));
-        } catch {}
-        return next;
-      });
+      }
+
+      setLastSavedSettings(next);
+      try {
+        localStorage.setItem(getScopedSettingsKey(getSession() || {}), JSON.stringify(next));
+      } catch {
+        // Ignore quota errors; backend is source of truth
+      }
+      try {
+        window.dispatchEvent(new Event("storage"));
+        window.dispatchEvent(new Event("restaurant-settings-updated"));
+        window.dispatchEvent(new CustomEvent("avsr-settings-updated", { detail: next }));
+      } catch {}
       input.value = "";
     });
   };
@@ -364,7 +393,7 @@ export function AdminSettings({
 
         let localSaved = {};
         try {
-          localSaved = JSON.parse(localStorage.getItem("gourmet_pos_settings_v1") || "{}");
+          localSaved = JSON.parse(localStorage.getItem(getScopedSettingsKey(getSession() || {})) || "{}");
         } catch {}
 
         const localTime = localSaved.updatedAt ? new Date(localSaved.updatedAt).getTime() : 0;
@@ -462,7 +491,7 @@ export function AdminSettings({
 
     // Persist immediately to localStorage so POS billing and page refresh reflect it instantly
     try {
-      const saved = localStorage.getItem("gourmet_pos_settings_v1");
+      const saved = localStorage.getItem(getScopedSettingsKey(getSession() || {}));
       const parsed = saved ? JSON.parse(saved) : {};
       const toSave = {
         ...parsed,
@@ -470,7 +499,7 @@ export function AdminSettings({
         selectedQrId: targetId,
         paymentQrs: nextQrs,
       };
-      localStorage.setItem("gourmet_pos_settings_v1", JSON.stringify(toSave));
+      localStorage.setItem(getScopedSettingsKey(getSession() || {}), JSON.stringify(toSave));
       window.dispatchEvent(new Event("storage"));
       window.dispatchEvent(new Event("restaurant-settings-updated"));
       window.dispatchEvent(new CustomEvent("avsr-settings-updated", { detail: toSave }));
@@ -494,11 +523,11 @@ export function AdminSettings({
         };
         const updated = { ...prev, paymentQrs: nextQrs };
         try {
-          const saved = localStorage.getItem("gourmet_pos_settings_v1");
+          const saved = localStorage.getItem(getScopedSettingsKey(getSession() || {}));
           const parsed = saved ? JSON.parse(saved) : {};
           const savedObj = { ...parsed, ...updated, paymentQrs: nextQrs };
           localStorage.setItem(
-            "gourmet_pos_settings_v1",
+            getScopedSettingsKey(getSession() || {}),
             JSON.stringify(savedObj)
           );
           window.dispatchEvent(new Event("storage"));
@@ -524,11 +553,11 @@ export function AdminSettings({
       };
       const updated = { ...prev, paymentQrs: nextQrs };
       try {
-        const saved = localStorage.getItem("gourmet_pos_settings_v1");
+        const saved = localStorage.getItem(getScopedSettingsKey(getSession() || {}));
         const parsed = saved ? JSON.parse(saved) : {};
         const savedObj = { ...parsed, ...updated, paymentQrs: nextQrs };
         localStorage.setItem(
-          "gourmet_pos_settings_v1",
+          getScopedSettingsKey(getSession() || {}),
           JSON.stringify(savedObj)
         );
         window.dispatchEvent(new Event("storage"));
@@ -568,11 +597,11 @@ export function AdminSettings({
         paymentQrs: nextQrs,
       };
       try {
-        const saved = localStorage.getItem("gourmet_pos_settings_v1");
+        const saved = localStorage.getItem(getScopedSettingsKey(getSession() || {}));
         const parsed = saved ? JSON.parse(saved) : {};
         const savedObj = { ...parsed, ...updated };
         localStorage.setItem(
-          "gourmet_pos_settings_v1",
+          getScopedSettingsKey(getSession() || {}),
           JSON.stringify(savedObj)
         );
         window.dispatchEvent(new Event("storage"));
@@ -640,7 +669,7 @@ export function AdminSettings({
     // 1. LocalStorage with quota protection (never block save)
     try {
       localStorage.setItem(
-        "gourmet_pos_settings_v1",
+        getScopedSettingsKey(getSession() || {}),
         JSON.stringify(settingsToSave),
       );
     } catch (storageErr) {
@@ -648,7 +677,7 @@ export function AdminSettings({
       try {
         localStorage.removeItem("gourmet_pos_inventory_deductions_v1");
         const lean = { ...settingsToSave, restaurantLogo: undefined };
-        localStorage.setItem("gourmet_pos_settings_v1", JSON.stringify(lean));
+        localStorage.setItem(getScopedSettingsKey(getSession() || {}), JSON.stringify(lean));
       } catch {}
     }
 
@@ -1248,7 +1277,7 @@ export function AdminSettings({
                             });
                           }
                           try {
-                            localStorage.setItem("gourmet_pos_settings_v1", JSON.stringify(next));
+                            localStorage.setItem(getScopedSettingsKey(getSession() || {}), JSON.stringify(next));
                             window.dispatchEvent(new Event("storage"));
                             window.dispatchEvent(new Event("restaurant-settings-updated"));
                             window.dispatchEvent(new CustomEvent("avsr-settings-updated", { detail: next }));

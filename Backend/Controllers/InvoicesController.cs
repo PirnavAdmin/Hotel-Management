@@ -30,6 +30,7 @@ public class InvoicesController : ControllerBase
     private readonly ExportService _exportService;
     private readonly IRealtimeSyncService _realtimeSync;
     private readonly ILogger<InvoicesController> _logger;
+    private readonly WorkspaceContextService _workspaceContext;
 
     public InvoicesController(
         AppDbContext context,
@@ -45,6 +46,7 @@ public class InvoicesController : ControllerBase
         _exportService = exportService;
         _realtimeSync = realtimeSync;
         _logger = logger;
+        _workspaceContext = new WorkspaceContextService(context);
     }
 
     private async Task<(bool Allowed, long? BranchId, int StatusCode, string? ErrorMessage)> ResolveAuthorizedBranchFilterAsync(long? requestedBranchId)
@@ -71,8 +73,7 @@ public class InvoicesController : ControllerBase
         bool isGlobalAdmin = (normalizedRole == "admin" ||
                               normalizedRole == "superadmin" ||
                               normalizedRole == "super admin" ||
-                              normalizedRole == "platformsuperadmin" ||
-                              normalizedRole == "restaurantowner") &&
+                              normalizedRole == "platformsuperadmin") &&
                              (!userDbBranch.HasValue || userDbBranch.Value <= 0);
 
         if (isGlobalAdmin)
@@ -80,17 +81,38 @@ public class InvoicesController : ControllerBase
             return (true, requestedBranchId.HasValue && requestedBranchId.Value > 0 ? requestedBranchId.Value : null, 200, null);
         }
 
-        if (!userDbBranch.HasValue || userDbBranch.Value <= 0)
+        long? authorizedBranchId = dbUser?.BranchId;
+        if (claimBranchId.HasValue && (!authorizedBranchId.HasValue || claimBranchId.Value != authorizedBranchId.Value))
+        {
+            long? organizationId = WorkspaceContextService.GetClaimLong(User, "organizationId");
+            string? claimedRestaurant = User.FindFirstValue("restaurantId") ?? User.FindFirstValue("restaurant_id");
+            if (!organizationId.HasValue ||
+                !WorkspaceContextService.TryParseRestaurantId(claimedRestaurant, out long? restaurantId) ||
+                !restaurantId.HasValue ||
+                dbUser == null ||
+                !await _workspaceContext.HasActiveBranchAccessAsync(
+                    dbUser.UserId,
+                    organizationId.Value,
+                    restaurantId.Value,
+                    claimBranchId.Value))
+            {
+                return (false, null, 403, "The switched branch is not assigned to this user's organization and restaurant.");
+            }
+
+            authorizedBranchId = claimBranchId.Value;
+        }
+
+        if (!authorizedBranchId.HasValue || authorizedBranchId.Value <= 0)
         {
             return (false, null, 403, "Authenticated user account is not associated with any restaurant branch.");
         }
 
-        if (requestedBranchId.HasValue && requestedBranchId.Value > 0 && requestedBranchId.Value != userDbBranch.Value)
+        if (requestedBranchId.HasValue && requestedBranchId.Value > 0 && requestedBranchId.Value != authorizedBranchId.Value)
         {
             return (false, null, 403, "Cross-branch access forbidden. Your account is not authorized for this branch.");
         }
 
-        return (true, userDbBranch.Value, 200, null);
+        return (true, authorizedBranchId.Value, 200, null);
     }
 
     private async Task<(bool Allowed, int StatusCode, string? ErrorMessage)> EnsureInvoiceBranchAccessAsync(long? invoiceBranchId, long orderId)

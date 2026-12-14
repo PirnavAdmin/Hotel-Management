@@ -11,16 +11,16 @@ export default defineConfig({
     ["html", { outputFolder: "playwright-report", open: "never" }],
   ],
   use: {
-    baseURL: "http://127.0.0.1:4173",
+    baseURL: "http://127.0.0.1:4175",
     channel: "chrome",
     headless: true,
     screenshot: "only-on-failure",
     trace: "retain-on-failure",
   },
   webServer: {
-    command: "npm run preview -- --port 4173 --host 127.0.0.1",
-    url: "http://127.0.0.1:4173",
-    reuseExistingServer: true,
+    command: "npm run preview -- --port 4175 --host 127.0.0.1",
+    url: "http://127.0.0.1:4175",
+    reuseExistingServer: false,
     timeout: 60000,
   },
 });

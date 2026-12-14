@@ -35,6 +35,7 @@ export function Header({
   selectedTableId,
   onResetData,
   onOpenPastOrders,
+  isPastOrdersOpen = false,
   onOpenAdmin,
   onOpenKOTView,
   currentTheme,
@@ -122,6 +123,28 @@ export function Header({
       setServiceMode("dine-in");
     }
   }, [activeView]);
+  const activePosTab = isPastOrdersOpen
+    ? "invoices"
+    : serviceMode === "takeaway" || serviceMode === "self-service"
+      ? serviceMode
+      : "dine-in";
+  const posTabStyle = (tab, padding = "0.45rem 0.85rem") => {
+    const active = isUserRoute && activePosTab === tab;
+    return {
+      display: "flex",
+      alignItems: "center",
+      gap: tab === "invoices" ? "0.4rem" : "0.45rem",
+      padding,
+      borderRadius: "12px",
+      fontSize: "0.82rem",
+      fontWeight: active ? 700 : 600,
+      background: active ? "#DC2626" : "#ffffff",
+      color: active ? "#ffffff" : "#1f2937",
+      border: `1px solid ${active ? "rgba(255, 255, 255, 0.42)" : "#cbd5e1"}`,
+      cursor: "pointer",
+      transition: "background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease",
+    };
+  };
   const [showNotifMenu, setShowNotifMenu] = useState(false);
   const [dropdownCoords, setDropdownCoords] = useState(null);
   const notifRef = useRef(null);
@@ -394,26 +417,14 @@ export function Header({
           }}
         >
           <button
-            className={isUserRoute && serviceMode === "dine-in" ? "primary-action-button" : undefined}
+            type="button"
+            aria-pressed={activePosTab === "dine-in" && isUserRoute}
             onClick={() => {
               setServiceMode("dine-in");
               setActiveView("tables");
               navigate("/");
             }}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "0.45rem",
-              padding: "0.45rem 0.85rem",
-              borderRadius: "var(--radius-sm)",
-              fontSize: "0.82rem",
-              fontWeight: isUserRoute && serviceMode === "dine-in" ? 800 : 600,
-              background: isUserRoute && serviceMode === "dine-in" ? "var(--accent-amber)" : "transparent",
-              color: isUserRoute && serviceMode === "dine-in" ? "#000000" : "var(--text-muted)",
-              border: "none",
-              cursor: "pointer",
-              transition: "all 0.15s ease",
-            }}
+            style={posTabStyle("dine-in")}
             title="User Dining Floor & Table Billing (Route: /)"
           >
             <LayoutGrid size={15} />
@@ -422,26 +433,13 @@ export function Header({
 
           <button
             type="button"
-            aria-pressed={serviceMode === "takeaway" && isUserRoute}
+            aria-pressed={activePosTab === "takeaway" && isUserRoute}
             onClick={() => {
               setServiceMode("takeaway");
               setActiveView("takeaway");
               navigate("/");
             }}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "0.45rem",
-              padding: "0.45rem 0.85rem",
-              borderRadius: "var(--radius-sm)",
-              fontSize: "0.82rem",
-              fontWeight: isUserRoute && serviceMode === "takeaway" ? 800 : 600,
-              background: isUserRoute && serviceMode === "takeaway" ? "var(--accent-amber)" : "transparent",
-              color: isUserRoute && serviceMode === "takeaway" ? "#000000" : "var(--text-muted)",
-              border: "none",
-              cursor: "pointer",
-              transition: "all 0.15s ease",
-            }}
+            style={posTabStyle("takeaway")}
             title="Switch to takeaway orders"
           >
             <UtensilsCrossed size={15} />
@@ -450,26 +448,13 @@ export function Header({
 
           <button
             type="button"
-            aria-pressed={serviceMode === "self-service" && isUserRoute}
+            aria-pressed={activePosTab === "self-service" && isUserRoute}
             onClick={() => {
               setServiceMode("self-service");
               setActiveView("self-service");
               navigate("/");
             }}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "0.45rem",
-              padding: "0.45rem 0.85rem",
-              borderRadius: "var(--radius-sm)",
-              fontSize: "0.82rem",
-              fontWeight: isUserRoute && serviceMode === "self-service" ? 800 : 600,
-              background: isUserRoute && serviceMode === "self-service" ? "var(--accent-amber)" : "transparent",
-              color: isUserRoute && serviceMode === "self-service" ? "#000000" : "var(--text-muted)",
-              border: "none",
-              cursor: "pointer",
-              transition: "all 0.15s ease",
-            }}
+            style={posTabStyle("self-service")}
             title="Switch to Self Service ordering"
           >
             <Smartphone size={15} />
@@ -482,26 +467,9 @@ export function Header({
               setServiceMode("dine-in");
               onOpenPastOrders();
             }}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "0.4rem",
-              padding: "0.45rem 0.8rem",
-              borderRadius: "var(--radius-sm)",
-              fontSize: "0.82rem",
-              fontWeight: 600,
-              background: "transparent",
-              color: "var(--text-muted)",
-              border: "none",
-              cursor: "pointer",
-              transition: "all 0.15s ease",
-            }}
-            onMouseEnter={(e) =>
-              (e.currentTarget.style.color = "var(--text-main)")
-            }
-            onMouseLeave={(e) =>
-              (e.currentTarget.style.color = "var(--text-muted)")
-            }
+            type="button"
+            aria-pressed={activePosTab === "invoices" && isUserRoute}
+            style={posTabStyle("invoices", "0.45rem 0.8rem")}
             title="View Settled Invoices"
           >
             <Receipt size={14} />

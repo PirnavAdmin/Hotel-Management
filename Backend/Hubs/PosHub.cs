@@ -140,34 +140,49 @@ public class PosHub : Hub
 
         if (!isGlobalAdmin)
         {
-            if (!dbUser.BranchId.HasValue || dbUser.BranchId.Value <= 0)
+            long? assignedBranchId = dbUser.BranchId.HasValue && dbUser.BranchId.Value > 0
+                ? dbUser.BranchId.Value
+                : null;
+            bool isAssignedBranch = assignedBranchId.HasValue &&
+                (requestedBranchId <= 0 || requestedBranchId == assignedBranchId.Value);
+
+            if (!isAssignedBranch)
             {
-                _logger.LogWarning("SignalR connection rejected: User {UserId} ({Role}) is not assigned to any branch. ConnectionId: {ConnectionId}",
-                    numericUserId, effectiveRole, connectionId);
-                await Clients.Caller.SendAsync("Connected", new
+                long? organizationId = WorkspaceContextService.GetClaimLong(user, "organizationId");
+                string? claimedRestaurant = user?.FindFirstValue("restaurantId") ?? user?.FindFirstValue("restaurant_id");
+                bool hasSwitchedBranchAccess =
+                    requestedBranchId > 0 &&
+                    organizationId.HasValue &&
+                    WorkspaceContextService.TryParseRestaurantId(claimedRestaurant, out long? restaurantId) &&
+                    restaurantId.HasValue &&
+                    await new WorkspaceContextService(db).HasActiveBranchAccessAsync(
+                        numericUserId,
+                        organizationId.Value,
+                        restaurantId.Value,
+                        requestedBranchId);
+
+                if (!hasSwitchedBranchAccess)
                 {
-                    connectionId = connectionId,
-                    authenticated = false,
-                    error = "Unauthorized. Account is not associated with any branch.",
-                    timestamp = DateTime.UtcNow
-                });
-                Context.Abort();
-                return;
+                    _logger.LogWarning("SignalR connection rejected: User {UserId} ({Role}) is not assigned to requested branch {RequestedBranch}. ConnectionId: {ConnectionId}",
+                        numericUserId, effectiveRole, requestedBranchId, connectionId);
+                    await Clients.Caller.SendAsync("Connected", new
+                    {
+                        connectionId = connectionId,
+                        authenticated = false,
+                        error = assignedBranchId.HasValue
+                            ? "Unauthorized. You are not assigned to the requested branch."
+                            : "Unauthorized. Account is not associated with an authorized branch.",
+                        timestamp = DateTime.UtcNow
+                    });
+                    Context.Abort();
+                    return;
+                }
+
+                resolvedBranchId = requestedBranchId;
             }
-            resolvedBranchId = dbUser.BranchId.Value;
-            if (requestedBranchId > 0 && requestedBranchId != dbUser.BranchId.Value)
+            else
             {
-                _logger.LogWarning("Cross-branch connection rejected: User {UserId} ({Role}) assigned to branch {AssignedBranch} requested branch {RequestedBranch}. ConnectionId: {ConnectionId}",
-                    numericUserId, effectiveRole, dbUser.BranchId.Value, requestedBranchId, connectionId);
-                await Clients.Caller.SendAsync("Connected", new
-                {
-                    connectionId = connectionId,
-                    authenticated = false,
-                    error = "Unauthorized. You are not assigned to the requested branch.",
-                    timestamp = DateTime.UtcNow
-                });
-                Context.Abort();
-                return;
+                resolvedBranchId = assignedBranchId!.Value;
             }
         }
         else
