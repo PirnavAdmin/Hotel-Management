@@ -784,9 +784,22 @@
   padding-block: clamp(12px, 2vh, 24px) !important;
 }
 
-.saas-auth-main .auth-back-nav,
 .saas-auth-main .auth-theme-toggle {
   display: none !important;
+}
+
+.saas-auth-main .bhanu-login .auth-back-nav {
+  display: block !important;
+  position: absolute !important;
+  top: 14px !important;
+  right: auto !important;
+  bottom: auto !important;
+  left: clamp(16px, 3vw, 36px) !important;
+  z-index: 6;
+}
+
+.saas-auth-main .bhanu-login .bhanu-login-back-btn {
+  border-color: rgba(148, 163, 184, 0.3);
 }
 
 .saas-auth-footer {

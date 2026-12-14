@@ -1407,9 +1407,61 @@ public class SuperAdminController : ControllerBase
         };
 
         _context.Branches.Add(branch);
-        await _context.SaveChangesAsync();
+
+        var ownerUserIds = await _context.UserWorkspaceAccesses
+            .AsNoTracking()
+            .Where(access =>
+                access.OrganizationId == restaurant.OrganizationId &&
+                access.RestaurantId == restaurant.RestaurantId &&
+                access.IsActive &&
+                (access.ScopeRole.ToLower() == "owner" ||
+                 access.ScopeRole.ToLower() == "restaurantowner" ||
+                 (access.User != null &&
+                  access.User.Role != null &&
+                  access.User.Role.RoleName.ToLower() == "restaurantowner")))
+            .Select(access => access.UserId)
+            .Distinct()
+            .ToListAsync();
+
+        string? ownerEmail = restaurant.Organization.OwnerEmail?.Trim();
+        if (!string.IsNullOrWhiteSpace(ownerEmail))
+        {
+            long ownerUserId = await _context.Users
+                .AsNoTracking()
+                .Where(user =>
+                    user.IsActive &&
+                    user.DeletedAt == null &&
+                    user.Email != null &&
+                    user.Email.ToLower() == ownerEmail.ToLower() &&
+                    user.Role != null &&
+                    user.Role.RoleName.ToLower() == "restaurantowner")
+                .Select(user => user.UserId)
+                .FirstOrDefaultAsync();
+
+            if (ownerUserId > 0 && !ownerUserIds.Contains(ownerUserId))
+            {
+                ownerUserIds.Add(ownerUserId);
+            }
+        }
+
+        foreach (long ownerUserId in ownerUserIds)
+        {
+            _context.UserWorkspaceAccesses.Add(new UserWorkspaceAccess
+            {
+                UserId = ownerUserId,
+                OrganizationId = restaurant.OrganizationId,
+                RestaurantId = restaurant.RestaurantId,
+                Branch = branch,
+                ScopeRole = "RestaurantOwner",
+                IsDefault = false,
+                IsActive = true,
+                CreatedAt = now,
+                UpdatedAt = now
+            });
+        }
 
         await _context.SaveChangesAsync();
+
         await RecordAuditAsync("CREATE", "branches", branch.BranchId, $"Created branch {branch.BranchName} for Restaurant={restaurant.RestaurantId}");
         await _context.SaveChangesAsync();
 

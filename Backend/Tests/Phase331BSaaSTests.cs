@@ -377,6 +377,34 @@ public static class Phase331BSaaSTests
                 City = "Hyderabad"
             });
             if (GetStatusCode(branchCreated) != 201) throw new Exception($"Expected 201 after upgrade, got {GetStatusCode(branchCreated)}");
+
+            var createdBranch = await db.Branches.FirstAsync(b => b.BranchName == "Banjara Hills");
+            var owner = await db.Users.FirstAsync(u => u.Email == "ananya@coastalspice.test");
+            var ownerAccess = await db.UserWorkspaceAccesses.FirstOrDefaultAsync(access =>
+                access.UserId == owner.UserId &&
+                access.OrganizationId == provisionedOrgId &&
+                access.RestaurantId == provisionedRestId &&
+                access.BranchId == createdBranch.BranchId &&
+                access.IsActive);
+            if (ownerAccess == null) throw new Exception("New branch was not granted to the tenant owner.");
+
+            var workspaceContext = new WorkspaceContextService(db);
+            if (!await workspaceContext.HasActiveBranchAccessAsync(
+                    owner.UserId,
+                    provisionedOrgId,
+                    provisionedRestId,
+                    createdBranch.BranchId))
+            {
+                throw new Exception("Tenant owner could not resolve the newly granted branch workspace.");
+            }
+            if (await workspaceContext.HasActiveBranchAccessAsync(
+                    owner.UserId,
+                    provisionedOrgId + 1,
+                    provisionedRestId,
+                    createdBranch.BranchId))
+            {
+                throw new Exception("Branch access was incorrectly accepted for another organization.");
+            }
         });
 
         await RunTest("Invalid restaurant/cross-tenant references are rejected and PasswordHash is never exposed", async () =>
