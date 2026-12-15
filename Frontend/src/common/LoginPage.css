@@ -5,12 +5,12 @@ html:has(.bhanu-login), body:has(.bhanu-login) {
 }
 
 .bhanu-login {
-  --primary-gradient: linear-gradient(110deg, var(--accent-amber), var(--accent-saffron));
+  --primary-gradient: linear-gradient(110deg, var(--accent-gradient-start), var(--accent-gradient-end));
   --text-main: #f8fafc;
   --text-muted: #a5b2c5;
   --text-dim: #a5b2c5;
-  --accent-amber: var(--color-primary, #ff8a00);
-  --accent-amber-light: var(--color-primary-light, #ffb45c);
+  --accent-amber: var(--accent-primary);
+  --accent-amber-light: var(--accent-light);
   --input-bg: #19283e;
   --border-card: #2b3b52;
   --surface-tint: rgba(255,255,255,.04);
@@ -31,9 +31,9 @@ html:has(.bhanu-login), body:has(.bhanu-login) {
   --login-feature-shadow: 0 12px 30px -8px rgba(0, 0, 0, 0.4), inset 0 1px 1px rgba(255, 255, 255, 0.08);
   --login-feature-hover-shadow: 0 12px 28px -4px rgba(0, 0, 0, 0.5);
   --input-focus-bg: rgba(25, 40, 62, 0.95);
-  --login-pos-accent: #ffac57;
-  --login-kot-accent: #83b8f4;
-  --login-admin-accent: #d6bb87;
+  --login-pos-accent: var(--accent-primary);
+  --login-kot-accent: var(--accent-primary);
+  --login-admin-accent: var(--accent-primary);
   color-scheme: inherit;
   position: relative;
   isolation: isolate;
@@ -48,7 +48,7 @@ html:has(.bhanu-login), body:has(.bhanu-login) {
   padding: clamp(28px, 4vh, 52px) max(28px, calc((100vw - 1280px) / 2));
   background:
     linear-gradient(to right, rgba(8, 13, 23, 0.84) 0%, rgba(8, 13, 23, 0.66) 46%, rgba(8, 13, 23, 0.52) 100%),
-    radial-gradient(ellipse at 80% 50%, rgba(255, 138, 0, 0.08) 0%, transparent 65%),
+    radial-gradient(ellipse at 80% 50%, color-mix(in srgb, var(--accent-primary) 8%, transparent) 0%, transparent 65%),
     var(--login-page-bg) url('/assets/login-restaurant.jpg') center / cover no-repeat;
   color: var(--text-main);
   font-family: var(--font-sans);
@@ -58,7 +58,7 @@ html:has(.bhanu-login), body:has(.bhanu-login) {
   --text-main: #17243a;
   --text-muted: #47566b;
   --text-dim: #53647a;
-  --accent-amber-light: #a44700;
+  --accent-amber-light: var(--accent-dark);
   --input-bg: rgba(255, 255, 255, 0.88);
   --input-focus-bg: #ffffff;
   --border-card: rgba(203, 213, 225, 0.85);
@@ -78,12 +78,12 @@ html:has(.bhanu-login), body:has(.bhanu-login) {
   --login-feature-hover-shadow: 0 12px 28px -4px rgba(15, 23, 42, 0.22);
   --login-feature-text: #17243a;
   --login-feature-muted: #47566b;
-  --login-pos-accent: #ffac57;
-  --login-kot-accent: #83b8f4;
-  --login-admin-accent: #d6bb87;
+  --login-pos-accent: var(--accent-primary);
+  --login-kot-accent: var(--accent-primary);
+  --login-admin-accent: var(--accent-primary);
   background:
     linear-gradient(to right, rgba(8, 13, 23, 0.82) 0%, rgba(8, 13, 23, 0.62) 46%, rgba(8, 13, 23, 0.45) 100%),
-    radial-gradient(ellipse at 80% 50%, rgba(255, 138, 0, 0.08) 0%, transparent 65%),
+    radial-gradient(ellipse at 80% 50%, color-mix(in srgb, var(--accent-primary) 8%, transparent) 0%, transparent 65%),
     var(--login-page-bg) url('/assets/login-restaurant.jpg') center / cover no-repeat;
 }
 .bhanu-login *, .bhanu-login *::before, .bhanu-login *::after { box-sizing: border-box; }
@@ -144,7 +144,7 @@ html:has(.bhanu-login), body:has(.bhanu-login) {
 }
 .bhanu-login .bhanu-brand { display: flex; align-items: center; gap: 18px; text-align: left; margin-bottom: 6px; }
 .bhanu-login .bhanu-brand > div { min-width: 0; }
-.bhanu-login .bhanu-logo { display: flex; align-items: center; justify-content: center; width: 56px; height: 56px; flex-shrink: 0; border-radius: 14px; overflow: hidden; background: linear-gradient(140deg, #ffb457, #e87520); box-shadow: 0 6px 20px rgba(232, 117, 32, 0.4); color: #fff; }
+.bhanu-login .bhanu-logo { display: flex; align-items: center; justify-content: center; width: 56px; height: 56px; flex-shrink: 0; border-radius: 14px; overflow: hidden; background: var(--accent-primary); box-shadow: 0 6px 20px color-mix(in srgb, var(--accent-primary) 40%, transparent); color: #fff; }
 .bhanu-login .bhanu-logo:has(img) { background: #ffffff; }
 .bhanu-login .bhanu-logo img { display: block; width: 100%; height: 100%; padding: 0; object-fit: contain; }
 .bhanu-login .bhanu-brand strong { display: block; font-family: Georgia, serif; font-size: clamp(26px, 2.5vw, 32px); font-weight: 700; letter-spacing: -.5px; line-height: 1.25; color: #ffffff; overflow-wrap: anywhere; text-shadow: 0 2px 8px rgba(0,0,0,.5); }
@@ -158,7 +158,7 @@ html:has(.bhanu-login), body:has(.bhanu-login) {
 .bhanu-login .bhanu-features > div:nth-child(2) { --feature-accent: var(--login-kot-accent); }
 .bhanu-login .bhanu-features > div:nth-child(3) { --feature-accent: var(--login-admin-accent); }
 .bhanu-login .bhanu-features > div:hover { transform: translateY(-3px); border-color: var(--login-feature-hover-border); background: var(--login-feature-hover-bg); box-shadow: var(--login-feature-hover-shadow); }
-.bhanu-login .bhanu-feature-icon { display: flex; align-items: center; justify-content: center; width: 42px; height: 42px; flex-shrink: 0; border-radius: 12px; color: var(--feature-accent); background: color-mix(in srgb, var(--feature-accent) 18%, transparent); }
+.bhanu-login .bhanu-feature-icon { display: flex; align-items: center; justify-content: center; width: 42px; height: 42px; flex-shrink: 0; border-radius: 12px; color: #fff; background: var(--feature-accent); }
 .bhanu-login .bhanu-feature-icon svg { width: 22px; height: 22px; }
 .bhanu-login .bhanu-features h3 { min-width: 0; margin: 14px 0 6px; font-size: 14.5px; font-weight: 700; line-height: 1.35; color: var(--login-feature-text); overflow-wrap: anywhere; }
 .bhanu-login .bhanu-features p { min-width: 0; margin: 0; color: var(--login-feature-muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
