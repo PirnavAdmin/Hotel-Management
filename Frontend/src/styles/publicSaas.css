@@ -1438,3 +1438,36 @@
     width: 100%;
   }
 }
+.saas-landing-root,
+.saas-landing-root * {
+  scrollbar-color: #0b7180 #e8f3f4;
+  scrollbar-width: thin;
+}
+
+.saas-landing-root::-webkit-scrollbar,
+.saas-landing-root *::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.saas-landing-root::-webkit-scrollbar-track,
+.saas-landing-root *::-webkit-scrollbar-track {
+  border-radius: 999px;
+  background: #e8f3f4;
+}
+
+.saas-landing-root::-webkit-scrollbar-thumb,
+.saas-landing-root *::-webkit-scrollbar-thumb {
+  min-height: 28px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: #0b7180;
+  background-clip: padding-box;
+}
+
+.saas-landing-root::-webkit-scrollbar-thumb:hover,
+.saas-landing-root *::-webkit-scrollbar-thumb:hover {
+  background: #095d69;
+  background-clip: padding-box;
+}
+
