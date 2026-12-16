@@ -64,6 +64,7 @@ public class SelfServiceOrderItemResponseDto
     public int Quantity { get; set; }
     public decimal LineSubtotal { get; set; }
     public string? Notes { get; set; }
+    public long? KotId { get; set; }
     public string KotStatus { get; set; } = "Queued";
 }
 

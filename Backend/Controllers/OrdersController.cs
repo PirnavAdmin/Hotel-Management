@@ -2280,6 +2280,7 @@ public class OrdersController : ControllerBase
                 Quantity = i.Quantity,
                 LineSubtotal = i.TotalPrice > 0 ? i.TotalPrice : Math.Round(i.Price * i.Quantity, 2),
                 Notes = i.Notes,
+                KotId = i.KotId,
                 KotStatus = i.KotStatus
             }).ToList(),
             Financials = new SelfServiceFinancialSummaryDto

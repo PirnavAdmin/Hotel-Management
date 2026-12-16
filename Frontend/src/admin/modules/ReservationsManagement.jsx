@@ -272,7 +272,7 @@ export function ReservationsManagement({
     if (!silent) setIsRefreshing(true);
     try {
       const [reservationResult] = await Promise.all([
-        apiGetReservations(),
+        apiGetReservations({ branchId: resolvedBranchId }),
         loadDynamicTables({ silent: true }),
       ]);
       if (!reservationResult?.success) throw new Error(reservationResult?.error || "Could not load reservations.");
@@ -297,6 +297,7 @@ export function ReservationsManagement({
         name === "TableStatusUpdated" ||
         name === "reservation:created" ||
         name === "reservation:updated" ||
+        name === "reservation:statusChanged" ||
         name === "reservation:cancelled"
       ) {
         fetchReservations(true);
@@ -355,16 +356,18 @@ export function ReservationsManagement({
         phone: form.phone.trim(),
         email: form.email.trim() || null,
         tableId: Number(form.tableId),
+        branchId: resolvedBranchId,
         guestsCount: Number(form.guestsCount) || 2,
         reservationDate: form.reservationDate,
         reservationTime: form.reservationTime,
         status: "confirmed",
         notes: form.notes.trim() || null,
         source: "admin",
+        skipAdvancePayment: true,
       });
       if (!result?.success) throw new Error(result?.error || "Could not create reservation.");
       setIsNewBookingModalOpen(false);
-      setForm({ customerName: "", phone: "", email: "", tableId: tablesList[0]?.tableId || tablesList[0]?.id || "", guestsCount: 2, reservationDate: new Date().toISOString().split("T")[0], reservationTime: "07:30 PM", notes: "" });
+      setForm({ customerName: "", phone: "", email: "", tableId: String(tablesList[0]?.optionValue || tablesList[0]?.tableId || tablesList[0]?.id || ""), guestsCount: 2, reservationDate: new Date().toISOString().split("T")[0], reservationTime: "07:30 PM", notes: "" });
       await fetchReservations(true);
       showToast("Table reservation created successfully.");
     } catch (error) {
