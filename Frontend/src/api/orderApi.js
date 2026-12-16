@@ -133,6 +133,38 @@ export async function apiInitiateSelfServicePayment(orderId, paymentMethod = "UP
 }
 
 /**
+ * List Self Service Orders for Admin / Cashier / Staff
+ * GET /api/v1/orders/self-service
+ */
+export async function apiGetAdminSelfServiceOrders(params = {}, branchId = null) {
+  const qs = new URLSearchParams();
+  if (branchId) qs.set("branchId", String(branchId));
+  if (params?.status) qs.set("status", String(params.status));
+  if (params?.paymentStatus) qs.set("paymentStatus", String(params.paymentStatus));
+  if (params?.search) qs.set("search", String(params.search));
+  const query = qs.toString() ? `?${qs.toString()}` : "";
+  return await apiClient(`/api/v1/orders/self-service${query}`, {
+    remoteOnly: true,
+  });
+}
+
+/**
+ * Update Fulfillment Status for a Self Service Order (Staff-only)
+ * PATCH /api/v1/orders/self-service/{id}/status
+ */
+export async function apiUpdateSelfServiceOrderStatus(orderId, fulfillmentStatus, reason = "", branchId = null) {
+  const query = branchId ? `?branchId=${encodeURIComponent(branchId)}` : "";
+  return await apiClient(`/api/v1/orders/self-service/${encodeURIComponent(orderId)}/status${query}`, {
+    method: "PATCH",
+    remoteOnly: true,
+    body: JSON.stringify({
+      fulfillmentStatus,
+      ...(reason ? { reason: String(reason).trim() } : {}),
+    }),
+  });
+}
+
+/**
  * Confirm payment and issue official invoice for a Self Service Order (Staff-only, Phase 2B.14 Backend API)
  * POST /api/v1/orders/self-service/{id}/confirm-payment
  */

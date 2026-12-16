@@ -96,6 +96,7 @@ public class SelfServiceOrderResponseDto
     public string Status { get; set; } = "PendingPayment";
     public string FulfillmentStatus { get; set; } = "New";
     public string PaymentStatus { get; set; } = "Pending";
+    public string? PaymentMethod { get; set; }
     public string? CustomerName { get; set; }
     public string? CustomerPhone { get; set; }
     public string? CustomerEmail { get; set; }
@@ -103,6 +104,7 @@ public class SelfServiceOrderResponseDto
     public string? IdempotencyKey { get; set; }
     public bool IsDuplicate { get; set; }
     public DateTime CreatedAt { get; set; }
+    public DateTime? UpdatedAt { get; set; }
     public List<SelfServiceOrderItemResponseDto> Items { get; set; } = new();
     public SelfServiceFinancialSummaryDto Financials { get; set; } = new();
     public long? InvoiceId { get; set; }
@@ -131,6 +133,8 @@ public class SelfServicePaymentInitiationResponseDto
     public decimal Amount { get; set; }
     public bool GatewayConfigured { get; set; }
     public string? QrPayload { get; set; }
+    public string? ActiveQrImage { get; set; }
+    public string? ActiveQrLabel { get; set; }
     public string? Message { get; set; }
     public bool CounterPaymentRegistered { get; set; }
     public DateTime? InitiatedAt { get; set; }
@@ -146,4 +150,14 @@ public class SelfServicePaymentConfirmRequest
 
     [MaxLength(100)]
     public string? TransactionReference { get; set; }
+}
+
+public class SelfServiceFulfillmentUpdateRequest
+{
+    [Required]
+    [MaxLength(40)]
+    public string FulfillmentStatus { get; set; } = "Accepted";
+
+    [MaxLength(255)]
+    public string? Reason { get; set; }
 }

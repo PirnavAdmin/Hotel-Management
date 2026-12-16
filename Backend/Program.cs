@@ -460,8 +460,10 @@ builder.Services.Configure<SmtpSettings>(options =>
     var envFromName = Environment.GetEnvironmentVariable("SMTP_FROM_NAME");
     if (!string.IsNullOrWhiteSpace(envFromName)) options.FromName = envFromName;
 });
+builder.Services.AddHttpClient();
 builder.Services.AddScoped<IEmailService, SmtpEmailService>();
 builder.Services.AddScoped<ICustomerNotificationService, CustomerNotificationService>();
+builder.Services.AddScoped<ISelfServiceNotificationService, SelfServiceNotificationService>();
 builder.Services.AddScoped<CustomerAuthService>();
 builder.Services.AddScoped<MenuItemService>();
 builder.Services.AddScoped<StaffService>();

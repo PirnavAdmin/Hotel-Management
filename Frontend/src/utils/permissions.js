@@ -165,6 +165,7 @@ export function getRoleDashboardProfile(session) {
 
 const TAB_TO_PLAN_MODULE = {
   selfservice: "qr-self-service",
+  self_service: "qr-self-service",
   qr: "qr-self-service",
   kot: "kitchen-kot",
   "bar-kot": "kitchen-kot",

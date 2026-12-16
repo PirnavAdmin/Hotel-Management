@@ -27,6 +27,7 @@ public class OrdersController : ControllerBase
     private readonly IHubContext<PosHub> _hubContext;
     private readonly IRealtimeSyncService _realtimeSync;
     private readonly ILogger<OrdersController> _logger;
+    private readonly ISelfServiceNotificationService? _selfServiceNotificationService;
 
     public OrdersController(
         AppDbContext context,
@@ -35,7 +36,8 @@ public class OrdersController : ControllerBase
         ExportService exportService,
         IHubContext<PosHub> hubContext,
         IRealtimeSyncService realtimeSync,
-        ILogger<OrdersController> logger)
+        ILogger<OrdersController> logger,
+        ISelfServiceNotificationService? selfServiceNotificationService = null)
     {
         _context = context;
         _spService = spService;
@@ -44,6 +46,7 @@ public class OrdersController : ControllerBase
         _hubContext = hubContext;
         _realtimeSync = realtimeSync;
         _logger = logger;
+        _selfServiceNotificationService = selfServiceNotificationService;
     }
 
     // ============================================================
@@ -885,6 +888,114 @@ public class OrdersController : ControllerBase
     // SELF SERVICE ORDER CREATION (PHASE 2B.1)
     // ============================================================
 
+    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Admin,Super Admin,SuperAdmin,PlatformSuperAdmin,RestaurantOwner,RestaurantAdmin,Manager,Branch Manager,BranchManager,Cashier,POS Cashier,User POS")]
+    [HttpGet("self-service")]
+    public async Task<IActionResult> GetSelfServiceOrders(
+        [FromQuery] long? branchId = null,
+        [FromQuery] string? status = null,
+        [FromQuery] string? paymentStatus = null,
+        [FromQuery] string? search = null)
+    {
+        if (User?.Identity?.IsAuthenticated != true)
+        {
+            return Unauthorized(new { success = false, message = "Authentication required." });
+        }
+
+        var tokenScope = User.FindFirstValue("tokenScope");
+        var userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        var roleNameFromClaims = User.FindFirstValue("roleName") ?? User.FindFirstValue(ClaimTypes.Role) ?? "User";
+        bool isCustomerSession = string.Equals(tokenScope, CustomerAuthService.CustomerAuthScope, StringComparison.OrdinalIgnoreCase) ||
+                                 string.Equals(roleNameFromClaims.Trim(), "customer", StringComparison.OrdinalIgnoreCase);
+
+        if (isCustomerSession)
+        {
+            return StatusCode(403, new { success = false, message = "Staff authorization is required to list all self-service orders." });
+        }
+
+        User? dbUser = null;
+        if (long.TryParse(userIdClaim, out var numericUserId))
+        {
+            dbUser = await _context.Users.AsNoTracking().Include(u => u.Role).FirstOrDefaultAsync(u => u.UserId == numericUserId);
+        }
+
+        var roleName = dbUser?.Role?.RoleName ?? roleNameFromClaims;
+        var normalizedRole = roleName.Trim().ToLowerInvariant();
+        long? userDbBranch = dbUser?.BranchId ?? GetUserBranchId();
+        bool isGlobalAdmin = (normalizedRole == "admin" ||
+                              normalizedRole == "superadmin" ||
+                              normalizedRole == "super admin" ||
+                              normalizedRole == "platformsuperadmin" ||
+                              normalizedRole == "restaurantowner") &&
+                             (!userDbBranch.HasValue || userDbBranch.Value <= 0);
+
+        var query = _context.Orders
+            .AsNoTracking()
+            .Include(o => o.Items)
+            .Where(o => o.IsActive && !o.IsDeleted && o.OrderType == "SelfService");
+
+        if (isGlobalAdmin)
+        {
+            if (branchId.HasValue && branchId.Value > 0)
+            {
+                var branchExists = await _context.Branches.AsNoTracking()
+                    .AnyAsync(b => b.BranchId == branchId.Value && b.IsActive && b.DeletedAt == null);
+                if (!branchExists)
+                {
+                    return StatusCode(403, new { success = false, message = $"Branch {branchId.Value} does not exist or is inactive." });
+                }
+                query = query.Where(o => (o.BranchId.HasValue && o.BranchId.Value == branchId.Value) || o.OutletId == branchId.Value);
+            }
+        }
+        else
+        {
+            var (allowed, branch, statusCode, branchError) = await AuthorizeSelfServiceBranchAsync(branchId);
+            if (!allowed || branch == null)
+            {
+                return StatusCode(statusCode, new { success = false, message = branchError });
+            }
+            query = query.Where(o => (o.BranchId.HasValue && o.BranchId.Value == branch.BranchId) || o.OutletId == branch.BranchId);
+        }
+
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            var normStatus = status.Trim().ToLowerInvariant();
+            query = query.Where(o => o.Status != null && o.Status.ToLower() == normStatus);
+        }
+
+        if (!string.IsNullOrWhiteSpace(paymentStatus))
+        {
+            var normPay = paymentStatus.Trim().ToLowerInvariant();
+            query = query.Where(o => o.PaymentStatus != null && o.PaymentStatus.ToLower() == normPay);
+        }
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim().ToLowerInvariant();
+            query = query.Where(o =>
+                (o.OrderNumber != null && o.OrderNumber.ToLower().Contains(term)) ||
+                (o.CustomerName != null && o.CustomerName.ToLower().Contains(term)) ||
+                (o.CustomerPhone != null && o.CustomerPhone.ToLower().Contains(term)));
+        }
+
+        var orders = await query
+            .OrderByDescending(o => o.CreatedAt)
+            .Take(250)
+            .ToListAsync();
+
+        var dtos = new List<SelfServiceOrderResponseDto>(orders.Count);
+        foreach (var order in orders)
+        {
+            dtos.Add(await BuildSelfServiceResponseDtoAsync(order));
+        }
+
+        return Ok(new
+        {
+            success = true,
+            count = dtos.Count,
+            data = dtos
+        });
+    }
+
     [HttpPost("self-service")]
     public async Task<IActionResult> CreateSelfServiceOrder(
         [FromBody] CreateSelfServiceOrderRequest request,
@@ -1004,18 +1115,29 @@ public class OrdersController : ControllerBase
         order.UpdatedAt = DateTime.UtcNow;
         await _context.SaveChangesAsync();
 
-        // Broadcast real-time SignalR event to Cashier / POS
+        // Broadcast real-time SignalR & RealtimeSync events to Cashier / POS / Admin
         try
         {
-            await _hubContext.Clients.All.SendAsync("OrderUpdated", order.Id);
-            await _hubContext.Clients.All.SendAsync("SelfServicePaymentRequested", new
+            var paymentRequestPayload = new
             {
                 orderId = order.Id,
                 orderNumber = order.OrderNumber,
+                branchId = branch.BranchId,
                 paymentMethod = order.PaymentMethod,
                 amount = dto.Financials.FinalPayable,
                 specialInstructions = order.SpecialInstructions,
                 requestedAt = DateTime.UtcNow
+            };
+            await _hubContext.Clients.All.SendAsync("OrderUpdated", order.Id);
+            await _hubContext.Clients.All.SendAsync("SelfServicePaymentRequested", paymentRequestPayload);
+            await _realtimeSync.PublishAsync(new RealtimeEvent
+            {
+                EventType = "selfservice:paymentRequested",
+                Module = "SelfService",
+                Action = "paymentRequested",
+                BranchId = branch.BranchId,
+                RecordId = order.Id.ToString(),
+                Data = paymentRequestPayload
             });
         }
         catch (Exception exHub)
@@ -1031,6 +1153,8 @@ public class OrdersController : ControllerBase
                 ?? await _context.RestaurantSettings.AsNoTracking().FirstOrDefaultAsync(s => s.Id == 1);
 
             string? upiId = null;
+            string? activeQrImage = null;
+            string? activeQrLabel = null;
             if (!string.IsNullOrWhiteSpace(settings?.PaymentQrs))
             {
                 try
@@ -1040,9 +1164,30 @@ public class OrdersController : ControllerBase
                     {
                         foreach (var el in doc.RootElement.EnumerateArray())
                         {
-                            var isMatch = string.IsNullOrWhiteSpace(settings.SelectedQrId) ||
-                                (el.TryGetProperty("id", out var idProp) && idProp.ToString() == settings.SelectedQrId);
+                            var isMatch = !string.IsNullOrWhiteSpace(settings.SelectedQrId)
+                                ? (el.TryGetProperty("id", out var idProp) && idProp.ToString() == settings.SelectedQrId)
+                                : (el.TryGetProperty("active", out var actProp) && actProp.ValueKind == System.Text.Json.JsonValueKind.True);
+                            if (!isMatch && string.IsNullOrWhiteSpace(settings.SelectedQrId))
+                            {
+                                isMatch = true;
+                            }
                             if (!isMatch) continue;
+
+                            if (string.IsNullOrWhiteSpace(activeQrImage) &&
+                                (el.TryGetProperty("image", out var imgProp) || el.TryGetProperty("Image", out imgProp)) &&
+                                imgProp.ValueKind == System.Text.Json.JsonValueKind.String)
+                            {
+                                var imgCandidate = imgProp.GetString()?.Trim();
+                                if (!string.IsNullOrWhiteSpace(imgCandidate))
+                                {
+                                    activeQrImage = imgCandidate;
+                                    if (el.TryGetProperty("label", out var lblProp) && lblProp.ValueKind == System.Text.Json.JsonValueKind.String)
+                                    {
+                                        activeQrLabel = lblProp.GetString()?.Trim();
+                                    }
+                                }
+                            }
+
                             if (el.TryGetProperty("upiId", out var upiProp) || el.TryGetProperty("upi_id", out upiProp))
                             {
                                 var candidate = upiProp.GetString()?.Trim();
@@ -1074,9 +1219,13 @@ public class OrdersController : ControllerBase
                         Amount = dto.Financials.FinalPayable,
                         GatewayConfigured = false,
                         QrPayload = null,
-                        CounterPaymentRegistered = false,
+                        ActiveQrImage = activeQrImage,
+                        ActiveQrLabel = activeQrLabel,
+                        CounterPaymentRegistered = true,
                         InitiatedAt = DateTime.UtcNow,
-                        Message = "Merchant UPI / payment gateway is not configured for this branch. Please pay at the counter."
+                        Message = !string.IsNullOrWhiteSpace(activeQrImage)
+                            ? "UPI payment request registered. Scan the restaurant QR code and wait for cashier/admin confirmation."
+                            : "UPI payment request registered. Please complete payment at the counter or await cashier verification."
                     }
                 });
             }
@@ -1096,6 +1245,8 @@ public class OrdersController : ControllerBase
                     Amount = dto.Financials.FinalPayable,
                     GatewayConfigured = true,
                     QrPayload = qrPayload,
+                    ActiveQrImage = activeQrImage,
+                    ActiveQrLabel = activeQrLabel,
                     CounterPaymentRegistered = true,
                     InitiatedAt = DateTime.UtcNow,
                     Message = "Scan QR with any UPI app. Official invoice will be issued after cashier/gateway verification."
@@ -1151,6 +1302,16 @@ public class OrdersController : ControllerBase
             return NotFound(new { success = false, message = "Self service order not found." });
         }
 
+        if (string.Equals(order.PaymentStatus, "Paid", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(order.Status, "Settled", StringComparison.OrdinalIgnoreCase))
+        {
+            var alreadyDto = await BuildSelfServiceResponseDtoAsync(order);
+            if (alreadyDto.InvoiceId.HasValue && alreadyDto.InvoiceId.Value > 0)
+            {
+                return Ok(new { success = true, message = "Payment already verified and official invoice issued.", data = alreadyDto });
+            }
+        }
+
         var dto = await BuildSelfServiceResponseDtoAsync(order);
         var requiredAmount = dto.Financials.FinalPayable;
         if (request == null || request.Amount < requiredAmount)
@@ -1162,7 +1323,26 @@ public class OrdersController : ControllerBase
             });
         }
 
-        var paymentMethod = string.IsNullOrWhiteSpace(request.PaymentMethod) ? "CASH" : request.PaymentMethod.Trim().ToUpperInvariant();
+        var rawMethod = string.IsNullOrWhiteSpace(request.PaymentMethod) ? (order.PaymentMethod ?? "CASH") : request.PaymentMethod.Trim().ToUpperInvariant();
+        var paymentMethod = rawMethod switch
+        {
+            "CASH" => "Cash",
+            "CARD" => "Card",
+            "UPI" => "UPI",
+            _ => rawMethod
+        };
+
+        if (!string.IsNullOrWhiteSpace(request.TransactionReference))
+        {
+            var cleanRef = request.TransactionReference.Trim();
+            if (string.IsNullOrWhiteSpace(order.SpecialInstructions) || !order.SpecialInstructions.Contains(cleanRef, StringComparison.OrdinalIgnoreCase))
+            {
+                order.SpecialInstructions = string.IsNullOrWhiteSpace(order.SpecialInstructions)
+                    ? "Payment Ref: " + cleanRef
+                    : order.SpecialInstructions + " | Payment Ref: " + cleanRef;
+            }
+        }
+
         order.Subtotal = dto.Financials.Subtotal;
         order.DiscountPercent = dto.Financials.DiscountPercent;
         order.DiscountAmount = dto.Financials.DiscountAmount;
@@ -1173,7 +1353,7 @@ public class OrdersController : ControllerBase
         order.ServiceChargeAmount = 0m;
         order.GrandTotal = requiredAmount;
 
-        var invoiceId = await EnsureInvoiceCreatedAsync(order, paymentMethod);
+        var invoiceId = await EnsureInvoiceCreatedAsync(order, rawMethod);
         if (invoiceId <= 0)
         {
             return StatusCode(502, new { success = false, message = "Official invoice could not be generated. Payment was not finalized." });
@@ -1182,11 +1362,282 @@ public class OrdersController : ControllerBase
         order.Status = "Settled";
         order.PaymentStatus = "Paid";
         order.PaymentMethod = paymentMethod;
+        if (string.IsNullOrWhiteSpace(order.FulfillmentStatus) || string.Equals(order.FulfillmentStatus, "New", StringComparison.OrdinalIgnoreCase))
+        {
+            order.FulfillmentStatus = "Accepted";
+        }
+        order.UpdatedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync();
+
+        // Dispatch paid Self-Service order items to Kitchen KOT
+        await DispatchSelfServiceKotAsync(order);
+
+        var updatedDto = await BuildSelfServiceResponseDtoAsync(order);
+
+        try
+        {
+            await _hubContext.Clients.All.SendAsync("OrderUpdated", order.Id);
+            await _hubContext.Clients.All.SendAsync("ReceiveInvoiceUpdated", invoiceId);
+            await _hubContext.Clients.All.SendAsync("SelfServicePaymentConfirmed", updatedDto);
+
+            await _realtimeSync.PublishAsync(new RealtimeEvent
+            {
+                EventType = "selfservice:paymentConfirmed",
+                Module = "SelfService",
+                Action = "paymentConfirmed",
+                BranchId = branch.BranchId,
+                RecordId = order.Id.ToString(),
+                Data = updatedDto
+            });
+
+            await _realtimeSync.PublishAsync(new RealtimeEvent
+            {
+                EventType = "invoice:created",
+                Module = "Invoices",
+                Action = "created",
+                BranchId = branch.BranchId,
+                RecordId = invoiceId.ToString(),
+                Data = new { invoiceId, invoiceNumber = updatedDto.InvoiceNumber, orderId = order.Id, orderType = "SelfService" }
+            });
+        }
+        catch (Exception exHub)
+        {
+            _logger.LogWarning(exHub, "Failed to broadcast payment confirmation for self-service order {OrderId}", order.Id);
+        }
+
+        return Ok(new { success = true, message = "Payment verified and official invoice issued.", data = updatedDto });
+    }
+
+    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Admin,Super Admin,SuperAdmin,PlatformSuperAdmin,RestaurantOwner,RestaurantAdmin,Manager,Branch Manager,BranchManager,Cashier,POS Cashier,User POS,Kitchen,Kitchen KOT,Head Chef,Sous Chef,Chef")]
+    [HttpPatch("self-service/{id:long}/status")]
+    public async Task<IActionResult> UpdateSelfServiceOrderStatus(
+        long id,
+        [FromBody] SelfServiceFulfillmentUpdateRequest? request,
+        [FromQuery] long? branchId = null)
+    {
+        var (allowed, branch, statusCode, branchError) = await AuthorizeSelfServiceBranchAsync(branchId);
+        if (!allowed || branch == null)
+        {
+            return StatusCode(statusCode, new { success = false, message = branchError });
+        }
+
+        if (request == null || string.IsNullOrWhiteSpace(request.FulfillmentStatus))
+        {
+            return BadRequest(new { success = false, message = "FulfillmentStatus is required." });
+        }
+
+        var order = await _context.Orders
+            .Include(o => o.Items)
+            .FirstOrDefaultAsync(o =>
+                o.Id == id &&
+                o.IsActive &&
+                !o.IsDeleted &&
+                o.OrderType == "SelfService" &&
+                ((o.BranchId.HasValue && o.BranchId.Value == branch.BranchId) || o.OutletId == branch.BranchId));
+
+        if (order == null)
+        {
+            return NotFound(new { success = false, message = "Self service order not found." });
+        }
+
+        var normalized = request.FulfillmentStatus.Trim().ToLowerInvariant();
+        string mappedStatus = normalized switch
+        {
+            "new" or "placed" => "New",
+            "accepted" or "confirmed" => "Accepted",
+            "preparing" or "cooking" => "Preparing",
+            "ready" => "Ready",
+            "completed" or "pickedup" => "Completed",
+            "cancelled" or "canceled" => "Cancelled",
+            _ => string.Empty
+        };
+
+        if (string.IsNullOrEmpty(mappedStatus))
+        {
+            return BadRequest(new { success = false, message = "Unsupported fulfillment status. Use New, Accepted, Preparing, Ready, Completed, or Cancelled." });
+        }
+
+        if (mappedStatus == "Cancelled" && string.Equals(order.PaymentStatus, "Paid", StringComparison.OrdinalIgnoreCase))
+        {
+            return Conflict(new { success = false, message = "Paid self-service orders cannot be cancelled here." });
+        }
+
+        order.FulfillmentStatus = mappedStatus;
+        if (mappedStatus == "Cancelled")
+        {
+            order.Status = "Cancelled";
+            if (!string.IsNullOrWhiteSpace(request.Reason))
+            {
+                order.SpecialInstructions = string.IsNullOrWhiteSpace(order.SpecialInstructions)
+                    ? "Cancelled: " + request.Reason.Trim()
+                    : order.SpecialInstructions + " | Cancelled: " + request.Reason.Trim();
+            }
+        }
+        else if (mappedStatus == "Completed" && string.Equals(order.PaymentStatus, "Paid", StringComparison.OrdinalIgnoreCase))
+        {
+            order.Status = "Settled";
+        }
+
+        var targetKot = mappedStatus switch
+        {
+            "Preparing" => "Cooking",
+            "Ready" => "Ready",
+            "Completed" => "Served",
+            "Cancelled" => "Cancelled",
+            _ => null
+        };
+
+        if (targetKot != null)
+        {
+            foreach (var item in order.Items.Where(i => i.IsActive && !i.IsDeleted))
+            {
+                item.KotStatus = targetKot;
+                item.UpdatedAt = DateTime.UtcNow;
+            }
+        }
+
         order.UpdatedAt = DateTime.UtcNow;
         await _context.SaveChangesAsync();
 
         var updatedDto = await BuildSelfServiceResponseDtoAsync(order);
-        return Ok(new { success = true, message = "Payment verified and official invoice issued.", data = updatedDto });
+
+        try
+        {
+            await _hubContext.Clients.All.SendAsync("OrderUpdated", order.Id);
+            await _realtimeSync.PublishAsync(new RealtimeEvent
+            {
+                EventType = "selfservice:statusChanged",
+                Module = "SelfService",
+                Action = "statusChanged",
+                BranchId = branch.BranchId,
+                RecordId = order.Id.ToString(),
+                Data = updatedDto
+            });
+        }
+        catch (Exception exHub)
+        {
+            _logger.LogWarning(exHub, "Failed to broadcast status update for self-service order {OrderId}", order.Id);
+        }
+
+        SelfServiceReadyNotificationResult? readyNotification = null;
+        if (mappedStatus == "Ready" && _selfServiceNotificationService != null)
+        {
+            readyNotification = await _selfServiceNotificationService.NotifyOrderReadyAsync(order, branch.BranchName);
+        }
+
+        return Ok(new
+        {
+            success = true,
+            message = $"Self service order status updated to {mappedStatus}.",
+            data = updatedDto,
+            notification = readyNotification
+        });
+    }
+
+    private async Task DispatchSelfServiceKotAsync(Order order)
+    {
+        try
+        {
+            var activeItems = order.Items
+                .Where(i => i.IsActive && !i.IsDeleted &&
+                            !string.Equals(i.KotStatus, "Cancelled", StringComparison.OrdinalIgnoreCase) &&
+                            !string.Equals(i.KotStatus, "Canceled", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (activeItems.Count == 0) return;
+
+            var unsentItems = activeItems.Where(i => !i.KotId.HasValue || i.KotId.Value <= 0).ToList();
+            if (unsentItems.Count == 0) return;
+
+            var station = await _context.KitchenStations
+                .FirstOrDefaultAsync(s => s.StationId == 1 && s.IsActive && !s.IsDeleted);
+            long stationId = station?.StationId ?? 1;
+
+            int nextBatch = await _context.KitchenOrderTickets
+                .Where(k => k.OrderId == order.Id && k.IsActive && !k.IsDeleted)
+                .Select(k => (int?)k.BatchNumber)
+                .MaxAsync() ?? 0;
+            nextBatch++;
+
+            string kotNumber = $"KOT-{DateTime.UtcNow:yyyyMMddHHmmssfff}";
+            var kot = new KitchenOrderTicket
+            {
+                KotNumber = kotNumber,
+                OrderId = order.Id,
+                StationId = stationId,
+                BatchNumber = nextBatch,
+                Status = "Queued",
+                IsActive = true,
+                IsDeleted = false,
+                CreatedAt = DateTime.UtcNow
+            };
+            _context.KitchenOrderTickets.Add(kot);
+            await _context.SaveChangesAsync();
+
+            try
+            {
+                var note = $"Self Service: {order.OrderNumber}" +
+                           (!string.IsNullOrWhiteSpace(order.CustomerName) ? $" ({order.CustomerName})" : "");
+                var rawSql = "INSERT INTO kitchen_orders (kot_number, order_id, branch_id, batch_number, status, priority, special_notes, created_at) " +
+                             "VALUES ({0}, {1}, {2}, {3}, 'queued', 'normal', {4}, NOW()) " +
+                             "ON DUPLICATE KEY UPDATE status = 'queued'";
+                await _context.Database.ExecuteSqlRawAsync(rawSql, kot.KotNumber, order.Id, order.BranchId ?? order.OutletId, nextBatch, note);
+            }
+            catch { }
+
+            foreach (var item in unsentItems)
+            {
+                item.KotId = kot.Id;
+                item.KotBatch = nextBatch;
+                if (string.IsNullOrWhiteSpace(item.KotStatus))
+                {
+                    item.KotStatus = "Queued";
+                }
+                item.UpdatedAt = DateTime.UtcNow;
+            }
+            await _context.SaveChangesAsync();
+
+            var kotData = new
+            {
+                kotId = kot.Id,
+                kotNumber = kot.KotNumber,
+                orderId = order.Id,
+                orderNumber = order.OrderNumber,
+                orderType = "SelfService",
+                tableId = 0,
+                tableName = "Self Service",
+                section = "Self Service",
+                serverName = "Self Service Kiosk",
+                customerName = order.CustomerName,
+                customerPhone = order.CustomerPhone,
+                paymentStatus = order.PaymentStatus,
+                stationId,
+                stationName = station?.StationName ?? "Main Kitchen",
+                kotBatch = nextBatch,
+                status = kot.Status,
+                orderTime = order.CreatedAt,
+                items = unsentItems.Select(MapToOrderItemDto).ToList()
+            };
+
+            try
+            {
+                await _hubContext.Clients.All.SendAsync("ReceiveNewKOT", kotData);
+                await _hubContext.Clients.All.SendAsync("KotOrderCreated", kotData);
+                await _realtimeSync.PublishAsync(new RealtimeEvent
+                {
+                    EventType = "kot:created",
+                    Module = "Kitchen",
+                    Action = "created",
+                    BranchId = order.BranchId ?? (order.OutletId > 0 ? order.OutletId : 1),
+                    RecordId = kot.Id.ToString(),
+                    Data = kotData
+                }, EventScope.Station, "kitchen");
+            }
+            catch { }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed dispatching SelfService order {OrderId} to KOT", order.Id);
+        }
     }
 
     private long? GetUserBranchId()
@@ -1809,6 +2260,7 @@ public class OrdersController : ControllerBase
             Status = order.Status,
             FulfillmentStatus = order.FulfillmentStatus ?? "New",
             PaymentStatus = order.PaymentStatus ?? "Pending",
+            PaymentMethod = order.PaymentMethod,
             CustomerName = order.CustomerName,
             CustomerPhone = order.CustomerPhone,
             CustomerEmail = order.CustomerEmail,
@@ -1816,6 +2268,7 @@ public class OrdersController : ControllerBase
             IdempotencyKey = order.IdempotencyKey,
             IsDuplicate = isDuplicate,
             CreatedAt = order.CreatedAt,
+            UpdatedAt = order.UpdatedAt,
             InvoiceId = linkedInvoice?.InvoiceId,
             InvoiceNumber = linkedInvoice?.InvoiceNumber,
             Items = activeItems.Select(i => new SelfServiceOrderItemResponseDto

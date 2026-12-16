@@ -16,15 +16,18 @@ public class KitchenController : ControllerBase
     private readonly AppDbContext _context;
     private readonly IHubContext<PosHub> _hubContext;
     private readonly IRealtimeSyncService _realtimeSync;
+    private readonly ISelfServiceNotificationService? _selfServiceNotificationService;
 
     public KitchenController(
         AppDbContext context,
         IHubContext<PosHub> hubContext,
-        IRealtimeSyncService realtimeSync)
+        IRealtimeSyncService realtimeSync,
+        ISelfServiceNotificationService? selfServiceNotificationService = null)
     {
         _context = context;
         _hubContext = hubContext;
         _realtimeSync = realtimeSync;
+        _selfServiceNotificationService = selfServiceNotificationService;
     }
 
     [HttpGet("active-tickets")]
@@ -41,7 +44,7 @@ public class KitchenController : ControllerBase
                  o.Status == "active" ||
                  o.Status == "Billed" ||
                  o.Status == "billed" ||
-                 (o.OrderType == "Takeaway" && o.Status == "Settled" &&
+                 ((o.OrderType == "Takeaway" || o.OrderType == "SelfService") && o.Status == "Settled" &&
                   o.Items.Any(i => i.IsActive && !i.IsDeleted && i.KotId.HasValue && i.KotId.Value > 0 &&
                                    (i.KotStatus == "Queued" || i.KotStatus == "queued" ||
                                    i.KotStatus == "Cooking" || i.KotStatus == "cooking" ||
@@ -78,7 +81,11 @@ public class KitchenController : ControllerBase
             .ToListAsync();
 
         orders = orders
-            .Where(o => string.Equals(o.OrderType, "Takeaway", StringComparison.OrdinalIgnoreCase) || !o.TableId.HasValue || !deletedTableIds.Contains(o.TableId.Value))
+            .Where(o =>
+                string.Equals(o.OrderType, "Takeaway", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(o.OrderType, "SelfService", StringComparison.OrdinalIgnoreCase) ||
+                !o.TableId.HasValue ||
+                !deletedTableIds.Contains(o.TableId.Value))
             .ToList();
 
         var tickets = new List<KotTicketDto>();
@@ -86,14 +93,18 @@ public class KitchenController : ControllerBase
         foreach (var order in orders)
         {
             await PopulateTableDetailsAsync(order);
+            bool isSelfService = string.Equals(order.OrderType, "SelfService", StringComparison.OrdinalIgnoreCase);
             var (kitchenItems, _) = await OrderItemRouting.ClassifyOrderItemsAsync(_context, order.Items);
-            var batches = kitchenItems
+            var candidateItems = isSelfService
+                ? order.Items.Where(i => i.IsActive && !i.IsDeleted && i.KotId.HasValue && i.KotId.Value > 0).ToList()
+                : kitchenItems;
+
+            var batches = candidateItems
                 .Where(i =>
                     i.IsActive && !i.IsDeleted &&
                     !string.Equals(i.KotStatus, "Cancelled", StringComparison.OrdinalIgnoreCase) &&
-                    !barMenuItemIds.Contains(i.MenuItemId) &&
+                    (isSelfService || (!barMenuItemIds.Contains(i.MenuItemId) && !OrderItemRouting.IsBarItem(i.Name))) &&
                     (i.BotId == null || i.BotId == 0) &&
-                    !OrderItemRouting.IsBarItem(i.Name) &&
                     (i.KotStatus == "Queued" ||
                      i.KotStatus == "queued" ||
                      i.KotStatus == "Cooking" ||
@@ -133,15 +144,27 @@ public class KitchenController : ControllerBase
 
                     OrderId = order.Id,
 
+                    OrderNumber = order.OrderNumber,
+
                     OrderType = order.OrderType,
 
                     TableId = order.TableId ?? 0,
 
-                    TableName = order.OrderType == "Takeaway" ? "Takeaway" : order.TableName,
+                    TableName = order.OrderType == "Takeaway"
+                        ? "Takeaway"
+                        : (isSelfService ? "Self Service" : order.TableName),
 
-                    Section = order.OrderType == "Takeaway" ? "Takeaway" : order.Section,
+                    Section = order.OrderType == "Takeaway"
+                        ? "Takeaway"
+                        : (isSelfService ? "Self Service" : order.Section),
 
                     ServerName = order.ServerName,
+
+                    CustomerName = order.CustomerName,
+
+                    CustomerPhone = order.CustomerPhone,
+
+                    PaymentStatus = order.PaymentStatus,
 
                     KotBatch = batch.Key,
 
@@ -235,6 +258,8 @@ public class KitchenController : ControllerBase
             {
                 return Conflict(new { success = false, message = "Cannot update kitchen item status for a cancelled or deleted order." });
             }
+
+            string? previousFulfillment = item.Order?.FulfillmentStatus;
             item.KotStatus = cleanStatus;
             var transitionTime = DateTime.UtcNow;
             item.UpdatedAt = transitionTime;
@@ -274,6 +299,17 @@ public class KitchenController : ControllerBase
             await _context.SaveChangesAsync();
             await TakeawayStatusSyncHelper.SyncTakeawayFromItemsAsync(_context, item.OrderId);
             if (item.Order != null) await PopulateTableDetailsAsync(item.Order);
+
+            SelfServiceReadyNotificationResult? readyNotification = null;
+            if (item.Order != null &&
+                string.Equals(item.Order.OrderType, "SelfService", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(item.Order.FulfillmentStatus, "Ready", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(previousFulfillment, "Ready", StringComparison.OrdinalIgnoreCase) &&
+                _selfServiceNotificationService != null)
+            {
+                var branchName = await ResolveBranchNameAsync(item.Order);
+                readyNotification = await _selfServiceNotificationService.NotifyOrderReadyAsync(item.Order, branchName);
+            }
 
             await _realtimeSync.PublishAsync(new RealtimeEvent
             {
@@ -323,7 +359,13 @@ public class KitchenController : ControllerBase
                         });
             }
 
-            return Ok(new { success = true, message = "Item status updated successfully.", data = item });
+            return Ok(new
+            {
+                success = true,
+                message = "Item status updated successfully.",
+                data = item,
+                notification = readyNotification
+            });
         }
         catch (Exception ex)
         {
@@ -356,19 +398,24 @@ public class KitchenController : ControllerBase
         {
             return Conflict(new { success = false, message = "Cannot start cooking a cancelled or deleted order." });
         }
+
+        bool isSelfService = string.Equals(order.OrderType, "SelfService", StringComparison.OrdinalIgnoreCase);
         var barMenuItemIds = await OrderItemRouting.GetBarMenuItemIdsAsync(
             _context,
             order.Items.Select(item => item.MenuItemId));
 
         var (kitchenItems, _) = await OrderItemRouting.ClassifyOrderItemsAsync(_context, order.Items);
-        var itemsToUpdate = kitchenItems
+        var candidateItems = isSelfService
+            ? order.Items.Where(i => i.IsActive && !i.IsDeleted).ToList()
+            : kitchenItems;
+
+        var itemsToUpdate = candidateItems
             .Where(i =>
                 i.IsActive && !i.IsDeleted &&
                 !string.Equals(i.KotStatus, "Cancelled", StringComparison.OrdinalIgnoreCase) &&
                 (i.KotBatch == batch || batch == 0) &&
-                !barMenuItemIds.Contains(i.MenuItemId) &&
+                (isSelfService || (!barMenuItemIds.Contains(i.MenuItemId) && !OrderItemRouting.IsBarItem(i.Name))) &&
                 (i.BotId == null || i.BotId == 0) &&
-                !OrderItemRouting.IsBarItem(i.Name) &&
                 (i.KotStatus == "Queued" ||
                  i.KotStatus == "queued" ||
                  i.KotStatus == "Cooking" ||
@@ -465,19 +512,24 @@ public class KitchenController : ControllerBase
         {
             return Conflict(new { success = false, message = "Cannot complete a cancelled or deleted order." });
         }
+
+        bool isSelfService = string.Equals(order.OrderType, "SelfService", StringComparison.OrdinalIgnoreCase);
         var barMenuItemIds = await OrderItemRouting.GetBarMenuItemIdsAsync(
             _context,
             order.Items.Select(item => item.MenuItemId));
 
         var (kitchenItems, _) = await OrderItemRouting.ClassifyOrderItemsAsync(_context, order.Items);
-        var itemsToUpdate = kitchenItems
+        var candidateItems = isSelfService
+            ? order.Items.Where(i => i.IsActive && !i.IsDeleted).ToList()
+            : kitchenItems;
+
+        var itemsToUpdate = candidateItems
             .Where(i =>
                 i.IsActive && !i.IsDeleted &&
                 !string.Equals(i.KotStatus, "Cancelled", StringComparison.OrdinalIgnoreCase) &&
                 (i.KotBatch == batch || batch == 0) &&
-                !barMenuItemIds.Contains(i.MenuItemId) &&
+                (isSelfService || (!barMenuItemIds.Contains(i.MenuItemId) && !OrderItemRouting.IsBarItem(i.Name))) &&
                 (i.BotId == null || i.BotId == 0) &&
-                !OrderItemRouting.IsBarItem(i.Name) &&
                 (i.KotStatus == "Queued" ||
                  i.KotStatus == "queued" ||
                  i.KotStatus == "Cooking" ||
@@ -503,6 +555,13 @@ public class KitchenController : ControllerBase
         await _context.SaveChangesAsync();
         await TakeawayStatusSyncHelper.SyncTakeawayFromItemsAsync(_context, order.Id);
         await PopulateTableDetailsAsync(order);
+
+        SelfServiceReadyNotificationResult? readyNotification = null;
+        if (isSelfService && _selfServiceNotificationService != null)
+        {
+            var branchName = await ResolveBranchNameAsync(order);
+            readyNotification = await _selfServiceNotificationService.NotifyOrderReadyAsync(order, branchName);
+        }
 
         await _realtimeSync.PublishAsync(new RealtimeEvent
         {
@@ -546,10 +605,25 @@ public class KitchenController : ControllerBase
 
         return Ok(new
         {
-            message = "Ticket marked as ready."
+            message = "Ticket marked as ready.",
+            notification = readyNotification
         });
     }
 
+    private async Task<string?> ResolveBranchNameAsync(Order order)
+    {
+        var branchId = order.BranchId ?? order.OutletId;
+        var key = $"restaurant_{branchId}";
+        var setting = await _context.RestaurantSettings.AsNoTracking()
+            .FirstOrDefaultAsync(s => s.RestaurantId == key || s.Id == branchId);
+        if (!string.IsNullOrWhiteSpace(setting?.RestaurantName))
+        {
+            return setting.RestaurantName.Trim();
+        }
+        var branch = await _context.Branches.AsNoTracking()
+            .FirstOrDefaultAsync(b => b.BranchId == branchId);
+        return branch?.BranchName;
+    }
 
     private async Task PopulateTableDetailsAsync(Order order)
     {
@@ -559,6 +633,13 @@ public class KitchenController : ControllerBase
             order.TableName = "Takeaway";
             order.Section = "Takeaway";
             order.ServerName = "Takeaway Counter";
+            return;
+        }
+        if (string.Equals(order.OrderType, "SelfService", StringComparison.OrdinalIgnoreCase))
+        {
+            order.TableName = "Self Service";
+            order.Section = "Self Service";
+            order.ServerName = "Self Service Kiosk";
             return;
         }
 

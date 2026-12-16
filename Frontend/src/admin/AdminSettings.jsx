@@ -544,12 +544,12 @@ export function AdminSettings({
     });
   };
 
-  const updateQrLabel = (index, newLabel) => {
+  const updateQrField = (index, field, value) => {
     setSettings((prev) => {
       const nextQrs = [...(prev.paymentQrs || DEFAULT_PAYMENT_QRS)];
       nextQrs[index] = {
         ...nextQrs[index],
-        label: newLabel,
+        [field]: value,
       };
       const updated = { ...prev, paymentQrs: nextQrs };
       try {
@@ -564,7 +564,7 @@ export function AdminSettings({
         window.dispatchEvent(new Event("restaurant-settings-updated"));
         window.dispatchEvent(new CustomEvent("avsr-settings-updated", { detail: savedObj }));
       } catch (err) {
-        console.error("Failed to save updated QR label:", err);
+        console.error("Failed to save updated QR setting:", err);
       }
       if (onSaveSettings) {
         onSaveSettings(updated).catch(() => {});
@@ -572,6 +572,9 @@ export function AdminSettings({
       return updated;
     });
   };
+
+  const updateQrLabel = (index, newLabel) => updateQrField(index, "label", newLabel);
+  const updateQrUpiId = (index, newUpiId) => updateQrField(index, "upiId", newUpiId);
 
   const executeRemoveQrImage = (index) => {
     setSettings((prev) => {
@@ -1796,6 +1799,39 @@ export function AdminSettings({
                           padding: "0.55rem 0.75rem",
                           color: "var(--text-main)",
                           fontSize: "0.82rem",
+                          fontWeight: 600,
+                          outline: "none",
+                        }}
+                      />
+                    </div>
+
+                    {/* Merchant UPI ID (VPA) for Dynamic Self-Service QR */}
+                    <div>
+                      <label
+                        style={{
+                          display: "block",
+                          fontSize: "0.73rem",
+                          color: "var(--text-dim)",
+                          marginBottom: "4px",
+                          fontWeight: 600,
+                        }}
+                      >
+                        Merchant UPI ID / VPA (optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={qr.upiId || qr.upi_id || ""}
+                        placeholder="e.g. restaurant@okicici"
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => updateQrUpiId(index, e.target.value)}
+                        style={{
+                          width: "100%",
+                          background: "var(--bg-tertiary)",
+                          border: "1px solid var(--border-card)",
+                          borderRadius: "8px",
+                          padding: "0.5rem 0.75rem",
+                          color: "var(--text-main)",
+                          fontSize: "0.8rem",
                           fontWeight: 600,
                           outline: "none",
                         }}

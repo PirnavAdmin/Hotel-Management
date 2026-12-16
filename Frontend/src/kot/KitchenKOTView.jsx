@@ -22,6 +22,9 @@ import {
   ChevronRight,
   Sun,
   Moon,
+  Smartphone,
+  Phone,
+  MessageSquare,
 } from "lucide-react";
 import { sounds } from "../utils/audio";
 import {
@@ -30,6 +33,11 @@ import {
   apiStartKitchenTicket,
   apiUpdateKitchenItemStatus,
 } from "../api/kitchenApi";
+import {
+  apiGetAdminSelfServiceOrders,
+  apiUpdateSelfServiceOrderStatus,
+} from "../api/orderApi";
+import { isSelfServiceOrder } from "../utils/orderDedupe";
 import { KOTModal } from "./KOTModal";
 import { compareTablesNaturally } from "../utils/tableSortHelper";
 import { createMenuItemLookup, findMenuItem, isBeverageCategory, isDrinkItem } from "./orderRouting";
@@ -88,6 +96,7 @@ export function KitchenKOTView({
   const currentStation = activeStation || internalStation;
   const handleStationChange = (newStation) => {
     setInternalStation(newStation);
+    setSelectedTableFilter("all");
     if (typeof onStationChange === "function") {
       onStationChange(newStation);
     }
@@ -130,6 +139,8 @@ export function KitchenKOTView({
   const [selectedDetailTicket, setSelectedDetailTicket] = useState(null);
   const [currentTime, setCurrentTime] = useState(new Date());
   const [persistedKitchenTickets, setPersistedKitchenTickets] = useState([]);
+  const [liveSelfServiceOrders, setLiveSelfServiceOrders] = useState([]);
+  const [readyNotificationBanner, setReadyNotificationBanner] = useState(null);
   const [isKitchenLoading, setIsKitchenLoading] = useState(true);
   const [kitchenApiError, setKitchenApiError] = useState("");
   const kitchenFetchInProgress = useRef(false);
@@ -142,7 +153,18 @@ export function KitchenKOTView({
       kitchenFetchInProgress.current = true;
       try {
         if (import.meta.env.DEV) console.debug("[Kitchen] GET /api/v1/kitchen/active-tickets");
-        const result = await apiGetActiveKitchenTickets();
+        const [result, ssRes] = await Promise.all([
+          apiGetActiveKitchenTickets(),
+          apiGetAdminSelfServiceOrders({}, currentSession?.branchId ?? currentSession?.branch_id ?? null).catch(() => null),
+        ]);
+        if (!cancelled && ssRes?.success) {
+          const ssList = Array.isArray(ssRes.data?.data)
+            ? ssRes.data.data
+            : Array.isArray(ssRes.data)
+              ? ssRes.data
+              : [];
+          setLiveSelfServiceOrders(ssList);
+        }
         if (!result?.success || !Array.isArray(result.data)) {
           const message = result?.error || "The Kitchen API returned an unexpected response.";
           if (import.meta.env.DEV) console.error("[Kitchen] Ticket load failed", { status: result?.status, error: message });
@@ -173,7 +195,8 @@ export function KitchenKOTView({
       "KotItemAdded", "KotItemUpdated", "KotItemDeleted", "ReceiveNewBOT",
       "ReceiveBarKotCreated", "BarKotCancelled", "ReceiveBarKotUpdated",
       "ReceiveBarKotTableUpdated", "ReceiveBarKotItemUpdated",
-      "kot:itemUpdated", "kot:statusChanged", "KitchenStatusAlert", "TakeawayStatusUpdated",
+      "kot:created", "kot:itemUpdated", "kot:statusChanged", "KitchenStatusAlert", "TakeawayStatusUpdated",
+      "SelfServicePaymentConfirmed", "selfservice:paymentConfirmed", "selfservice:statusChanged", "selfservice:orderReady",
     ]);
     let refreshTimer = null;
     const scheduleRefresh = () => {
@@ -672,6 +695,72 @@ export function KitchenKOTView({
     })
     .filter(Boolean);
 
+  // 2B. SELF SERVICE ORDERS: Paid kiosk orders awaiting kitchen preparation
+  const combinedSelfServiceOrders = [
+    ...(Array.isArray(liveSelfServiceOrders) ? liveSelfServiceOrders : []),
+    ...(Array.isArray(pastOrders) ? pastOrders.filter((o) => o && isSelfServiceOrder(o)) : []),
+  ];
+  const seenSelfServiceIds = new Set();
+  const uniqueSelfServiceOrders = [];
+  for (const ord of combinedSelfServiceOrders) {
+    if (!ord) continue;
+    const key = String(ord.orderId ?? ord.id ?? ord.orderNumber ?? "");
+    if (!key || seenSelfServiceIds.has(key)) continue;
+    seenSelfServiceIds.add(key);
+    uniqueSelfServiceOrders.push(ord);
+  }
+
+  const selfServiceTicketsFromOrders = uniqueSelfServiceOrders
+    .map((order) => {
+      const payStatus = String(order.paymentStatus || order.PaymentStatus || "").trim().toLowerCase();
+      const ordStatus = String(order.status || order.Status || "").trim().toLowerCase();
+      const fulfillment = String(order.fulfillmentStatus || order.FulfillmentStatus || "").trim().toLowerCase();
+      const isPaidOrder = payStatus === "paid" || ordStatus === "settled" || Boolean(order.isPaid);
+      if (!isPaidOrder) return null;
+      if (["completed", "pickedup", "cancelled", "canceled"].includes(fulfillment) || ["cancelled", "canceled", "void"].includes(ordStatus)) {
+        return null;
+      }
+
+      const items = (Array.isArray(order.items) ? order.items : [])
+        .filter((item) => item && !["cancelled", "canceled", "served"].includes(getItemKotStatus(item)))
+        .map((item, idx) => ({
+          ...item,
+          id: item.orderItemId ?? item.id ?? `ss-item-${order.orderId ?? order.id}-${idx}`,
+          menuItemId: item.menuItemId ?? item.id,
+          name: item.name || item.dishName || "Order Item",
+          kotStatus: String(item.kotStatus || item.itemStatus || "queued").toLowerCase(),
+          kotBatch: 1,
+        }));
+
+      if (items.length === 0) return null;
+
+      const orderId = order.orderId ?? order.id;
+      const orderNumber = order.orderNumber || `ORD-${orderId}`;
+      const orderTime = order.createdAt || order.orderTime || order.date || new Date().toISOString();
+
+      return {
+        id: `selfservice-${orderId}`,
+        backendTableId: 0,
+        backendOrderId: orderId,
+        orderNumber,
+        orderType: "SelfService",
+        kotBatch: 1,
+        name: `Self Service #${orderNumber}`,
+        section: "Self Service",
+        server: "Self Service Kiosk",
+        customerName: order.customerName || "",
+        customerPhone: order.customerPhone || "",
+        orderTime,
+        priority: "urgent",
+        uniqueKey: `selfservice-${orderId}`,
+        isPaid: true,
+        ticketType: "active",
+        items,
+        orderTimestamp: parseSafeTime(orderTime),
+      };
+    })
+    .filter(Boolean);
+
   // 3. API TICKETS: Map persisted API kitchen tickets
   const apiTickets = (Array.isArray(persistedKitchenTickets) ? persistedKitchenTickets : []).map((ticket) => {
     const orderId = ticket.orderId ?? ticket.OrderId ?? ticket.ticketId ?? ticket.TicketId;
@@ -679,17 +768,23 @@ export function KitchenKOTView({
     const ticketName = ticket.tableName || ticket.TableName || "";
     const orderTime = ticket.orderTime || ticket.OrderTime || ticket.createdAt || ticket.CreatedAt || ticket.orderReceivedAt;
     const rawOrderType = ticket.orderType || ticket.OrderType || "";
+    const isSelfService =
+      String(rawOrderType).toLowerCase() === "selfservice" ||
+      String(ticketName).toLowerCase().includes("self service") ||
+      String(ticketName).toLowerCase().includes("selfservice") ||
+      String(ticket.section || ticket.sectionArea || "").toLowerCase().includes("self service");
     const isTakeaway =
-      String(rawOrderType).toLowerCase() === "takeaway" ||
-      String(ticketName).toLowerCase().includes("takeaway") ||
-      String(ticket.section || ticket.sectionArea || "").toLowerCase().includes("takeaway") ||
-      ticket.tableId === 0 ||
-      ticket.TableId === 0;
-    const orderType = isTakeaway ? "Takeaway" : (rawOrderType || "DineIn");
+      !isSelfService &&
+      (String(rawOrderType).toLowerCase() === "takeaway" ||
+        String(ticketName).toLowerCase().includes("takeaway") ||
+        String(ticket.section || ticket.sectionArea || "").toLowerCase().includes("takeaway") ||
+        ticket.tableId === 0 ||
+        ticket.TableId === 0);
+    const orderType = isSelfService ? "SelfService" : isTakeaway ? "Takeaway" : (rawOrderType || "DineIn");
 
-    // CRITICAL: NEVER match a dining table if this is a Takeaway order!
+    // CRITICAL: NEVER match a dining table if this is a Takeaway or SelfService order!
     const ticketLabel = normalizeTableLabel(ticketName || backendTableId);
-    const localTable = !isTakeaway
+    const localTable = !isTakeaway && !isSelfService
       ? tables.find((table) => {
           const idMatches = [table.backendTableId, table.tableId, table.id]
             .filter((id) => id !== undefined && id !== null)
@@ -702,32 +797,47 @@ export function KitchenKOTView({
       : null;
 
     const tableNorm = ticketLabel || normalizeTableLabel(localTable?.name || localTable?.id || backendTableId);
-    const tableId = isTakeaway ? `takeaway-${orderId}` : (localTable?.id ?? backendTableId);
+    const tableId = isSelfService
+      ? `selfservice-${orderId}`
+      : isTakeaway
+        ? `takeaway-${orderId}`
+        : (localTable?.id ?? backendTableId);
     const batch = Number(ticket.kotBatch) || 1;
-    const displayName = isTakeaway
-      ? `Takeaway #${ticket.orderNumber || ticket.OrderNumber || ticket.invoiceNo || orderId}`
-      : (localTable?.name || (ticketName ? formatCleanTableName(ticketName, tableNorm) : `Spin - ${tableNorm || tableId}`));
+    const resolvedOrderNo = ticket.orderNumber || ticket.OrderNumber || ticket.invoiceNo || `ORD-${orderId}`;
+    const displayName = isSelfService
+      ? `Self Service #${resolvedOrderNo}`
+      : isTakeaway
+        ? `Takeaway #${resolvedOrderNo}`
+        : (localTable?.name || (ticketName ? formatCleanTableName(ticketName, tableNorm) : `Spin - ${tableNorm || tableId}`));
 
     return {
       id: tableId,
-      backendTableId: isTakeaway ? 0 : backendTableId,
+      backendTableId: isTakeaway || isSelfService ? 0 : backendTableId,
       backendOrderId: orderId,
+      orderNumber: resolvedOrderNo,
       orderType,
       kotBatch: batch,
       ticketStatus: ticket.ticketStatus || ticket.TicketStatus || ticket.status || ticket.Status,
       name: displayName,
-      section: isTakeaway ? "Takeaway" : (ticket.section || ticket.sectionArea || "Main Hall"),
-      server: ticket.serverName || (isTakeaway ? "Takeaway Counter" : "Server"),
+      section: isSelfService ? "Self Service" : isTakeaway ? "Takeaway" : (ticket.section || ticket.sectionArea || "Main Hall"),
+      server: ticket.serverName || (isSelfService ? "Self Service Kiosk" : isTakeaway ? "Takeaway Counter" : "Server"),
+      customerName: ticket.customerName || ticket.CustomerName || "",
+      customerPhone: ticket.customerPhone || ticket.CustomerPhone || "",
       orderTime: orderTime || new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-      priority: isTakeaway ? "urgent" : (ticket.priority || "normal"),
-      uniqueKey: isTakeaway
-        ? `takeaway-${orderId}`
-        : `table-${tableNorm || tableId}`,
-      isPaid: false,
+      priority: isTakeaway || isSelfService ? "urgent" : (ticket.priority || "normal"),
+      uniqueKey: isSelfService
+        ? `selfservice-${orderId}`
+        : isTakeaway
+          ? `takeaway-${orderId}`
+          : `table-${tableNorm || tableId}`,
+      isPaid: isSelfService ? String(ticket.paymentStatus || ticket.PaymentStatus || "").toLowerCase() === "paid" : false,
       ticketType: "active",
       items: consolidateOrderItems((Array.isArray(ticket.items) ? ticket.items : []).filter((item) => {
         const isDrink = isDrinkItem(item, menuLookup);
         const status = getItemKotStatus(item);
+        if (isSelfService) {
+          return !isBarStation && !["cancelled", "canceled", "served"].includes(status);
+        }
         return (
           (isBarStation ? isDrink : !isDrink) &&
           !["cancelled", "canceled"].includes(status)
@@ -744,8 +854,8 @@ export function KitchenKOTView({
     };
   }).filter((ticket) => {
     if (!ticket || ticket.items.length === 0) return false;
-    const isTakeaway = String(ticket.orderType).toLowerCase() === "takeaway";
-    if (isTakeaway) return true;
+    const rawType = String(ticket.orderType).toLowerCase();
+    if (rawType === "takeaway" || rawType === "selfservice") return true;
 
     // Reject stale tickets older than 18 hours
     if (ticket.orderTimestamp && (Date.now() - ticket.orderTimestamp > 18 * 60 * 60 * 1000)) {
@@ -768,9 +878,36 @@ export function KitchenKOTView({
     return tables.length === 0 || Boolean(floorTable) || tables.some((table) => String(table.id) === String(ticket.id));
   });
 
-  // Merge tickets: Table tickets + Takeaway tickets + API tickets (strictly deduplicated into single tickets)
+  // Combined Self Service tickets (API + live paid self-service fallback, deduplicated)
+  const selfServiceTickets = (() => {
+    const map = new Map();
+    selfServiceTicketsFromOrders.forEach((t) => {
+      map.set(String(t.uniqueKey), t);
+    });
+    apiTickets.forEach((t) => {
+      if (String(t.orderType).toLowerCase() === "selfservice") {
+        const key = String(t.uniqueKey);
+        const existing = map.get(key);
+        map.set(key, {
+          ...(existing || {}),
+          ...t,
+          customerName: t.customerName || existing?.customerName || "",
+          customerPhone: t.customerPhone || existing?.customerPhone || "",
+          orderNumber: t.orderNumber || existing?.orderNumber || "",
+          isPaid: t.isPaid || existing?.isPaid || true,
+        });
+      }
+    });
+    return Array.from(map.values());
+  })();
+
+  // Merge tickets: Table tickets + Takeaway tickets + SelfService tickets + API tickets
   const mergedActiveMap = new Map();
-  if (currentStation === "takeaway") {
+  if (currentStation === "self_service") {
+    selfServiceTickets.forEach((t) => {
+      mergedActiveMap.set(String(t.uniqueKey), t);
+    });
+  } else if (currentStation === "takeaway") {
     // Strictly Takeaway station:
     takeawayTickets.forEach((t) => {
       mergedActiveMap.set(String(t.uniqueKey), t);
@@ -796,7 +933,8 @@ export function KitchenKOTView({
     });
 
     apiTickets.forEach((t) => {
-      if (String(t.orderType).toLowerCase() !== "takeaway") {
+      const tType = String(t.orderType).toLowerCase();
+      if (tType !== "takeaway" && tType !== "selfservice") {
         const canonicalKey = getCanonicalDineInKey(t);
         const localTicket = mergedActiveMap.get(canonicalKey);
 
@@ -992,6 +1130,7 @@ export function KitchenKOTView({
     if (!ticket) return;
 
     const isTakeaway = String(ticket.orderType).toLowerCase() === "takeaway" || String(ticketKey).startsWith("takeaway-");
+    const isSelfService = String(ticket.orderType).toLowerCase() === "selfservice" || String(ticketKey).startsWith("selfservice-");
     const targetItem = itemId && ticket.items.find((item) => String(item.id) === String(itemId) || String(item.menuItemId) === String(itemId));
 
     const nowTimeStr = new Date().toLocaleTimeString([], {
@@ -1039,7 +1178,23 @@ export function KitchenKOTView({
     });
 
     // 2. Immediately update local orders/tables state
-    if (isTakeaway) {
+    if (isSelfService) {
+      setLiveSelfServiceOrders((prev) =>
+        (Array.isArray(prev) ? prev : []).map((ord) =>
+          String(ord.orderId ?? ord.id) === String(ticket.backendOrderId)
+            ? {
+                ...ord,
+                fulfillmentStatus: "Preparing",
+                items: (ord.items || []).map((it) =>
+                  !itemId || String(it.orderItemId ?? it.id) === String(itemId) || String(it.menuItemId) === String(itemId)
+                    ? { ...it, kotStatus: "cooking" }
+                    : it
+                ),
+              }
+            : ord
+        )
+      );
+    } else if (isTakeaway) {
       updateLocalTakeawayItemStatus(ticketKey, itemId, "cooking");
       onUpdateItemKotStatus?.(ticketKey, "cooking", targetItem?.menuItemId ?? targetItem?.id ?? itemId);
     } else {
@@ -1059,10 +1214,15 @@ export function KitchenKOTView({
     // 3. Asynchronously attempt backend sync without blocking the kitchen staff UI
     if (ticket.backendOrderId && Number.isFinite(Number(ticket.backendOrderId))) {
       try {
-        if (itemId != null && targetItem && Number.isFinite(Number(targetItem.id))) {
+        if (itemId != null && targetItem && Number.isFinite(Number(targetItem.id)) && targetItem.kotId) {
           await apiUpdateKitchenItemStatus(targetItem.id, "cooking");
         } else if (itemId == null) {
-          await apiStartKitchenTicket(ticket.backendOrderId, ticket.kotBatch);
+          const hasKotId = (ticket.items || []).some((it) => it.kotId);
+          if (isSelfService && !hasKotId) {
+            await apiUpdateSelfServiceOrderStatus(ticket.backendOrderId, "Preparing", "", currentSession?.branchId ?? null);
+          } else {
+            await apiStartKitchenTicket(ticket.backendOrderId, ticket.kotBatch);
+          }
         }
       } catch (error) {
         if (import.meta.env.DEV) console.warn("[Kitchen] Offline fallback used for start-cooking:", error?.message);
@@ -1097,6 +1257,7 @@ export function KitchenKOTView({
       (currentTable?.items &&
         currentTable.items.every((i) => String(i.id) === String(itemId) || String(i.menuItemId) === String(itemId) || isItemCompleted(i)));
     const isTakeaway = String(currentTable.orderType).toLowerCase() === "takeaway" || String(ticketKey).startsWith("takeaway-");
+    const isSelfService = String(currentTable.orderType).toLowerCase() === "selfservice" || String(ticketKey).startsWith("selfservice-");
     const targetItem = itemId && currentTable.items.find((item) => String(item.id) === String(itemId) || String(item.menuItemId) === String(itemId));
 
     if (willAllBeReady && durationStr) {
@@ -1147,8 +1308,24 @@ export function KitchenKOTView({
       });
     });
 
-    // 2. Immediately update local tables / takeaway orders
-    if (isTakeaway) {
+    // 2. Immediately update local tables / takeaway / self-service orders
+    if (isSelfService) {
+      setLiveSelfServiceOrders((prev) =>
+        (Array.isArray(prev) ? prev : []).map((ord) =>
+          String(ord.orderId ?? ord.id) === String(currentTable.backendOrderId)
+            ? {
+                ...ord,
+                fulfillmentStatus: willAllBeReady ? "Ready" : ord.fulfillmentStatus,
+                items: (ord.items || []).map((it) =>
+                  !itemId || String(it.orderItemId ?? it.id) === String(itemId) || String(it.menuItemId) === String(itemId)
+                    ? { ...it, kotStatus: "ready" }
+                    : it
+                ),
+              }
+            : ord
+        )
+      );
+    } else if (isTakeaway) {
       updateLocalTakeawayItemStatus(ticketKey, itemId, "ready");
       onUpdateItemKotStatus?.(ticketKey, "ready", targetItem?.menuItemId ?? targetItem?.id ?? itemId);
       onCompleteTableKot?.(ticketKey, targetItem?.menuItemId ?? targetItem?.id ?? itemId, durationStr, nowTimeStr);
@@ -1167,13 +1344,33 @@ export function KitchenKOTView({
       onUpdateItemKotStatus?.(localTableId, "ready", targetItem?.menuItemId ?? targetItem?.id ?? itemId);
     }
 
-    // 3. Asynchronously sync backend if available
+    // 3. Asynchronously sync backend if available & surface Self-Service Ready notification
     if (currentTable.backendOrderId && Number.isFinite(Number(currentTable.backendOrderId))) {
       try {
-        if (itemId != null && targetItem && Number.isFinite(Number(targetItem.id))) {
-          await apiUpdateKitchenItemStatus(targetItem.id, "ready");
+        let apiRes = null;
+        if (itemId != null && targetItem && Number.isFinite(Number(targetItem.id)) && targetItem.kotId) {
+          apiRes = await apiUpdateKitchenItemStatus(targetItem.id, "ready");
         } else if (itemId == null) {
-          await apiCompleteKitchenTicket(currentTable.backendOrderId, currentTable.kotBatch);
+          const hasKotId = (currentTable.items || []).some((it) => it.kotId);
+          if (isSelfService && !hasKotId) {
+            apiRes = await apiUpdateSelfServiceOrderStatus(currentTable.backendOrderId, "Ready", "", currentSession?.branchId ?? null);
+          } else {
+            apiRes = await apiCompleteKitchenTicket(currentTable.backendOrderId, currentTable.kotBatch);
+          }
+        }
+        const notif = apiRes?.data?.notification;
+        if (isSelfService && willAllBeReady) {
+          const phone = notif?.customerPhone || currentTable.customerPhone || "";
+          const orderNo = notif?.orderNumber || currentTable.orderNumber || `ORD-${currentTable.backendOrderId}`;
+          const msgText = notif?.message || `Your Self-Service order ${orderNo} is READY for pickup at the counter!`;
+          setReadyNotificationBanner({
+            orderNumber: orderNo,
+            customerName: notif?.customerName || currentTable.customerName || "Guest",
+            customerPhone: phone,
+            message: msgText,
+            smsDispatched: Boolean(notif?.smsDispatched),
+            statusMessage: notif?.statusMessage || (phone ? `Ready alert triggered for ${phone}` : "Order marked Ready!"),
+          });
         }
       } catch (error) {
         if (import.meta.env.DEV) console.warn("[Kitchen] Offline fallback used for complete preparation:", error?.message);
@@ -1195,6 +1392,7 @@ export function KitchenKOTView({
     });
 
     const isTakeaway = String(ticket.orderType).toLowerCase() === "takeaway" || String(ticketKey).startsWith("takeaway-");
+    const isSelfService = String(ticket.orderType).toLowerCase() === "selfservice" || String(ticketKey).startsWith("selfservice-");
     const targetItem = itemId && ticket.items.find((item) => String(item.id) === String(itemId) || String(item.menuItemId) === String(itemId));
 
     // 1. Immediately update modal ticket state
@@ -1681,6 +1879,8 @@ export function KitchenKOTView({
                 >
                   {isBarStation
                     ? "Live Bar Order Tickets · Active POS beverage orders awaiting preparation"
+                    : currentStation === "self_service"
+                    ? "Live Self-Service Kiosk Tickets · Paid self-service orders awaiting preparation & pickup alert"
                     : currentStation === "takeaway"
                     ? "Live Takeaway Order Tickets · Active pickup orders awaiting preparation"
                     : "Live Dine-In Table Order Tickets · Active table orders awaiting preparation"}
@@ -1710,6 +1910,14 @@ export function KitchenKOTView({
               onClick={() => handleStationChange("takeaway")}
             >
               🥡 Takeaway KOT ({takeawayTickets.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={currentStation === "self_service"}
+              onClick={() => handleStationChange("self_service")}
+            >
+              📱 Self Service KOT ({selfServiceTickets.length})
             </button>
             <button
               type="button"
@@ -2311,6 +2519,95 @@ export function KitchenKOTView({
               </button>
             </div>
           )}
+          {readyNotificationBanner && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                flexWrap: "wrap",
+                gap: "0.75rem",
+                padding: "0.8rem 1rem",
+                marginBottom: "0.85rem",
+                border: "1.5px solid rgba(16, 185, 129, 0.5)",
+                borderRadius: "10px",
+                background: "rgba(16, 185, 129, 0.12)",
+                color: "var(--text-main)",
+                fontSize: "0.82rem",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", flex: "1 1 280px" }}>
+                <CheckCircle2 size={18} color="#10b981" style={{ flexShrink: 0 }} />
+                <div>
+                  <div style={{ fontWeight: 800 }}>
+                    Order {readyNotificationBanner.orderNumber} marked READY!
+                  </div>
+                  <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: "2px" }}>
+                    {readyNotificationBanner.statusMessage}
+                    {readyNotificationBanner.customerPhone ? ` • Phone: ${readyNotificationBanner.customerPhone}` : ""}
+                  </div>
+                </div>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                {readyNotificationBanner.customerPhone && (
+                  <>
+                    <a
+                      href={`https://wa.me/${String(readyNotificationBanner.customerPhone).replace(/[^\d]/g, "").replace(/^(\d{10})$/, "91$1")}?text=${encodeURIComponent(readyNotificationBanner.message)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      style={{
+                        padding: "0.38rem 0.75rem",
+                        borderRadius: "7px",
+                        background: "#16a34a",
+                        color: "#ffffff",
+                        fontWeight: 800,
+                        fontSize: "0.74rem",
+                        textDecoration: "none",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "0.35rem",
+                      }}
+                    >
+                      <MessageSquare size={13} />
+                      <span>WhatsApp Customer</span>
+                    </a>
+                    <a
+                      href={`sms:${readyNotificationBanner.customerPhone}?body=${encodeURIComponent(readyNotificationBanner.message)}`}
+                      style={{
+                        padding: "0.38rem 0.75rem",
+                        borderRadius: "7px",
+                        background: "var(--bg-tertiary)",
+                        border: "1px solid var(--border-card)",
+                        color: "var(--text-main)",
+                        fontWeight: 700,
+                        fontSize: "0.74rem",
+                        textDecoration: "none",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "0.35rem",
+                      }}
+                    >
+                      <Phone size={13} />
+                      <span>SMS</span>
+                    </a>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setReadyNotificationBanner(null)}
+                  style={{
+                    background: "none",
+                    border: "none",
+                    color: "var(--text-muted)",
+                    cursor: "pointer",
+                    padding: "4px",
+                  }}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+          )}
           {isKitchenLoading && filteredTables.length === 0 ? (
             <div className="kot-cards-grid app-skeleton-kot-grid" role="status" aria-label="Loading Kitchen tickets">
               {Array.from({ length: selectedTableFilter !== "all" ? 1 : 4 }, (_, index) => <SkeletonOrderTicket key={index} />)}
@@ -2438,7 +2735,8 @@ export function KitchenKOTView({
                     ? { label: "Cooking", color: "var(--accent-amber)" }
                     : { label: "Received", color: "#ef4444" };
                 const orderTimeLabel = formatDisplayTime(tbl.orderTime);
-                const isTakeawayOrder = String(tbl.orderType).toLowerCase() === "takeaway";
+                const isSelfServiceOrder = String(tbl.orderType).toLowerCase() === "selfservice";
+                const isTakeawayOrder = !isSelfServiceOrder && String(tbl.orderType).toLowerCase() === "takeaway";
 
                 return (
                   <article
@@ -2455,13 +2753,29 @@ export function KitchenKOTView({
                   >
                     <div className="kot-compact-header">
                       <div className="kot-compact-leading">
-                        <span className="kot-compact-table-badge" style={{ background: `${compactStatus.color}1c`, color: compactStatus.color }}>
-                          <small>{isTakeawayOrder ? "TAKEAWAY" : "TABLE"}</small>
-                          <span>{isTakeawayOrder ? "ORDER" : formatCleanTableNum(tbl.name, tbl.id)}</span>
+                        <span
+                          className="kot-compact-table-badge"
+                          style={{
+                            background: isSelfServiceOrder ? "rgba(56, 189, 248, 0.16)" : `${compactStatus.color}1c`,
+                            color: isSelfServiceOrder ? "#38bdf8" : compactStatus.color,
+                          }}
+                        >
+                          <small>{isSelfServiceOrder ? "SELF" : isTakeawayOrder ? "TAKEAWAY" : "TABLE"}</small>
+                          <span>{isSelfServiceOrder ? "KIOSK" : isTakeawayOrder ? "ORDER" : formatCleanTableNum(tbl.name, tbl.id)}</span>
                         </span>
                         <div className="kot-compact-copy">
-                          {!isTakeawayOrder && <strong className="kot-compact-title">{formatCleanTableName(tbl.name, tbl.id)}</strong>}
-                          <span className="kot-compact-order-number">Order #{tbl.backendOrderId ?? tbl.id}</span>
+                          {!isTakeawayOrder && !isSelfServiceOrder && (
+                            <strong className="kot-compact-title">{formatCleanTableName(tbl.name, tbl.id)}</strong>
+                          )}
+                          {isSelfServiceOrder && (
+                            <strong className="kot-compact-title">
+                              {tbl.customerName || "Self Service Guest"}
+                              {tbl.customerPhone ? ` • ${tbl.customerPhone}` : ""}
+                            </strong>
+                          )}
+                          <span className="kot-compact-order-number">
+                            Order #{tbl.orderNumber || tbl.backendOrderId || tbl.id}
+                          </span>
                         </div>
                       </div>
                       <span className="kot-compact-status" style={{ color: "var(--kot-status-color)" }}>
@@ -2566,12 +2880,21 @@ export function KitchenKOTView({
             let statusBadgeBg = "color-mix(in srgb, var(--accent-saffron) 22%, transparent)";
             let statusBadgeBorder = "color-mix(in srgb, var(--accent-saffron) 55%, transparent)";
 
-            const isTakeawayModal = String(modalTicket.orderType).toLowerCase() === "takeaway" ||
+            const isSelfServiceModal = String(modalTicket.orderType).toLowerCase() === "selfservice" ||
+              String(modalTicket.section).toLowerCase().includes("self service") ||
+              String(modalTicket.name).toLowerCase().includes("self service");
+            const isTakeawayModal = !isSelfServiceModal && (
+              String(modalTicket.orderType).toLowerCase() === "takeaway" ||
               String(modalTicket.section).toLowerCase() === "takeaway" ||
-              String(modalTicket.name).toLowerCase().includes("takeaway");
+              String(modalTicket.name).toLowerCase().includes("takeaway")
+            );
 
             if (allServed) {
-              statusBadgeText = isTakeawayModal ? "READY FOR PICKUP" : "PREPARATION COMPLETED";
+              statusBadgeText = isSelfServiceModal
+                ? "READY FOR PICKUP (NOTIFIED)"
+                : isTakeawayModal
+                  ? "READY FOR PICKUP"
+                  : "PREPARATION COMPLETED";
               statusBadgeColor = "var(--success)";
               statusBadgeBg = "rgba(16, 185, 129, 0.22)";
               statusBadgeBorder = "rgba(16, 185, 129, 0.55)";
@@ -2674,9 +2997,9 @@ export function KitchenKOTView({
                             opacity: 0.9,
                           }}
                         >
-                          {isTakeawayModal ? "TAKEOUT" : "TABLE"}
+                          {isSelfServiceModal ? "SELF" : isTakeawayModal ? "TAKEOUT" : "TABLE"}
                         </span>
-                        <span>{isTakeawayModal ? "PICKUP" : modalTicket.name.replace(/Table\s*/i, "")}</span>
+                        <span>{isSelfServiceModal ? "KIOSK" : isTakeawayModal ? "PICKUP" : modalTicket.name.replace(/Table\s*/i, "")}</span>
                       </div>
 
                       <div>
@@ -2696,7 +3019,9 @@ export function KitchenKOTView({
                               margin: 0,
                             }}
                           >
-                            Order Details
+                            {isSelfServiceModal
+                              ? `Order #${modalTicket.orderNumber || modalTicket.backendOrderId}`
+                              : "Order Details"}
                           </h2>
                           <span
                             style={{
@@ -2727,11 +3052,19 @@ export function KitchenKOTView({
                             marginTop: "3px",
                           }}
                         >
-                          📍 {modalTicket.section} • 👤 Server:{" "}
+                          📍 {modalTicket.section} • 👤{" "}
                           <strong style={{ color: cardPrimaryText }}>
-                            {modalTicket.server}
-                          </strong>{" "}
-                          • 👥 {modalTicket.capacity || 4} Guests
+                            {isSelfServiceModal
+                              ? (modalTicket.customerName || "Kiosk Guest")
+                              : modalTicket.server}
+                          </strong>
+                          {isSelfServiceModal && modalTicket.customerPhone ? (
+                            <>
+                              {" "}• 📞 <strong style={{ color: cardPrimaryText }}>{modalTicket.customerPhone}</strong>
+                            </>
+                          ) : (
+                            <> • 👥 {modalTicket.capacity || 4} Guests</>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -3357,13 +3690,17 @@ export function KitchenKOTView({
                         >
                           <CheckCircle2 size={15} />
                           <span>
-                            {isTakeawayModal
+                            {isSelfServiceModal
                               ? (modalPreparedCount > 0
-                                  ? `Mark Remaining Ready for Pickup (${modalTotalCount - modalPreparedCount})`
-                                  : "Mark Ready for Pickup")
-                              : (modalPreparedCount > 0
-                                  ? `Mark Remaining Prepared (${modalTotalCount - modalPreparedCount})`
-                                  : "Mark All Prepared")}
+                                  ? `Mark Remaining Ready & Notify (${modalTotalCount - modalPreparedCount})`
+                                  : "Mark Ready & Notify Customer")
+                              : isTakeawayModal
+                                ? (modalPreparedCount > 0
+                                    ? `Mark Remaining Ready for Pickup (${modalTotalCount - modalPreparedCount})`
+                                    : "Mark Ready for Pickup")
+                                : (modalPreparedCount > 0
+                                    ? `Mark Remaining Prepared (${modalTotalCount - modalPreparedCount})`
+                                    : "Mark All Prepared")}
                           </span>
                         </button>
                       )}

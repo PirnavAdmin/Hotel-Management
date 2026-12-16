@@ -362,10 +362,15 @@ export function ReceiptModal({ table, onClose, onPrint, restaurantSettings = {} 
 
   // Status & Settlement
   const receiptStatus = String(table.status || table.Status || "").toLowerCase();
-  const isVoid = ["void", "voided", "cancelled", "canceled"].includes(receiptStatus);
+  const receiptPaymentStatus = String(table.paymentStatus || table.PaymentStatus || "").toLowerCase();
+  const receiptBackendStatus = String(table.backendStatus || "").toLowerCase();
+  const isVoid = ["void", "voided", "cancelled", "canceled"].includes(receiptStatus) ||
+    ["void", "voided", "cancelled", "canceled"].includes(receiptBackendStatus);
   const isSettled = !isVoid && Boolean(
     (table.isPaid === true ||
      table.settled === true ||
+     receiptPaymentStatus === 'paid' ||
+     receiptBackendStatus === 'paid' ||
      receiptStatus === 'settled' ||
      receiptStatus === 'paid' ||
      receiptStatus === 'completed' ||
@@ -664,7 +669,7 @@ export function ReceiptModal({ table, onClose, onPrint, restaurantSettings = {} 
                 Date: <strong>{thermalDateTime}</strong>
               </div>
               <div style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                Order: <strong>{orderTimeDisplay}</strong>
+                Order: <strong style={{ fontFamily: 'monospace' }}>{orderNumber}</strong>
               </div>
 
               {/* Row 4 (Mode / Status) */}

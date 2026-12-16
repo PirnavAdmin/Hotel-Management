@@ -36,6 +36,8 @@ import {
   apiDeleteReservation,
 } from "../../api/reservationApi";
 import { apiGetTables } from "../../api/tableApi";
+import { subscribeToRealtimeEvents } from "../../realtime/realtimeService";
+import { parseJwt } from "../../utils/auth";
 import { ReceiptModal, formatOrderNumber } from "../../user/ReceiptModal";
 
 
@@ -105,9 +107,73 @@ export function ReservationsManagement({
 }) {
   // ── 1. Reservations & Tables State with Local Storage fallback ────────
   const [reservations, setReservations] = useState([]);
-  const [tablesList, setTablesList] = useState([]);
+  const [tablesList, setTablesList] = useState(() =>
+    Array.isArray(_tables) ? _tables : []
+  );
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+
+  const resolvedBranchId = useMemo(() => {
+    let tokenClaims = null;
+    try {
+      const token = localStorage.getItem("avsr_jwt_token") || localStorage.getItem("token");
+      if (token) tokenClaims = parseJwt(token);
+    } catch {
+      // Ignore token decode failure
+    }
+    const candidates = [
+      restaurantSettings?.branchId,
+      restaurantSettings?.BranchId,
+      tokenClaims?.branchId,
+      tokenClaims?.branch_id,
+      restaurantSettings?.restaurantId,
+      restaurantSettings?.RestaurantId,
+      tokenClaims?.restaurantId,
+      tokenClaims?.restaurant_id,
+    ];
+    for (const candidate of candidates) {
+      if (candidate === undefined || candidate === null) continue;
+      const sanitized = String(candidate).replace(/restaurant_/gi, "").trim();
+      if (!sanitized) continue;
+      const num = Number(sanitized);
+      if (Number.isFinite(num) && num > 0) return num;
+    }
+    return 1;
+  }, [
+    restaurantSettings?.branchId,
+    restaurantSettings?.BranchId,
+    restaurantSettings?.restaurantId,
+    restaurantSettings?.RestaurantId,
+  ]);
+
+  const normalizeTableOption = (tbl) => {
+    if (!tbl || typeof tbl !== "object") return null;
+    const numericId = Number(tbl.tableId ?? tbl.TableId ?? tbl.backendTableId ?? tbl.id ?? tbl.Id);
+    const optionValue = Number.isFinite(numericId) && numericId > 0
+      ? String(numericId)
+      : String(tbl.tableId ?? tbl.backendTableId ?? tbl.id ?? "").trim();
+    if (!optionValue) return null;
+    return {
+      ...tbl,
+      id: tbl.id ?? optionValue,
+      tableId: Number.isFinite(numericId) && numericId > 0 ? numericId : (tbl.tableId ?? optionValue),
+      optionValue,
+      displayName: tbl.tableName || tbl.name || tbl.tableNumber || `Table ${optionValue}`,
+      displaySection: tbl.sectionArea || tbl.location || tbl.section || "Main Hall",
+      displayCapacity: tbl.capacityChairs || tbl.capacity || tbl.seatingCapacity || "—",
+    };
+  };
+
+  // Keep local dropdown synced whenever parent tables prop changes (e.g., new table added in Tables tab)
+  useEffect(() => {
+    if (!Array.isArray(_tables) || _tables.length === 0) return;
+    setTablesList((prev) => {
+      const merged = new Map();
+      prev.map(normalizeTableOption).filter(Boolean).forEach((t) => merged.set(t.optionValue, t));
+      _tables.map(normalizeTableOption).filter(Boolean).forEach((t) => merged.set(t.optionValue, t));
+      return Array.from(merged.values());
+    });
+  }, [_tables]);
 
   // ── 2. Filters & Search State ──────────────────────────────────────────
   const [searchQuery, setSearchQuery] = useState("");
@@ -142,9 +208,12 @@ export function ReservationsManagement({
   });
 
   useEffect(() => {
-    if (!tablesList.length) return;
-    const currentExists = tablesList.some((table) => String(table.tableId ?? table.id) === String(form.tableId));
-    if (!currentExists) setForm((prev) => ({ ...prev, tableId: String(tablesList[0].tableId ?? tablesList[0].id) }));
+    const normalizedTables = tablesList.map(normalizeTableOption).filter(Boolean);
+    if (!normalizedTables.length) return;
+    const currentExists = normalizedTables.some((table) => table.optionValue === String(form.tableId));
+    if (!currentExists) {
+      setForm((prev) => ({ ...prev, tableId: normalizedTables[0].optionValue }));
+    }
   }, [tablesList, form.tableId]);
 
   // Action Menu outside click ref
@@ -164,22 +233,50 @@ export function ReservationsManagement({
   }, [actionMenuOpenId]);
 
 
-  // ── 4. Fetch / Refresh Reservations ────────────────────────────────────
-  const fetchReservations = async (silent = false) => {
-    if (!silent) setIsRefreshing(true);
+  // ── 4. Fetch / Refresh Reservations & Dynamic Tables ───────────────────
+  const loadDynamicTables = async ({ silent = true } = {}) => {
     try {
-      const [reservationResult, tableResult] = await Promise.all([
-        apiGetReservations(),
-        apiGetTables({ remoteOnly: true }),
-      ]);
-      if (!reservationResult?.success) throw new Error(reservationResult?.error || "Could not load reservations.");
-      setReservations(Array.isArray(reservationResult.data) ? reservationResult.data.map(normalizeReservation) : []);
+      const tableResult = await apiGetTables({
+        remoteOnly: true,
+        branchId: resolvedBranchId,
+      });
       if (tableResult?.success) {
-        const payload = tableResult.data?.data ?? tableResult.data;
-        setTablesList(Array.isArray(payload) ? payload : []);
+        const rawPayload =
+          tableResult.data?.data ??
+          tableResult.data?.tables ??
+          tableResult.data;
+        const rows = Array.isArray(rawPayload) ? rawPayload : [];
+        const normalized = rows.map(normalizeTableOption).filter(Boolean);
+        if (normalized.length > 0) {
+          setTablesList(normalized);
+        } else if (Array.isArray(_tables) && _tables.length > 0) {
+          setTablesList(_tables.map(normalizeTableOption).filter(Boolean));
+        } else {
+          setTablesList([]);
+        }
+      } else if (Array.isArray(_tables) && _tables.length > 0) {
+        setTablesList(_tables.map(normalizeTableOption).filter(Boolean));
       } else if (!silent) {
         showToast(tableResult?.error || "Could not load table options.");
       }
+    } catch (err) {
+      if (Array.isArray(_tables) && _tables.length > 0) {
+        setTablesList(_tables.map(normalizeTableOption).filter(Boolean));
+      } else if (!silent) {
+        showToast(err?.message || "Could not load table options.");
+      }
+    }
+  };
+
+  const fetchReservations = async (silent = false) => {
+    if (!silent) setIsRefreshing(true);
+    try {
+      const [reservationResult] = await Promise.all([
+        apiGetReservations(),
+        loadDynamicTables({ silent: true }),
+      ]);
+      if (!reservationResult?.success) throw new Error(reservationResult?.error || "Could not load reservations.");
+      setReservations(Array.isArray(reservationResult.data) ? reservationResult.data.map(normalizeReservation) : []);
       if (!silent) showToast("Reservations refreshed.");
     } catch (error) {
       if (!silent) showToast(error?.message || "Could not load reservations.");
@@ -192,7 +289,21 @@ export function ReservationsManagement({
 
   useEffect(() => {
     fetchReservations(true);
-  }, []);
+    const unsubscribe = subscribeToRealtimeEvents(({ name }) => {
+      if (
+        name === "table:created" ||
+        name === "table:updated" ||
+        name === "table:deleted" ||
+        name === "TableStatusUpdated" ||
+        name === "reservation:created" ||
+        name === "reservation:updated" ||
+        name === "reservation:cancelled"
+      ) {
+        fetchReservations(true);
+      }
+    });
+    return () => unsubscribe();
+  }, [resolvedBranchId]);
 
   // ── 5. Status Update Handler ───────────────────────────────────────────
   const handleStatusUpdate = async (reservationId, newStatus) => {
@@ -777,7 +888,10 @@ export function ReservationsManagement({
           {/* + Book Table Button */}
           <button
             type="button"
-            onClick={() => setIsNewBookingModalOpen(true)}
+            onClick={() => {
+              loadDynamicTables({ silent: true });
+              setIsNewBookingModalOpen(true);
+            }}
             style={{
               display: "inline-flex",
               alignItems: "center",
@@ -1816,8 +1930,9 @@ export function ReservationsManagement({
                     Dining Table *
                   </label>
                   <select
+                    required
                     value={form.tableId}
-                    onChange={(e) => setForm({ ...form, tableId: Number(e.target.value) })}
+                    onChange={(e) => setForm({ ...form, tableId: e.target.value })}
                     style={{
                       width: "100%",
                       padding: "0.55rem 0.75rem",
@@ -1831,11 +1946,18 @@ export function ReservationsManagement({
                       cursor: "pointer",
                     }}
                   >
-                    {tablesList.map((tbl) => (
-                      <option key={tbl.id || tbl.tableId} value={tbl.id || tbl.tableId}>
-                        {tbl.name || tbl.tableName || `Table ${tbl.id}`} ({tbl.sectionArea || tbl.location || tbl.section || "Section unavailable"} • {tbl.capacity || tbl.seatingCapacity || "—"} Guests)
-                      </option>
-                    ))}
+                    {tablesList.length === 0 ? (
+                      <option value="">No tables available — add tables first</option>
+                    ) : (
+                      tablesList
+                        .map(normalizeTableOption)
+                        .filter(Boolean)
+                        .map((tbl) => (
+                          <option key={tbl.optionValue} value={tbl.optionValue}>
+                            {tbl.displayName} ({tbl.displaySection} • {tbl.displayCapacity} Guests)
+                          </option>
+                        ))
+                    )}
                   </select>
                 </div>
                 <div>

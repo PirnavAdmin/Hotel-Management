@@ -219,6 +219,30 @@ export function SelfServiceOrderTracking({
                 </div>
               </div>
 
+              {activeStageKey === "ready" && (
+                <div
+                  role="status"
+                  style={{
+                    padding: "0.85rem 1rem",
+                    borderRadius: "10px",
+                    background: "rgba(16, 185, 129, 0.14)",
+                    border: "1.5px solid rgba(16, 185, 129, 0.45)",
+                    color: "#15803d",
+                    fontSize: "0.82rem",
+                    fontWeight: 700,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "0.55rem",
+                  }}
+                >
+                  <CheckCircle2 size={18} style={{ flexShrink: 0 }} />
+                  <span>
+                    Order {orderNumber} is READY for pickup! Please come to the counter to collect your order.
+                    {order.customerPhone ? ` (Alert for ${order.customerPhone})` : ""}
+                  </span>
+                </div>
+              )}
+
               {/* Fulfillment Stage Timeline (no assumed prior completion, no fake animation) */}
               <div className="ss-tracking-timeline-section">
                 <div className="ss-tracking-section-header">

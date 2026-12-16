@@ -45,6 +45,12 @@ export function SelfServicePreviewModal({
   const orderNumber = order.orderNumber || (order.orderId ? `ORD-${order.orderId}` : "");
   const orderStatus = order.status || "PendingPayment";
   const paymentStatus = order.paymentStatus || "Pending";
+  const invoiceNumber = order.invoiceNumber || order.invoiceNo || "";
+  const isOfficialPaid = Boolean(
+    invoiceNumber &&
+      (String(paymentStatus).toLowerCase() === "paid" ||
+        String(orderStatus).toLowerCase() === "settled")
+  );
   const orderType = order.orderType || "SelfService";
   const createdAtDisplay = order.createdAt
     ? new Date(order.createdAt).toLocaleString("en-IN", {
@@ -99,11 +105,22 @@ export function SelfServicePreviewModal({
           </button>
         </div>
 
-        {/* Mode Switcher & Mandatory Preview Banner */}
+        {/* Mode Switcher & Status Banner */}
         <div className="self-service-preview-toolbar">
-          <div className="self-service-preview-banner">
+          <div
+            className="self-service-preview-banner"
+            style={
+              isOfficialPaid
+                ? { background: "rgba(16, 185, 129, 0.14)", borderColor: "rgba(16, 185, 129, 0.4)", color: "#15803d" }
+                : undefined
+            }
+          >
             <AlertCircle size={15} style={{ flexShrink: 0 }} />
-            <span>PREVIEW ONLY – OFFICIAL INVOICE INTEGRATION PENDING</span>
+            <span>
+              {isOfficialPaid
+                ? `OFFICIAL INVOICE ISSUED — ${invoiceNumber}`
+                : "PROFORMA PREVIEW — AWAITING PAYMENT CONFIRMATION"}
+            </span>
           </div>
 
           <div className="self-service-preview-tabs">
@@ -135,7 +152,7 @@ export function SelfServicePreviewModal({
           >
             {/* Draft Watermark Header */}
             <div className="self-service-preview-draft-tag">
-              PREVIEW ONLY – OFFICIAL INVOICE INTEGRATION PENDING
+              {isOfficialPaid ? `TAX INVOICE — ${invoiceNumber}` : "PROFORMA PREVIEW — NOT AN OFFICIAL TAX INVOICE"}
             </div>
 
             {/* Restaurant Details (only where available) */}
@@ -194,8 +211,8 @@ export function SelfServicePreviewModal({
 
             {/* Official Invoice / Payment Disclaimer Row */}
             <div className="self-service-preview-notice-row">
-              <span>Invoice No: Pending Official Issuance</span>
-              <span>Not valid as proof of payment</span>
+              <span>Invoice No: {isOfficialPaid ? invoiceNumber : "Pending Payment Verification"}</span>
+              <span>{isOfficialPaid ? "Payment Verified (Paid)" : "Not valid as proof of payment"}</span>
             </div>
 
             {/* Customer Details (only where available) */}
@@ -359,26 +376,22 @@ export function SelfServicePreviewModal({
             )}
 
             <div className="self-service-preview-sheet-footer">
-              PREVIEW ONLY – OFFICIAL INVOICE INTEGRATION PENDING
+              {isOfficialPaid ? `OFFICIAL TAX INVOICE — ${invoiceNumber}` : "PROFORMA PREVIEW — AWAITING PAYMENT VERIFICATION"}
             </div>
           </div>
         </div>
 
-        {/* Footer Actions — Official issuance & payment-linked printing disabled */}
+        {/* Footer Actions */}
         <div className="self-service-payment-footer" style={{ flexWrap: "wrap", justifyContent: "space-between" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", fontSize: "0.72rem", color: "var(--text-muted)" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", fontSize: "0.72rem", color: isOfficialPaid ? "#16a34a" : "var(--text-muted)" }}>
             <Lock size={13} />
-            <span>Official invoice issuance &amp; receipt printing disabled until payment verification.</span>
+            <span>
+              {isOfficialPaid
+                ? `Official Invoice ${invoiceNumber} issued and payment verified.`
+                : "Official invoice issuance & receipt printing enabled once cashier verifies payment."}
+            </span>
           </div>
           <div style={{ display: "flex", gap: "0.5rem", marginLeft: "auto" }}>
-            <button
-              type="button"
-              className="self-service-btn-clear"
-              disabled
-              title="Official invoice issuance requires backend payment verification"
-            >
-              Issue Official Invoice (Pending)
-            </button>
             <button
               type="button"
               className="self-service-btn-proceed"
