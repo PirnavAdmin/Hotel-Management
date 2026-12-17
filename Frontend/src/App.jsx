@@ -21,8 +21,8 @@ const SettlementModal = lazy(() => import("./user/SettlementModal").then((m) => 
 const TransferTableModal = lazy(() => import("./user/TransferTableModal").then((m) => ({ default: m.TransferTableModal })));
 const PastOrdersModal = lazy(() => import("./user/PastOrdersModal").then((m) => ({ default: m.PastOrdersModal })));
 const KOTModal = lazy(() => import("./kot/KOTModal").then((m) => ({ default: m.KOTModal })));
+const TableView = lazy(() => import("./user/TableView").then((m) => ({ default: m.TableView })));
 // Immediate POS Floor & Auth shell
-import { TableView } from "./user/TableView";
 import { Header } from "./common/Header";
 import { LoginPage } from "./common/LoginPage";
 import { ErrorBoundary } from "./common/ErrorBoundary";
@@ -103,7 +103,7 @@ import {
 } from "./api/inventoryApi";
 import { apiCreateSalaryPayment, apiGetSalaryPayments } from "./api/salaryPaymentApi";
 import { apiGetRestaurantSettings } from "./api/settingsApi";
-import { API_SYNC_BASE } from "./api/apiConfig";
+import { API_SYNC_BASE, apiClient } from "./api/apiConfig";
 import { getRealtimeConnectionStatus, subscribeToSseMessages, subscribeToRealtimeEvents } from "./realtime/realtimeService";
 import { dedupeOrders, mergeSettledOrders } from "./utils/orderDedupe";
 import { compareTablesNaturally } from "./utils/tableSortHelper";
@@ -283,16 +283,9 @@ const mergeInventoryPurchases = (current, incoming) => {
   return Array.from(rows.values());
 };
 
-let inFlightNetworkStateRequest = null;
 const requestSharedNetworkState = () => {
-  if (!inFlightNetworkStateRequest) {
-    inFlightNetworkStateRequest = fetch(`${API_SYNC_BASE}/api/state`, {
-    })
-      .then((response) => response.ok ? response.json() : null)
-      .catch(() => null)
-      .finally(() => { inFlightNetworkStateRequest = null; });
-  }
-  return inFlightNetworkStateRequest;
+  return apiClient("/api/state", { baseUrl: API_SYNC_BASE })
+    .then((response) => response?.success ? response.data : null);
 };
 
 
@@ -5301,7 +5294,9 @@ export function App() {
     showToast("POS setup reset. Salary and inventory purchase history was retained.");
   };
 
-  if (authRestorePending) {
+  // Public pages do not depend on staff-session restoration. Keep them
+  // interactive while a saved session is checked in the background.
+  if (authRestorePending && !isPublicSaasRoute) {
     const hotelName = restaurantSettings?.restaurantName?.trim() && !/bhanu|avsr/i.test(restaurantSettings.restaurantName) ? restaurantSettings.restaurantName.trim() : "The Rustic Spin";
     const hotelLogo = restaurantSettings?.logo || "";
     const hotelTagline = restaurantSettings?.tagline?.trim() || "";
@@ -5655,17 +5650,19 @@ export function App() {
             <>
               {activeView === "tables" && (
                 <div style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column", width: "100%" }}>
-                  <TableView
-                    tables={tables}
-                    loading={sharedRecordLoad.tables === "loading"}
-                    loadError={sharedRecordLoad.tableError}
-                    onSelectTable={handleSelectTable}
-                    onUpdateTable={handleUpdateTable}
-                    tableLocks={tableLocks}
-                    currentSession={posSession}
-                    currentTheme={theme}
-                    onChangeTheme={setTheme}
-                  />
+                  <Suspense fallback={<div style={{ padding: "1.5rem" }}><SkeletonTable rows={6} columns={5} /></div>}>
+                    <TableView
+                      tables={tables}
+                      loading={sharedRecordLoad.tables === "loading"}
+                      loadError={sharedRecordLoad.tableError}
+                      onSelectTable={handleSelectTable}
+                      onUpdateTable={handleUpdateTable}
+                      tableLocks={tableLocks}
+                      currentSession={posSession}
+                      currentTheme={theme}
+                      onChangeTheme={setTheme}
+                    />
+                  </Suspense>
                 </div>
               )}
               {activeView === "takeaway" && (
