@@ -284,7 +284,7 @@ export function CustomerAuthFlow({
         email: payload?.verificationTarget || customer.email || newUser.email,
       };
       setCurrentUserData(userData);
-      const generatedOtp = String(payload?.devOtp || "");
+      const generatedOtp = import.meta.env.DEV ? String(payload?.devOtp || "") : "";
       setCurrentGeneratedOtp(generatedOtp);
       setOtpDigits(generatedOtp ? generatedOtp.split("") : ["", "", "", "", "", ""]);
       setOtpPurpose(payload?.purpose || "ACCOUNT_VERIFY");
@@ -536,6 +536,7 @@ export function CustomerAuthFlow({
                 <form
                   className="customer-auth-form"
                   onSubmit={handleLoginSubmit}
+                  autoComplete="off"
                 >
                   {/* Email / Mobile Field */}
                   <div className="customer-auth-field">
@@ -545,6 +546,8 @@ export function CustomerAuthFlow({
                       </span>
                       <input
                         type="text"
+                        name="customer_login_identifier"
+                        autoComplete="off"
                         className="customer-auth-input"
                         placeholder="Email address or Mobile number"
                         value={loginIdentifier}
@@ -562,6 +565,8 @@ export function CustomerAuthFlow({
                       </span>
                       <input
                         type={showLoginPassword ? "text" : "password"}
+                        name="customer_login_secret"
+                        autoComplete="new-password"
                         className="customer-auth-input"
                         placeholder="Password"
                         value={loginPassword}

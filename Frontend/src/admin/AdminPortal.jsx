@@ -321,8 +321,14 @@ export function findStandardCategory(rawStr) {
 
 export function isItemVeg(item) {
   if (!item) return false;
-  if (item.isVeg === true || item.is_veg === 1 || item.is_veg === true) return true;
-  if (item.isVeg === false || item.is_veg === 0 || item.is_veg === false) return false;
+  const rawFlag = item.isVeg ?? item.is_veg;
+  if (rawFlag === true || rawFlag === 1) return true;
+  if (rawFlag === false || rawFlag === 0) return false;
+  if (typeof rawFlag === "string") {
+    const s = rawFlag.trim().toLowerCase();
+    if (s === "true" || s === "1" || s === "veg" || s === "yes") return true;
+    if (s === "false" || s === "0" || s === "non-veg" || s === "nonveg" || s === "no") return false;
+  }
   const dt = String(item.dietaryType || item.dietary_type || item.dietary || "").toUpperCase();
   if (dt.includes("NON")) return false;
   if (dt.includes("VEG")) return true;
@@ -1805,6 +1811,13 @@ export function AdminPortal({
       .map(({ value, label }) => ({ value, label }));
   }, [customCategories, menuItems]);
 
+  const menuFilterCategoryOptions = React.useMemo(() => {
+    const foodItems = (menuItems || []).filter((item) => !isDrinkItem(item));
+    return allCategoryOptions.filter((opt) =>
+      foodItems.some((item) => isCategoryMatch(item.category || item.categoryName, opt.value)),
+    );
+  }, [allCategoryOptions, menuItems]);
+
   const allSectionOptions = React.useMemo(() => {
     const map = new Map();
     customSections.forEach((s) => {
@@ -2874,7 +2887,7 @@ export function AdminPortal({
                         {
                           key: "category",
                           label: "Category",
-                          options: allCategoryOptions,
+                          options: menuFilterCategoryOptions,
                         },
                         {
                           key: "dietary",
@@ -2948,11 +2961,13 @@ export function AdminPortal({
                         <thead>
                           <tr
                             style={{
-                              background: "var(--bg-tertiary)",
-                              borderBottom: "1px solid var(--border-subtle)",
-                              color: "var(--text-muted)",
+                              background: "var(--table-header-bg, var(--bg-tertiary))",
+                              borderBottom: "2px solid var(--border-subtle)",
+                              color: "var(--text-main)",
                               fontSize: "0.76rem",
-                              fontWeight: 700,
+                              fontWeight: 800,
+                              textTransform: "uppercase",
+                              letterSpacing: "0.04em",
                             }}
                           >
                             <th
@@ -3825,7 +3840,7 @@ export function AdminPortal({
                                 />
                                 <input
                                   type="text"
-                                  placeholder="Search Table #..."
+                                  placeholder="Search Table..."
                                   value={tableFilters.search}
                                   onChange={(e) => updateTableFilter("search", e.target.value)}
                                   style={{
@@ -4053,7 +4068,7 @@ export function AdminPortal({
                               onClick={() => handleTableSort("name")}
                               style={{ cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "0.3rem" }}
                             >
-                              <span>Table #</span>
+                              <span>Table</span>
                               {tableSortField === "name" && (tableSortDirection === "asc" ? " ▲" : " ▼")}
                             </div>
                             <div

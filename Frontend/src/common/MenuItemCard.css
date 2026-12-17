@@ -41,7 +41,18 @@
   text-transform: uppercase;
 }
 .pos-menu-card-unavailable-overlay span { box-shadow: 0 2px 8px rgba(0,0,0,.5); }
-.pos-menu-unavailable-label { background: rgba(239, 68, 68, .12); color: var(--danger); box-shadow: none; }
+.pos-menu-unavailable-label {
+  background: rgba(239, 68, 68, .12);
+  color: var(--danger);
+  box-shadow: none;
+  padding: 2px 6px;
+  font-size: .64rem;
+  letter-spacing: .02em;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .pos-menu-card-content {
   display: flex;
   min-width: 0;
@@ -94,7 +105,8 @@
   min-width: 0;
   align-items: center;
   justify-content: space-between;
-  gap: .35rem;
+  flex-wrap: wrap;
+  gap: .25rem;
   margin-top: auto;
   padding-top: .4rem;
   border-top: 1px solid var(--border-subtle);

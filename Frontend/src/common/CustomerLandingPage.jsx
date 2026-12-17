@@ -1995,7 +1995,7 @@ export function CustomerLandingPage({
                   type="button"
                   onClick={() => requireAuth("reservation")}
                 >
-                  Reserve Your Table
+                  Reserve a Table
                 </button>
               </p>
             </div>
@@ -2036,7 +2036,7 @@ export function CustomerLandingPage({
                     type="button"
                     onClick={() => requireAuth("reservation")}
                   >
-                    Reserve Table <ArrowRight size={15} />
+                    Reserve a Table <ArrowRight size={15} />
                   </button>
                 </div>
               </article>
@@ -2118,7 +2118,7 @@ export function CustomerLandingPage({
                 </span>
                 <div className="customer-feature-text">
                   <strong>Secure &amp; Reliable</strong>
-                  <small>Your orders and bookings are safe</small>
+                  <small>Safe orders &amp; table bookings</small>
                 </div>
               </div>
             </div>
