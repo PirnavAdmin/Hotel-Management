@@ -6,7 +6,8 @@
 .self-service-section {
   width: 100%;
   min-width: 0;
-  min-height: calc(100vh - 120px);
+  min-height: 0;
+  height: 100%;
   box-sizing: border-box;
   padding: clamp(0.85rem, 1.5vw, 1.5rem) clamp(1rem, 2vw, 2rem) !important;
   color: var(--text-main);

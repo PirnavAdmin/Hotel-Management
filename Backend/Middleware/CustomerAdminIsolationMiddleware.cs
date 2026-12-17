@@ -26,6 +26,9 @@ public class CustomerAdminIsolationMiddleware
 
     private static readonly Regex MenuItemSingleRegex = new(@"^/api/v1/menu-items/\d+$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+    private static readonly Regex SelfServiceOrderDetailRegex = new(@"^/api/v1/orders/self-service/\d+$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex SelfServiceInitiatePayRegex = new(@"^/api/v1/orders/self-service/\d+/initiate-payment$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
     private readonly RequestDelegate _next;
 
     public CustomerAdminIsolationMiddleware(RequestDelegate next)
@@ -112,6 +115,19 @@ public class CustomerAdminIsolationMiddleware
             (path.Equals("/api/v1/customers/me", StringComparison.OrdinalIgnoreCase) ||
              path.Equals("/api/v1/customers/me/orders", StringComparison.OrdinalIgnoreCase) ||
              path.Equals("/api/v1/customers/me/reservations", StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
+        // Customer self-service kiosk endpoints (create order, track own order, initiate payment)
+        if (HttpMethods.IsPost(method) &&
+            (path.Equals("/api/v1/orders/self-service", StringComparison.OrdinalIgnoreCase) ||
+             SelfServiceInitiatePayRegex.IsMatch(path)))
+        {
+            return true;
+        }
+
+        if (HttpMethods.IsGet(method) && SelfServiceOrderDetailRegex.IsMatch(path))
         {
             return true;
         }

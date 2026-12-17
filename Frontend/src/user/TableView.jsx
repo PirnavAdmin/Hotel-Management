@@ -1699,8 +1699,8 @@ export function TableView({
           className="responsive-table-grid"
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fill, minmax(130px, 1fr))",
-            gap: "0.65rem",
+            gridTemplateColumns: "repeat(auto-fill, minmax(215px, 1fr))",
+            gap: "0.85rem",
             paddingBottom: "3rem",
           }}
         >
@@ -1782,7 +1782,8 @@ export function TableView({
                   background: "var(--bg-secondary)",
                   borderRadius: "var(--radius-md)",
                   border: isLockedByOther ? "1.5px solid var(--accent-amber)" : `1.5px solid ${cardBorderColor}`,
-                  padding: "0.75rem 0.85rem",
+                  padding: "0.8rem 0.9rem",
+                  minHeight: "235px",
                   position: "relative",
                   cursor: isLockedByOther ? "not-allowed" : "pointer",
                   opacity: isLockedByOther ? 0.9 : 1,
@@ -2060,12 +2061,13 @@ export function TableView({
                         >
                           <span
                             style={{
-                              fontSize: "0.68rem",
+                              fontSize: "0.72rem",
                               fontWeight: 900,
                               color: "var(--success)",
-                              display: "flex",
+                              display: "inline-flex",
                               alignItems: "center",
-                              gap: "3px",
+                              gap: "4px",
+                              whiteSpace: "nowrap",
                             }}
                           >
                             <span
@@ -2075,6 +2077,7 @@ export function TableView({
                                 borderRadius: "50%",
                                 background: "#10b981",
                                 display: "inline-block",
+                                flexShrink: 0,
                               }}
                               className="pulse-indicator"
                             />
@@ -2082,9 +2085,11 @@ export function TableView({
                           </span>
                           <span
                             style={{
-                              fontSize: "0.6rem",
+                              fontSize: "0.64rem",
                               color: "var(--success)",
                               fontWeight: 800,
+                              whiteSpace: "nowrap",
+                              flexShrink: 0,
                             }}
                           >
                             Hot!
@@ -2222,8 +2227,10 @@ export function TableView({
                             }}
                           >
                             <span
+                              title={`${item.quantity}x ${item.name}`}
                               style={{
                                 color: "var(--text-muted)",
+                                fontSize: "0.76rem",
                                 overflow: "hidden",
                                 textOverflow: "ellipsis",
                                 whiteSpace: "nowrap",

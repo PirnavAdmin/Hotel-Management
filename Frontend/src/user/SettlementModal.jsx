@@ -184,16 +184,21 @@ export function SettlementModal({ table, menuItems = [], onClose, onConfirmPayme
   );
   const hasInvalidItems = safeItems.length === 0 || validItems.length !== safeItems.length;
   const subtotal = roundCurrency(validItems.reduce((sum, item) => sum + item.price * item.quantity, 0));
-  const discountAmount = table?.discountAmount !== undefined && Number(table?.discountAmount) >= 0
-    ? roundCurrency(Number(table.discountAmount))
-    : roundCurrency((subtotal * (table?.discountPercent || 0)) / 100);
+  const discountPercent = Number(table?.discountPercent || 0);
+  const discountAmount = discountPercent > 0
+    ? roundCurrency((subtotal * discountPercent) / 100)
+    : table?.discountAmount !== undefined && Number(table?.discountAmount) > 0
+      ? Math.min(subtotal, roundCurrency(Number(table.discountAmount)))
+      : 0;
   const taxableAmount = roundCurrency(Math.max(0, subtotal - discountAmount));
   const taxRate = 0.05;
-  const taxAmount = roundCurrency(taxableAmount * taxRate);
-  const serviceChargeAmount = table?.serviceCharge
-    ? roundCurrency(taxableAmount * (table.serviceCharge / 100))
+  const rawTaxAmount = taxableAmount * taxRate;
+  const taxAmount = roundCurrency(rawTaxAmount);
+  const rawServiceChargeAmount = table?.serviceCharge
+    ? taxableAmount * (table.serviceCharge / 100)
     : 0;
-  const grandTotal = roundCurrency(taxableAmount + taxAmount + serviceChargeAmount);
+  const serviceChargeAmount = roundCurrency(rawServiceChargeAmount);
+  const grandTotal = roundCurrency(taxableAmount + rawTaxAmount + rawServiceChargeAmount);
 
   const effectiveCash = (parseFloat(cashTendered) > 0) ? parseFloat(cashTendered) : grandTotal;
   const changeDue = Math.max(0, (parseFloat(effectiveCash) || 0) - grandTotal);

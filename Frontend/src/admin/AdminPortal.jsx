@@ -81,7 +81,7 @@ const BarWorkspace = lazy(() => import("../bar/BarWorkspace").then((m) => ({ def
 const BarBOTView = lazy(() => import("../bar/BarBOTView").then((m) => ({ default: m.BarBOTView })));
 import { apiGetInventory, apiCreateIngredient } from "../api/inventoryApi";
 import { apiVacateTable, apiUpdateTableStatus } from "../api/tableApi";
-import { apiGetOrder } from "../api/orderApi";
+import { apiGetOrder, apiGetAdminSelfServiceOrders } from "../api/orderApi";
 import { API_SYNC_BASE } from "../api/apiConfig";
 import { subscribeToSseMessages, subscribeToRealtimeEvents } from "../realtime/realtimeService";
 import {
@@ -321,8 +321,14 @@ export function findStandardCategory(rawStr) {
 
 export function isItemVeg(item) {
   if (!item) return false;
-  if (item.isVeg === true || item.is_veg === 1 || item.is_veg === true) return true;
-  if (item.isVeg === false || item.is_veg === 0 || item.is_veg === false) return false;
+  const rawFlag = item.isVeg ?? item.is_veg;
+  if (rawFlag === true || rawFlag === 1) return true;
+  if (rawFlag === false || rawFlag === 0) return false;
+  if (typeof rawFlag === "string") {
+    const s = rawFlag.trim().toLowerCase();
+    if (s === "true" || s === "1" || s === "veg" || s === "yes") return true;
+    if (s === "false" || s === "0" || s === "non-veg" || s === "nonveg" || s === "no") return false;
+  }
   const dt = String(item.dietaryType || item.dietary_type || item.dietary || "").toUpperCase();
   if (dt.includes("NON")) return false;
   if (dt.includes("VEG")) return true;
@@ -762,6 +768,7 @@ export function AdminPortal({
   }, []);
 
   const [activeTab, setActiveTab] = useState("overview");
+  const [selfServiceCount, setSelfServiceCount] = useState(0);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const isLight = currentTheme === "light-bistro";
 
@@ -786,6 +793,61 @@ export function AdminPortal({
     }, 3500);
     return () => clearTimeout(timer);
   }, [propShowToast]);
+
+  useEffect(() => {
+    let mounted = true;
+    const branchCandidate = currentSession?.branchId ?? currentSession?.branch_id ?? null;
+    const refreshSelfServiceBadge = async () => {
+      try {
+        const res = await apiGetAdminSelfServiceOrders({}, branchCandidate);
+        if (!mounted || !res?.success) return;
+        const list = Array.isArray(res.data?.data)
+          ? res.data.data
+          : Array.isArray(res.data)
+            ? res.data
+            : [];
+        const activePending = list.filter((o) => {
+          const ps = String(o?.paymentStatus || "").toLowerCase();
+          const st = String(o?.status || "").toLowerCase();
+          return ps !== "paid" && st !== "settled" && st !== "cancelled";
+        }).length;
+        setSelfServiceCount(activePending > 0 ? activePending : list.length);
+      } catch {}
+    };
+
+    refreshSelfServiceBadge();
+    window.addEventListener("avsr-orders-updated", refreshSelfServiceBadge);
+    window.addEventListener("avsr-invoices-updated", refreshSelfServiceBadge);
+    const unsubSs = subscribeToRealtimeEvents(({ name, payload }) => {
+      if (
+        name === "SelfServicePaymentRequested" ||
+        name === "selfservice:paymentRequested" ||
+        name === "selfservice:created"
+      ) {
+        refreshSelfServiceBadge();
+        const ordNo = payload?.orderNumber || payload?.OrderNumber || "";
+        showToast(
+          ordNo
+            ? `New Self-Service request: ${ordNo}`
+            : "New Self-Service order/payment request received!"
+        );
+      } else if (
+        name === "SelfServicePaymentConfirmed" ||
+        name === "selfservice:paymentConfirmed" ||
+        name === "selfservice:statusChanged" ||
+        name === "OrderUpdated"
+      ) {
+        refreshSelfServiceBadge();
+      }
+    });
+
+    return () => {
+      mounted = false;
+      window.removeEventListener("avsr-orders-updated", refreshSelfServiceBadge);
+      window.removeEventListener("avsr-invoices-updated", refreshSelfServiceBadge);
+      unsubSs();
+    };
+  }, [currentSession, showToast]);
 
   // Track Admin Portal Tab Navigation
   const prevTabRef = useRef(activeTab);
@@ -1749,6 +1811,13 @@ export function AdminPortal({
       .map(({ value, label }) => ({ value, label }));
   }, [customCategories, menuItems]);
 
+  const menuFilterCategoryOptions = React.useMemo(() => {
+    const foodItems = (menuItems || []).filter((item) => !isDrinkItem(item));
+    return allCategoryOptions.filter((opt) =>
+      foodItems.some((item) => isCategoryMatch(item.category || item.categoryName, opt.value)),
+    );
+  }, [allCategoryOptions, menuItems]);
+
   const allSectionOptions = React.useMemo(() => {
     const map = new Map();
     customSections.forEach((s) => {
@@ -2494,6 +2563,7 @@ export function AdminPortal({
           staffCount={staffList.length}
           activeKOTCount={activeKOTCount}
           takeawayCount={activeTakeawayKOTCount}
+          selfServiceCount={selfServiceCount}
           restaurantLogo={restaurantLogo}
           restaurantName={restaurantName}
           restaurantTagline={restaurantTagline}
@@ -2817,7 +2887,7 @@ export function AdminPortal({
                         {
                           key: "category",
                           label: "Category",
-                          options: allCategoryOptions,
+                          options: menuFilterCategoryOptions,
                         },
                         {
                           key: "dietary",
@@ -2891,11 +2961,13 @@ export function AdminPortal({
                         <thead>
                           <tr
                             style={{
-                              background: "var(--bg-tertiary)",
-                              borderBottom: "1px solid var(--border-subtle)",
-                              color: "var(--text-muted)",
+                              background: "var(--table-header-bg, var(--bg-tertiary))",
+                              borderBottom: "2px solid var(--border-subtle)",
+                              color: "var(--text-main)",
                               fontSize: "0.76rem",
-                              fontWeight: 700,
+                              fontWeight: 800,
+                              textTransform: "uppercase",
+                              letterSpacing: "0.04em",
                             }}
                           >
                             <th
@@ -3610,6 +3682,7 @@ export function AdminPortal({
                     restaurantName={restaurantName}
                     restaurantSettings={restaurantSettings}
                     restaurantLogo={restaurantLogo}
+                    currentSession={currentSession}
                   />
                 )}
 
@@ -3767,7 +3840,7 @@ export function AdminPortal({
                                 />
                                 <input
                                   type="text"
-                                  placeholder="Search Table #..."
+                                  placeholder="Search Table..."
                                   value={tableFilters.search}
                                   onChange={(e) => updateTableFilter("search", e.target.value)}
                                   style={{
@@ -3995,7 +4068,7 @@ export function AdminPortal({
                               onClick={() => handleTableSort("name")}
                               style={{ cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "0.3rem" }}
                             >
-                              <span>Table #</span>
+                              <span>Table</span>
                               {tableSortField === "name" && (tableSortDirection === "asc" ? " ▲" : " ▼")}
                             </div>
                             <div

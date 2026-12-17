@@ -57,9 +57,7 @@ public class RegisterRequestDto
             if (string.IsNullOrWhiteSpace(value)) _email = string.Empty;
             else
             {
-                var val = value.Trim();
-                if (val.EndsWith(".")) val += "com";
-                _email = val;
+                _email = value.Trim();
             }
         }
     }
@@ -67,7 +65,7 @@ public class RegisterRequestDto
     public string? Otp { get; set; }
 
     [Required(ErrorMessage = "Password is required.")]
-    [MinLength(4, ErrorMessage = "Password must be at least 4 characters.")]
+    [MinLength(8, ErrorMessage = "Password must be at least 8 characters.")]
     public string Password
     {
         get => _password;

@@ -11,6 +11,8 @@ public class KotTicketDto
 
     public long OrderId { get; set; }
 
+    public string? OrderNumber { get; set; }
+
     public string OrderType { get; set; } = "DineIn";
 
     public long TableId { get; set; }
@@ -20,6 +22,12 @@ public class KotTicketDto
     public string Section { get; set; } = string.Empty;
 
     public string ServerName { get; set; } = string.Empty;
+
+    public string? CustomerName { get; set; }
+
+    public string? CustomerPhone { get; set; }
+
+    public string? PaymentStatus { get; set; }
 
     public int KotBatch { get; set; }
 

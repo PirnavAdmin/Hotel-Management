@@ -1,68 +1,83 @@
 // Utilities for Live Restaurant Clocks & Dining Elapsed Timers
 
+const parseComponents = (str) => {
+  const match = String(str).match(/(?:^|\s)(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?$/i);
+  if (!match) return null;
+  let hours = parseInt(match[1], 10);
+  const minutes = parseInt(match[2], 10);
+  const seconds = match[3] ? parseInt(match[3], 10) : 0;
+  const meridian = match[4];
+  if (meridian) {
+    if (meridian.toUpperCase() === 'PM' && hours < 12) hours += 12;
+    if (meridian.toUpperCase() === 'AM' && hours === 12) hours = 0;
+  }
+  return { hours, minutes, seconds };
+};
+
+const parseTimestampToMs = (val) => {
+  if (val == null || val === '') return null;
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    return val > 1e12 ? val : val * 1000;
+  }
+  const raw = String(val).trim();
+  if (!raw) return null;
+
+  if (/^\d+$/.test(raw)) {
+    const num = Number(raw);
+    if (Number.isFinite(num) && num > 1e9) {
+      return num > 1e12 ? num : num * 1000;
+    }
+  }
+
+  const isIso = /^\d{4}-\d{2}-\d{2}/.test(raw);
+  if (isIso) {
+    let isoStr = raw;
+    if (!isoStr.includes('T') && /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(isoStr)) {
+      isoStr = isoStr.replace(/\s+/, 'T');
+    }
+    if (!isoStr.endsWith('Z') && !/[+-]\d{2}:?\d{2}$/.test(isoStr)) {
+      isoStr += 'Z';
+    }
+    const d = new Date(isoStr);
+    if (!Number.isNaN(d.getTime())) {
+      return d.getTime();
+    }
+  }
+
+  const comps = parseComponents(raw);
+  if (comps) {
+    const d = new Date();
+    d.setHours(comps.hours, comps.minutes, comps.seconds, 0);
+    return d.getTime();
+  }
+
+  const parsed = new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.getTime();
+};
+
 export function parseTimeToSeconds(timeStr, endTimeStr = null) {
   if (!timeStr) return 0;
   try {
-    const raw = String(timeStr).trim();
+    const startMs = parseTimestampToMs(timeStr);
+    if (startMs == null) return 0;
 
-    // 1. If it's an ISO date or numeric timestamp, calculate elapsed seconds accurately from timestamp
-    const isIso = /^\d{4}-\d{2}-\d{2}/.test(raw);
-    if (isIso || (!Number.isNaN(Number(raw)) && Number(raw) > 1000000000)) {
-      let isoStr = raw;
-      if (isIso && !isoStr.endsWith('Z') && !/[+-]\d{2}:\d{2}$/.test(isoStr)) {
-        // Backend stores timestamps in UTC
-        isoStr += 'Z';
-      }
-      const orderDate = new Date(isIso ? isoStr : Number(raw));
-      if (!Number.isNaN(orderDate.getTime())) {
-        let targetDate = new Date();
-        if (endTimeStr) {
-          let endIso = String(endTimeStr).trim();
-          if (/^\d{4}-\d{2}-\d{2}/.test(endIso) && !endIso.endsWith('Z') && !/[+-]\d{2}:\d{2}$/.test(endIso)) {
-            endIso += 'Z';
-          }
-          const parsedEnd = new Date(endIso);
-          if (!Number.isNaN(parsedEnd.getTime())) {
-            targetDate = parsedEnd;
-          }
-        }
-        const diffSec = Math.floor((targetDate.getTime() - orderDate.getTime()) / 1000);
-        return Math.max(0, diffSec);
-      }
-    }
-
-    // 2. Fallback to time string like "07:30 PM"
-    const parseComponents = (str) => {
-      const match = str.match(/(\d+):(\d+)(?::(\d+))?\s*(AM|PM)?/i);
-      if (!match) return null;
-      let hours = parseInt(match[1], 10);
-      const minutes = parseInt(match[2], 10);
-      const seconds = match[3] ? parseInt(match[3], 10) : 0;
-      const meridian = match[4];
-      if (meridian) {
-        if (meridian.toUpperCase() === 'PM' && hours < 12) hours += 12;
-        if (meridian.toUpperCase() === 'AM' && hours === 12) hours = 0;
-      }
-      return { hours, minutes, seconds };
-    };
-
-    const start = parseComponents(raw);
-    if (!start) return 0;
-
-    const orderDate = new Date();
-    orderDate.setHours(start.hours, start.minutes, start.seconds, 0);
-
-    let targetDate = new Date();
+    let endMs = Date.now();
     if (endTimeStr) {
-      const end = parseComponents(endTimeStr);
-      if (end) {
-        targetDate = new Date();
-        targetDate.setHours(end.hours, end.minutes, end.seconds, 0);
+      const parsedEnd = parseTimestampToMs(endTimeStr);
+      if (parsedEnd != null) {
+        endMs = parsedEnd;
       }
     }
 
-    let diffSec = Math.floor((targetDate.getTime() - orderDate.getTime()) / 1000);
-    if (diffSec < 0) diffSec += 24 * 3600; // handle across midnight wrap
+    let diffSec = Math.floor((endMs - startMs) / 1000);
+    // Only apply midnight wrap adjustment when both sides are time-of-day strings without calendar dates
+    if (
+      diffSec < 0 &&
+      !/^\d{4}-\d{2}-\d{2}/.test(String(timeStr).trim()) &&
+      (!endTimeStr || !/^\d{4}-\d{2}-\d{2}/.test(String(endTimeStr).trim()))
+    ) {
+      diffSec += 24 * 3600;
+    }
     return Math.max(0, diffSec);
   } catch {
     return 0;

@@ -196,8 +196,17 @@ export function LoginPage({
 
   // Guarantee clean initial state & prevent browser autofill on load (RMS_LOGIN_001, RMS_LOGIN_002)
   useEffect(() => {
+    const savedLogin = getRememberedLogin();
+    if (!savedLogin) {
+      setUsername('');
+    }
     setPassword('');
     const timer = setTimeout(() => {
+      if (!savedLogin) {
+        setUsername('');
+        const u = document.getElementById('login-username');
+        if (u) u.value = '';
+      }
       setPassword('');
       const p = document.getElementById('login-password');
       if (p) p.value = '';
@@ -218,6 +227,7 @@ export function LoginPage({
   // Register state (Admin only)
   const [regName,          setRegName]          = useState('');
   const [regUser,          setRegUser]          = useState('');
+  const [regCountryCode,   setRegCountryCode]   = useState('+91');
   const [regMobile,        setRegMobile]        = useState('');
   const [regEmail,         setRegEmail]         = useState('');
   const [regPass,          setRegPass]          = useState('');
@@ -371,23 +381,47 @@ export function LoginPage({
 
     if (!trimmedName) return 'Full name is required.';
     if (/\d/.test(trimmedName)) return 'Full name cannot contain numeric digits. Please enter a valid name.';
-    if (!/^[a-zA-Z\s'-.]{2,50}$/.test(trimmedName) || trimmedName.replace(/[^a-zA-Z]/g, '').length < 2) {
+    const alphaOnly = trimmedName.replace(/[^a-zA-Z]/g, '');
+    if (!/^[a-zA-Z\s'-.]{2,100}$/.test(trimmedName) || alphaOnly.length < 2) {
       return 'Full name must contain alphabetic characters only (e.g. Suresh Reddy).';
+    }
+    if (new Set(alphaOnly.toLowerCase()).size < 2 || /(.)\1{3,}/i.test(alphaOnly)) {
+      return 'Please enter a valid full name without repeated identical characters.';
     }
 
     if (!trimmedUser) return 'Username is required.';
     if (/\s/.test(trimmedUser)) return 'Username cannot contain spaces.';
     if (trimmedUser.length < 3 || trimmedUser.length > 20) return 'Username must be between 3 and 20 characters.';
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9._]{1,18}[a-zA-Z0-9]$/.test(trimmedUser) || !/[a-zA-Z]/.test(trimmedUser)) {
+      return 'Username must start/end with a letter or digit, contain at least one letter, and use only letters, digits, dots, or underscores.';
+    }
 
     if (!cleanMobile) return 'Mobile number is required.';
-    if (cleanMobile.length !== 10) return 'Please enter a valid 10-digit mobile number.';
+    if (regCountryCode === '+91') {
+      if (!/^[6-9]\d{9}$/.test(cleanMobile) || new Set(cleanMobile).size < 2) {
+        return 'Please enter a valid 10-digit Indian mobile number starting with 6, 7, 8, or 9.';
+      }
+    } else if (!/^[1-9]\d{6,14}$/.test(cleanMobile) || new Set(cleanMobile).size < 2) {
+      return 'Please enter a valid international mobile number (7-15 digits).';
+    }
 
     if (!trimmedEmail) return 'Email address is required.';
     const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
-    if (!emailRegex.test(trimmedEmail)) return 'Please enter a valid email address.';
+    if (trimmedEmail.includes('..') || !emailRegex.test(trimmedEmail)) {
+      return 'Please enter a valid email address (e.g. name@example.com).';
+    }
 
     if (!regPass) return 'Password is required.';
-    if (regPass.length < 6) return 'Password must be at least 6 characters long.';
+    if (/^\s+$/.test(regPass)) return 'Password cannot consist of spaces only.';
+    if (
+      regPass.length < 8 ||
+      !/[A-Z]/.test(regPass) ||
+      !/[a-z]/.test(regPass) ||
+      !/\d/.test(regPass) ||
+      !/[^a-zA-Z0-9\s]/.test(regPass)
+    ) {
+      return 'Password must be at least 8 characters and include uppercase, lowercase, a digit, and a special character.';
+    }
     if (regPass !== regConfirm) return 'Passwords do not match.';
 
     return null;
@@ -407,10 +441,12 @@ export function LoginPage({
 
     setLoading(true);
     try {
+      const cleanDigits = regMobile.replace(/\D/g, '').trim();
+      const formattedPhone = regCountryCode === '+91' ? cleanDigits : `${regCountryCode}${cleanDigits}`;
       const r = await registerUser({
         Username: regUser.trim(),
         Email: regEmail.trim(),
-        Phone: regMobile.replace(/\D/g, '').trim(),
+        Phone: formattedPhone,
         FullName: regName.trim(),
         Password: regPass.trim(),
         ConfirmPassword: regConfirm.trim(),
@@ -542,8 +578,8 @@ export function LoginPage({
       console.warn('apiResetPassword error:', err);
     }
 
-    // Synchronize to local credentials database & storage to guarantee access
-    if (resetSuccess || (generatedOtp && enteredOtp === generatedOtp) || enteredOtp.length >= 4) {
+    // Synchronize local storage ONLY when backend reset succeeded or dev-generated OTP matched
+    if (resetSuccess || (Boolean(generatedOtp) && enteredOtp === generatedOtp)) {
       try {
         const query = forgotEmail.trim().toLowerCase();
 
@@ -730,7 +766,7 @@ export function LoginPage({
       <div className="bhanu-form-content">
         <div className="bhanu-form-heading">
           <h1 style={{ fontSize: '1rem', fontWeight: 900, color: 'var(--text-main)', margin: '0 0 2px', letterSpacing: '-0.02em', textAlign: 'center' }}>
-            {mode === 'register' ? 'Create Hotel Account' : mode === 'forgot' ? (forgotOtpStep ? 'Set New Password' : 'Reset Password') : loginTitle}
+            {mode === 'register' ? 'Create Admin Account' : mode === 'forgot' ? (forgotOtpStep ? 'Set New Password' : 'Reset Password') : loginTitle}
           </h1>
           {mode === 'forgot' && (
             <p style={{ fontSize: '0.67rem', color: 'var(--text-dim)', margin: 0, fontWeight: 600, textAlign: 'center' }}>
@@ -927,6 +963,7 @@ export function LoginPage({
           <form
             onSubmit={handleRegister}
             autoComplete="off"
+            noValidate
             style={{
               padding: '0.55rem 1rem 0.65rem',
               flex: 1,
@@ -969,16 +1006,43 @@ export function LoginPage({
 
               {/* Mobile */}
               <Fld label="Mobile Number *" icon={<Phone size={13} color="#475569" />} mb="0">
-                <input
-                  type="tel"
-                  placeholder="10-digit mobile"
-                  maxLength={10}
-                  value={regMobile}
-                  onChange={e => { setRegMobile(e.target.value.replace(/\D/g, '')); setError(''); }}
-                  style={inp(regMobile)}
-                  onFocus={e => e.target.style.borderColor = cfg.accent}
-                  onBlur={e => e.target.style.borderColor = regMobile ? cfg.accent + '70' : 'rgba(255,255,255,0.1)'}
-                />
+                <div style={{ display: 'flex', gap: '4px', width: '100%' }}>
+                  <select
+                    aria-label="Country code"
+                    value={regCountryCode}
+                    onChange={e => { setRegCountryCode(e.target.value); setRegMobile(''); setError(''); }}
+                    style={{
+                      width: '66px',
+                      flexShrink: 0,
+                      height: '38px',
+                      padding: '0 4px',
+                      borderRadius: '8px',
+                      border: '1px solid var(--border-card)',
+                      background: 'var(--input-bg)',
+                      color: 'var(--text-main)',
+                      fontSize: '11.5px',
+                      fontWeight: 600,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <option value="+91">+91</option>
+                    <option value="+1">+1</option>
+                    <option value="+44">+44</option>
+                    <option value="+971">+971</option>
+                    <option value="+65">+65</option>
+                    <option value="+61">+61</option>
+                  </select>
+                  <input
+                    type="tel"
+                    placeholder={regCountryCode === '+91' ? '10-digit mobile' : '7-15 digits'}
+                    maxLength={regCountryCode === '+91' ? 10 : 15}
+                    value={regMobile}
+                    onChange={e => { setRegMobile(e.target.value.replace(/\D/g, '')); setError(''); }}
+                    style={inp(regMobile, { paddingLeft: '10px', paddingRight: '10px' })}
+                    onFocus={e => e.target.style.borderColor = cfg.accent}
+                    onBlur={e => e.target.style.borderColor = regMobile ? cfg.accent + '70' : 'rgba(255,255,255,0.1)'}
+                  />
+                </div>
               </Fld>
 
               {/* Email */}
@@ -999,7 +1063,7 @@ export function LoginPage({
                 <div style={{ position: 'relative', width: '100%' }}>
                   <input
                     type={showRegPw ? 'text' : 'password'}
-                    placeholder="Min 6 chars"
+                    placeholder="8+ chars, Aa1!"
                     value={regPass}
                     onChange={e => { setRegPass(e.target.value); setError(''); }}
                     style={inp(regPass, { paddingRight: '2.2rem' })}
@@ -1032,8 +1096,12 @@ export function LoginPage({
               </Fld>
             </div>
 
-            <div style={{ marginTop: '0.35rem' }}>
-              <Btn loading={loading} bg={cfg.btnBg} shadow={cfg.btnShadow} label="Create Hotel Account" icon={<UserPlus size={15} />} />
+            <div style={{ fontSize: '0.64rem', color: 'var(--text-dim)', marginTop: '2px', textAlign: 'left' }}>
+              Password rule: 8+ chars with uppercase, lowercase, digit, and symbol.
+            </div>
+
+            <div style={{ marginTop: '0.25rem' }}>
+              <Btn loading={loading} bg={cfg.btnBg} shadow={cfg.btnShadow} label="Create Admin Account" icon={<UserPlus size={15} />} />
             </div>
 
             <div style={{ textAlign: 'center', marginTop: '0.25rem' }}>

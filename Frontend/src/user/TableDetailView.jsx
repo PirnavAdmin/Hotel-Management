@@ -2055,11 +2055,12 @@ export function TableDetailView({
     0,
   ));
   const currentDiscountPercent = Number(activeTable?.discountPercent ?? table?.discountPercent ?? 0);
-  const currentDiscountAmount = activeTable?.discountAmount !== undefined && Number(activeTable?.discountAmount) >= 0
-    ? roundCurrency(Number(activeTable.discountAmount))
-    : table?.discountAmount !== undefined && Number(table?.discountAmount) >= 0
-      ? roundCurrency(Number(table.discountAmount))
-      : roundCurrency((subtotal * currentDiscountPercent) / 100);
+  const rawTableDiscountAmount = activeTable?.discountAmount ?? table?.discountAmount;
+  const currentDiscountAmount = currentDiscountPercent > 0
+    ? roundCurrency((subtotal * currentDiscountPercent) / 100)
+    : rawTableDiscountAmount !== undefined && Number(rawTableDiscountAmount) > 0
+      ? Math.min(subtotal, roundCurrency(Number(rawTableDiscountAmount)))
+      : 0;
   useEffect(() => {
     const tableChanged = discountDraftTableRef.current !== targetTableId;
     if (tableChanged) {
@@ -2067,9 +2068,11 @@ export function TableDetailView({
       isDiscountInputEditingRef.current = false;
     }
     if (tableChanged || !isDiscountInputEditingRef.current) {
-      setDiscountInputDraft(currentDiscountAmount > 0 ? String(currentDiscountAmount) : "");
+      setDiscountInputDraft(
+        currentDiscountPercent <= 0 && currentDiscountAmount > 0 ? String(currentDiscountAmount) : "",
+      );
     }
-  }, [currentDiscountAmount, targetTableId]);
+  }, [currentDiscountAmount, currentDiscountPercent, targetTableId]);
 
   const updateManualDiscount = (value) => {
     if (!/^\d*\.?\d*$/.test(value)) return;
@@ -2094,12 +2097,15 @@ export function TableDetailView({
   const discountAmount = currentDiscountAmount;
   const taxableAmount = roundCurrency(Math.max(0, subtotal - discountAmount));
   const taxRate = 0.05; // 5% GST (2.5% CGST + 2.5% SGST)
-  const taxAmount = roundCurrency(taxableAmount * taxRate);
-  const serviceChargeAmount = currentServiceCharge
-    ? roundCurrency(taxableAmount * (currentServiceCharge / 100))
+  const rawTaxAmount = taxableAmount * taxRate;
+  const taxAmount = roundCurrency(rawTaxAmount);
+  const rawServiceChargeAmount = currentServiceCharge
+    ? taxableAmount * (currentServiceCharge / 100)
     : 0;
+  const serviceChargeAmount = roundCurrency(rawServiceChargeAmount);
+  const combinedTaxesAndCharges = roundCurrency(rawTaxAmount + rawServiceChargeAmount);
   const grandTotal = roundCurrency(
-    taxableAmount + taxAmount + serviceChargeAmount,
+    taxableAmount + rawTaxAmount + rawServiceChargeAmount,
   );
 
   // Find quantity of an item already in the table order
@@ -3329,11 +3335,13 @@ export function TableDetailView({
                       />
                       <TruncatedTooltip
                         className="pos-category-label"
-                        label={category.name}
+                        label={String(category.name || "").toUpperCase()}
                         style={{
                           display: "block",
-                          fontSize: "0.85rem",
+                          fontSize: "0.82rem",
                           fontWeight: isSelected ? 700 : 500,
+                          textTransform: "uppercase",
+                          letterSpacing: "0.02em",
                           flex: 1,
                           minWidth: 0,
                           overflow: "hidden",
@@ -3342,7 +3350,7 @@ export function TableDetailView({
                           textAlign: "left",
                         }}
                       >
-                        {category.name}
+                        {String(category.name || "").toUpperCase()}
                       </TruncatedTooltip>
                     </div>
                   </button>
@@ -3893,6 +3901,7 @@ export function TableDetailView({
                                   </div>
                                   {item.description && (
                                     <div
+                                      title={item.description}
                                       style={{
                                         fontSize: "0.74rem",
                                         color: "var(--text-muted)",
@@ -4307,7 +4316,7 @@ export function TableDetailView({
                     flexWrap: "wrap",
                   }}
                 >
-                  <span>{safeItems.length} items</span>
+                  <span>{safeItems.length} {safeItems.length === 1 ? "item" : "items"}</span>
                   {unsentItems.length > 0 && (
                     <span style={{ color: "var(--accent-amber-light)", fontWeight: 700 }}>
                       ({unsentItems.length} to send)
@@ -4508,7 +4517,11 @@ export function TableDetailView({
                     }}
                   >
                     <ChefHat size={14} color="#ffffff" />
-                    <span>{isSendingKot ? "Sending..." : `${dispatchButtonLabel} (${unsentItems.length} new items)`}</span>
+                    <span>
+                      {isSendingKot
+                        ? "Sending..."
+                        : `${dispatchButtonLabel} (${unsentItems.length} new ${unsentItems.length === 1 ? "item" : "items"})`}
+                    </span>
                   </button>
                 </div>
               )}
@@ -4531,7 +4544,10 @@ export function TableDetailView({
                     <div style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
                       <span style={{ fontSize: "0.8rem" }}>🟢</span>
                       <span style={{ fontSize: "0.74rem", fontWeight: 800, color: "#10b981" }}>
-                        Kitchen Confirmed Order ({sentItems.reduce((acc, i) => acc + (i.quantity || 1), 0)} items)
+                        {(() => {
+                          const sentQty = sentItems.reduce((acc, i) => acc + (i.quantity || 1), 0);
+                          return `Kitchen Confirmed Order (${sentQty} ${sentQty === 1 ? "item" : "items"})`;
+                        })()}
                       </span>
                     </div>
                     <span
@@ -4604,119 +4620,155 @@ export function TableDetailView({
                 <span className="font-mono">{formatCurrency(subtotal)}</span>
               </div>
 
-              {/* Discount selector in INR (₹) */}
+              {/* Discount selector: % quick presets + INR fixed amount */}
               <div
                 style={{
                   display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
+                  flexDirection: "column",
+                  gap: "0.25rem",
                   fontSize: "0.74rem",
                 }}
               >
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "0.25rem",
-                    color: "var(--text-muted)",
-                    fontWeight: 600,
-                  }}
-                >
-                  <span style={{ color: "var(--accent-amber-light)", fontWeight: 800 }}>₹</span>
-                  <span>Discount (INR)</span>
-                </div>
-                <div style={{ display: "flex", gap: "0.2rem", alignItems: "center" }}>
-                  {[0, 50, 100, 200].map((inr) => (
-                    <button
-                      key={inr}
-                      type="button"
-                      onClick={() => {
-                        const boundedDiscount = Math.min(subtotal, inr);
-                        isDiscountInputEditingRef.current = false;
-                        setDiscountInputDraft(boundedDiscount > 0 ? String(boundedDiscount) : "");
-                        onUpdateDiscount(targetTableId, boundedDiscount, true);
-                      }}
-                      style={{
-                        background:
-                          currentDiscountAmount === inr
-                            ? "var(--accent-amber)"
-                            : "var(--bg-tertiary)",
-                        color:
-                          currentDiscountAmount === inr
-                            ? "#000000"
-                            : "var(--text-muted)",
-                        padding: "1px 5px",
-                        borderRadius: "3px",
-                        fontSize: "0.64rem",
-                        fontWeight: 700,
-                        border: "1px solid var(--border-subtle)",
-                        cursor: "pointer",
-                      }}
-                    >
-                      {inr === 0 ? "₹0" : `₹${inr}`}
-                    </button>
-                  ))}
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.25rem" }}>
                   <div
                     style={{
                       display: "flex",
                       alignItems: "center",
-                      background: "var(--bg-tertiary)",
-                      border: "1px solid var(--border-subtle)",
-                      borderRadius: "3px",
-                      padding: "0 4px",
-                      height: "22px",
+                      gap: "0.25rem",
+                      color: "var(--text-muted)",
+                      fontWeight: 600,
                     }}
                   >
-                    <span style={{ fontSize: "0.64rem", color: "var(--accent-amber)", fontWeight: 800, marginRight: "2px" }}>₹</span>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      pattern="[0-9]*\.?[0-9]*"
-                      aria-label="Manual discount in INR"
-                      title="Enter manual discount amount in Rupees"
-                      placeholder="Amount"
-                      value={discountInputDraft}
-                      onFocus={() => {
-                        isDiscountInputEditingRef.current = true;
-                      }}
-                      onBeforeInput={(event) => {
-                        const insertedText = event.nativeEvent.data;
-                        if (insertedText == null) return;
-                        const input = event.currentTarget;
-                        const start = input.selectionStart ?? input.value.length;
-                        const end = input.selectionEnd ?? start;
-                        const nextValue = input.value.slice(0, start) + insertedText + input.value.slice(end);
-                        if (!/^\d*\.?\d*$/.test(nextValue)) event.preventDefault();
-                      }}
-                      onPaste={(event) => {
-                        const pastedText = event.clipboardData.getData("text").trim();
-                        if (!/^\d*\.?\d*$/.test(pastedText)) event.preventDefault();
-                      }}
-                      onBlur={() => {
-                        isDiscountInputEditingRef.current = false;
-                        const parsedValue = Number(discountInputDraft);
-                        const boundedValue = discountInputDraft && Number.isFinite(parsedValue)
-                          ? Math.min(subtotal, Math.max(0, parsedValue))
-                          : 0;
-                        setDiscountInputDraft(boundedValue > 0 ? String(boundedValue) : "");
-                        onUpdateDiscount(targetTableId, boundedValue, true);
-                      }}
-                      onChange={(event) => {
-                        updateManualDiscount(event.target.value);
-                      }}
+                    <span style={{ color: "var(--accent-amber-light)", fontWeight: 800 }}>%</span>
+                    <span>Discount</span>
+                  </div>
+                  <div style={{ display: "flex", gap: "0.2rem", alignItems: "center" }}>
+                    {[0, 5, 10, 15].map((pct) => (
+                      <button
+                        key={`pct-${pct}`}
+                        type="button"
+                        onClick={() => {
+                          isDiscountInputEditingRef.current = false;
+                          setDiscountInputDraft("");
+                          onUpdateDiscount(targetTableId, pct, false);
+                        }}
+                        style={{
+                          background:
+                            currentDiscountPercent === pct && (pct > 0 || currentDiscountAmount === 0)
+                              ? "var(--accent-amber)"
+                              : "var(--bg-tertiary)",
+                          color:
+                            currentDiscountPercent === pct && (pct > 0 || currentDiscountAmount === 0)
+                              ? "#000000"
+                              : "var(--text-muted)",
+                          padding: "1px 5px",
+                          borderRadius: "3px",
+                          fontSize: "0.64rem",
+                          fontWeight: 700,
+                          border: "1px solid var(--border-subtle)",
+                          cursor: "pointer",
+                        }}
+                      >
+                        {pct}%
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.25rem" }}>
+                  <span style={{ fontSize: "0.66rem", color: "var(--text-dim)", fontWeight: 600 }}>Fixed INR</span>
+                  <div style={{ display: "flex", gap: "0.2rem", alignItems: "center" }}>
+                    {[50, 100, 200].map((inr) => (
+                      <button
+                        key={`inr-${inr}`}
+                        type="button"
+                        onClick={() => {
+                          const boundedDiscount = Math.min(subtotal, inr);
+                          isDiscountInputEditingRef.current = false;
+                          setDiscountInputDraft(boundedDiscount > 0 ? String(boundedDiscount) : "");
+                          onUpdateDiscount(targetTableId, boundedDiscount, true);
+                        }}
+                        style={{
+                          background:
+                            currentDiscountPercent <= 0 && currentDiscountAmount === inr
+                              ? "var(--accent-amber)"
+                              : "var(--bg-tertiary)",
+                          color:
+                            currentDiscountPercent <= 0 && currentDiscountAmount === inr
+                              ? "#000000"
+                              : "var(--text-muted)",
+                          padding: "1px 5px",
+                          borderRadius: "3px",
+                          fontSize: "0.64rem",
+                          fontWeight: 700,
+                          border: "1px solid var(--border-subtle)",
+                          cursor: "pointer",
+                        }}
+                      >
+                        ₹{inr}
+                      </button>
+                    ))}
+                    <div
                       style={{
-                        width: "50px",
-                        height: "100%",
-                        boxSizing: "border-box",
-                        border: "none",
-                        background: "transparent",
-                        color: "var(--text-main)",
-                        fontSize: "0.68rem",
-                        fontWeight: 700,
-                        outline: "none",
-                        fontFamily: "monospace",
+                        display: "flex",
+                        alignItems: "center",
+                        background: "var(--bg-tertiary)",
+                        border: "1px solid var(--border-subtle)",
+                        borderRadius: "3px",
+                        padding: "0 4px",
+                        height: "22px",
                       }}
-                    />
+                    >
+                      <span style={{ fontSize: "0.64rem", color: "var(--accent-amber)", fontWeight: 800, marginRight: "2px" }}>₹</span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        pattern="[0-9]*\.?[0-9]*"
+                        aria-label="Manual discount in INR"
+                        title="Enter manual discount amount in Rupees"
+                        placeholder="Amount"
+                        value={discountInputDraft}
+                        onFocus={() => {
+                          isDiscountInputEditingRef.current = true;
+                        }}
+                        onBeforeInput={(event) => {
+                          const insertedText = event.nativeEvent.data;
+                          if (insertedText == null) return;
+                          const input = event.currentTarget;
+                          const start = input.selectionStart ?? input.value.length;
+                          const end = input.selectionEnd ?? start;
+                          const nextValue = input.value.slice(0, start) + insertedText + input.value.slice(end);
+                          if (!/^\d*\.?\d*$/.test(nextValue)) event.preventDefault();
+                        }}
+                        onPaste={(event) => {
+                          const pastedText = event.clipboardData.getData("text").trim();
+                          if (!/^\d*\.?\d*$/.test(pastedText)) event.preventDefault();
+                        }}
+                        onBlur={() => {
+                          isDiscountInputEditingRef.current = false;
+                          const parsedValue = Number(discountInputDraft);
+                          const boundedValue = discountInputDraft && Number.isFinite(parsedValue)
+                            ? Math.min(subtotal, Math.max(0, parsedValue))
+                            : 0;
+                          setDiscountInputDraft(boundedValue > 0 ? String(boundedValue) : "");
+                          onUpdateDiscount(targetTableId, boundedValue, true);
+                        }}
+                        onChange={(event) => {
+                          updateManualDiscount(event.target.value);
+                        }}
+                        style={{
+                          width: "48px",
+                          height: "100%",
+                          boxSizing: "border-box",
+                          border: "none",
+                          background: "transparent",
+                          color: "var(--text-main)",
+                          fontSize: "0.68rem",
+                          fontWeight: 700,
+                          outline: "none",
+                          fontFamily: "monospace",
+                        }}
+                      />
+                    </div>
                   </div>
                 </div>
               </div>
@@ -4730,7 +4782,7 @@ export function TableDetailView({
                     color: "var(--success)",
                   }}
                 >
-                  <span>Discount (INR)</span>
+                  <span>{currentDiscountPercent > 0 ? `Discount (${currentDiscountPercent}%)` : "Discount (INR)"}</span>
                   <span className="font-mono">
                     -{formatCurrency(currentDiscountAmount)}
                   </span>
@@ -4980,7 +5032,10 @@ export function TableDetailView({
             <Receipt size={18} color="#ffffff" />
             <div>
               <div style={{ fontWeight: 800, fontSize: "0.88rem", color: "#ffffff" }}>
-                {safeItems.reduce((acc, i) => acc + (i.quantity || 1), 0)} Items
+                {(() => {
+                  const totalQty = safeItems.reduce((acc, i) => acc + (i.quantity || 1), 0);
+                  return `${totalQty} ${totalQty === 1 ? "Item" : "Items"}`;
+                })()}
                 • {formatCurrency(grandTotal)}
               </div>
               <div style={{ fontSize: "0.68rem", opacity: 0.95, color: "#ffffff" }}>
@@ -5066,7 +5121,7 @@ export function TableDetailView({
                 <span
                   style={{ fontSize: "0.72rem", color: "var(--text-muted)" }}
                 >
-                  {safeItems.length} items ordered {unsentItems.length > 0 ? `(${unsentItems.length} to send)` : ""}
+                  {safeItems.length} {safeItems.length === 1 ? "item" : "items"} ordered {unsentItems.length > 0 ? `(${unsentItems.length} to send)` : ""}
                 </span>
               </div>
               <button
@@ -5172,7 +5227,7 @@ export function TableDetailView({
               {unsentItems.length > 0 && (
                 <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
                   <div style={{ fontSize: "0.74rem", fontWeight: 800, color: "var(--accent-amber-light)", display: "flex", alignItems: "center", gap: "4px" }}>
-                    <span>🟡 Current Selection ({unsentItems.length} items to send)</span>
+                    <span>🟡 Current Selection ({unsentItems.length} {unsentItems.length === 1 ? "item" : "items"} to send)</span>
                   </div>
                   {unsentItems.map((item, idx) => renderItemCard(item, idx, true))}
                 </div>
@@ -5181,7 +5236,7 @@ export function TableDetailView({
               {sentItems.length > 0 && (
                 <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem", marginTop: unsentItems.length > 0 ? "0.4rem" : 0 }}>
                   <div style={{ fontSize: "0.74rem", fontWeight: 800, color: "#10b981", display: "flex", alignItems: "center", gap: "4px" }}>
-                    <span>🟢 Kitchen Confirmed Order ({sentItems.length} items)</span>
+                    <span>🟢 Kitchen Confirmed Order ({sentItems.length} {sentItems.length === 1 ? "item" : "items"})</span>
                   </div>
                   {sentItems.map((item, idx) => renderItemCard(item, idx, false))}
                 </div>
@@ -5218,7 +5273,7 @@ export function TableDetailView({
                 }}
               >
                 <span>Taxes & Charges</span>
-                <span>{formatCurrency(taxAmount + serviceChargeAmount)}</span>
+                <span>{formatCurrency(combinedTaxesAndCharges)}</span>
               </div>
               <div
                 style={{

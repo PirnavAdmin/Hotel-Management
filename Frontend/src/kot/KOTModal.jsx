@@ -3,11 +3,33 @@ import { ChefHat, X, Printer } from 'lucide-react';
 import { printSurface } from '../utils/printSurface';
 import { useDialogAccessibility } from '../utils/useDialogAccessibility';
 
-export function KOTModal({ table, barMenuItems = [], onClose, restaurantName = "Restaurant", restaurantLogo = "" }) {
+export function KOTModal({ table, barMenuItems = [], onClose, restaurantName = "", restaurantLogo = "" }) {
   const dialogRef = useRef(null);
   useDialogAccessibility({ isOpen: Boolean(table), onClose, dialogRef });
 
   if (!table) return null;
+
+  const resolvedRestaurantName = (() => {
+    const cleanProp = String(restaurantName || "").trim();
+    if (cleanProp && !/^restaurant$/i.test(cleanProp) && !/bhanu|avsr/i.test(cleanProp)) {
+      return cleanProp;
+    }
+    try {
+      const saved = JSON.parse(localStorage.getItem("gourmet_pos_settings_v1") || "{}");
+      const savedName = String(saved?.restaurantName || "").trim();
+      if (savedName && !/^restaurant$/i.test(savedName) && !/bhanu|avsr/i.test(savedName)) {
+        return savedName;
+      }
+    } catch {}
+    return "The Rustic Spin";
+  })();
+
+  const resolvedGuests = (() => {
+    const g = Number(table.guests ?? table.occupiedChairs ?? 0);
+    if (Number.isFinite(g) && g > 0) return g;
+    const activeItems = Array.isArray(table.items) ? table.items : [];
+    return activeItems.length > 0 ? 1 : 0;
+  })();
 
   const barMenuIds = new Set(
     barMenuItems.map((item) => String(item.menuItemId ?? item.id ?? "")).filter(Boolean),
@@ -109,9 +131,9 @@ export function KOTModal({ table, barMenuItems = [], onClose, restaurantName = "
           overflowY: 'auto'
         }}>
           <div style={{ textAlign: 'center', borderBottom: '2px solid #000000', paddingBottom: '0.5rem', marginBottom: '0.75rem' }}>
-            {restaurantLogo && <img src={restaurantLogo} alt={`${restaurantName || "Restaurant"} logo`} style={{ maxWidth: '72px', maxHeight: '44px', objectFit: 'contain', margin: '0 auto 6px', display: 'block' }} />}
+            {restaurantLogo && <img src={restaurantLogo} alt={`${resolvedRestaurantName} logo`} style={{ maxWidth: '72px', maxHeight: '44px', objectFit: 'contain', margin: '0 auto 6px', display: 'block' }} />}
             <div style={{ fontSize: '1.05rem', fontWeight: 900, textTransform: 'uppercase', color: '#000000', letterSpacing: '0.03em', marginBottom: '2px' }}>
-              {restaurantName?.trim() || "Restaurant"}
+              {resolvedRestaurantName}
             </div>
             <div style={{
               display: 'inline-block',
@@ -130,7 +152,7 @@ export function KOTModal({ table, barMenuItems = [], onClose, restaurantName = "
               TABLE: {table.name || `Table ${table.id}`}
             </div>
             <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#334155' }}>
-              Section: {table.section || 'Main Hall'} • Guests: {table.guests ?? 0}
+              Section: {table.section || 'Main Hall'} • Guests: {resolvedGuests}
             </div>
             <div style={{ fontSize: '0.72rem', color: '#475569', marginTop: '3px', fontWeight: 600 }}>
               Server: {table.server || 'Staff'} • Date: {new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} • Time: {new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -190,7 +212,7 @@ export function KOTModal({ table, barMenuItems = [], onClose, restaurantName = "
           </div>
 
           <div style={{ textAlign: 'center', fontSize: '0.72rem', fontWeight: 700, color: '#475569', marginTop: '0.5rem' }}>
-            Ticket Dispatch: Active | {restaurantName?.trim() || "Restaurant"} Kitchen
+            Ticket Dispatch: Active | {resolvedRestaurantName} Kitchen
           </div>
         </div>
 

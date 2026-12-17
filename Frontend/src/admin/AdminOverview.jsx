@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import {
   LayoutDashboard,
   Utensils,
@@ -39,6 +39,8 @@ import { compareTablesNaturally } from "../utils/tableSortHelper";
 import { SkeletonDashboard } from "../common/Skeletons";
 import { isDrinkItem } from "../kot/orderRouting";
 import { TenantWorkspaceOverview } from "./modules/TenantWorkspaceOverview";
+import { apiGetAdminSelfServiceOrders } from "../api/orderApi";
+import { subscribeToRealtimeEvents } from "../realtime/realtimeService";
 
 const isBarMenuItem = (item) => isDrinkItem(item);
 
@@ -55,6 +57,43 @@ export function AdminOverview({
   currentSession = null,
 }) {
   const [salesRange, setSalesRange] = useState(7);
+  const [liveSelfServiceOrders, setLiveSelfServiceOrders] = useState([]);
+
+  useEffect(() => {
+    let mounted = true;
+    const branchCandidate = currentSession?.branchId ?? currentSession?.branch_id ?? null;
+    const loadSelfService = async () => {
+      try {
+        const res = await apiGetAdminSelfServiceOrders({}, branchCandidate);
+        if (!mounted || !res?.success) return;
+        const rows = Array.isArray(res.data?.data)
+          ? res.data.data
+          : Array.isArray(res.data)
+            ? res.data
+            : [];
+        setLiveSelfServiceOrders(rows);
+      } catch {}
+    };
+    loadSelfService();
+    window.addEventListener("avsr-orders-updated", loadSelfService);
+    window.addEventListener("avsr-invoices-updated", loadSelfService);
+    const unsub = subscribeToRealtimeEvents(({ name }) => {
+      if (
+        name.includes("SelfService") ||
+        name.startsWith("selfservice:") ||
+        name === "OrderUpdated" ||
+        name === "ReceiveInvoiceUpdated"
+      ) {
+        loadSelfService();
+      }
+    });
+    return () => {
+      mounted = false;
+      window.removeEventListener("avsr-orders-updated", loadSelfService);
+      window.removeEventListener("avsr-invoices-updated", loadSelfService);
+      unsub();
+    };
+  }, [currentSession]);
   // Live tables synced with props, localStorage, and floor events
   const [liveTables, setLiveTables] = useState(() => {
     if (Array.isArray(tables) && tables.length > 0) return tables;
@@ -260,19 +299,47 @@ export function AdminOverview({
   // ── All-time Order Distribution & Revenue Breakdown ──
   const totalDineInOrders = cleanOrders.filter(isDineInOrder).length;
   const totalTakeawayOrders = cleanOrders.filter(isTakeawayOrder).length;
-  const totalSelfServiceOrders = cleanOrders.filter(isSelfServiceOrder).length;
+  const settledSelfServiceOrders = cleanOrders.filter(isSelfServiceOrder);
+  const activeSelfServiceList = useMemo(() => {
+    if (!Array.isArray(liveSelfServiceOrders) || liveSelfServiceOrders.length === 0) {
+      return settledSelfServiceOrders;
+    }
+    const map = new Map();
+    for (const o of liveSelfServiceOrders) {
+      const k = o?.orderId != null ? `id:${o.orderId}` : `num:${o?.orderNumber || ""}`;
+      map.set(k, o);
+    }
+    for (const s of settledSelfServiceOrders) {
+      const k = s?.orderId != null ? `id:${s.orderId}` : `num:${s?.orderNumber || ""}`;
+      if (!map.has(k)) map.set(k, s);
+    }
+    return Array.from(map.values()).filter((o) => {
+      const st = String(o?.status || o?.backendStatus || "").toLowerCase();
+      return st !== "cancelled" && st !== "canceled" && st !== "void" && st !== "voided";
+    });
+  }, [liveSelfServiceOrders, settledSelfServiceOrders]);
+
+  const totalSelfServiceOrders = activeSelfServiceList.length;
+  const pendingSelfServiceCount = activeSelfServiceList.filter((o) => {
+    const ps = String(o?.paymentStatus || o?.status || "").toLowerCase();
+    return ps !== "paid" && ps !== "settled" && ps !== "completed";
+  }).length;
   const allTotalRevenue = cleanOrders.reduce((sum, o) => sum + getOrderAmount(o), 0);
-  const selfServiceRevenue = cleanOrders
-    .filter(isSelfServiceOrder)
-    .reduce((sum, o) => sum + getOrderAmount(o), 0);
+  const selfServiceRevenue = activeSelfServiceList
+    .filter((o) => {
+      const ps = String(o?.paymentStatus || o?.status || "").toLowerCase();
+      return ps === "paid" || ps === "settled" || ps === "completed";
+    })
+    .reduce((sum, o) => sum + Number(o?.financials?.finalPayable ?? getOrderAmount(o)), 0);
   const paidOrdersCount = cleanOrders.filter((o) => {
     const raw = String(o.paymentStatus || o.status || "").toLowerCase();
     return raw.includes("paid") || raw.includes("settled") || raw.includes("completed");
   }).length;
-  const pendingPaymentsCount = cleanOrders.filter((o) => {
-    const raw = String(o.paymentStatus || o.status || "").toLowerCase();
-    return raw.includes("pending") || raw.includes("unpaid");
-  }).length;
+  const pendingPaymentsCount =
+    cleanOrders.filter((o) => {
+      const raw = String(o.paymentStatus || o.status || "").toLowerCase();
+      return raw.includes("pending") || raw.includes("unpaid");
+    }).length + pendingSelfServiceCount;
 
   const isTableOccupied = (tbl) => {
     if (!tbl) return false;
@@ -576,8 +643,8 @@ export function AdminOverview({
           <div style={{ fontSize: "1.25rem", fontWeight: 850, color: "var(--info, #38bdf8)", marginTop: "2px" }}>
             {totalSelfServiceOrders}
           </div>
-          <div style={{ fontSize: "0.64rem", color: "var(--text-dim)", marginTop: "1px" }}>
-            Contactless kiosk
+          <div style={{ fontSize: "0.64rem", color: pendingSelfServiceCount > 0 ? "#f59e0b" : "var(--text-dim)", marginTop: "1px", fontWeight: pendingSelfServiceCount > 0 ? 700 : 400 }}>
+            {pendingSelfServiceCount > 0 ? `${pendingSelfServiceCount} awaiting payment` : "Contactless kiosk"}
           </div>
         </div>
 

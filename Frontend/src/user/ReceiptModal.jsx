@@ -362,10 +362,15 @@ export function ReceiptModal({ table, onClose, onPrint, restaurantSettings = {} 
 
   // Status & Settlement
   const receiptStatus = String(table.status || table.Status || "").toLowerCase();
-  const isVoid = ["void", "voided", "cancelled", "canceled"].includes(receiptStatus);
+  const receiptPaymentStatus = String(table.paymentStatus || table.PaymentStatus || "").toLowerCase();
+  const receiptBackendStatus = String(table.backendStatus || "").toLowerCase();
+  const isVoid = ["void", "voided", "cancelled", "canceled"].includes(receiptStatus) ||
+    ["void", "voided", "cancelled", "canceled"].includes(receiptBackendStatus);
   const isSettled = !isVoid && Boolean(
     (table.isPaid === true ||
      table.settled === true ||
+     receiptPaymentStatus === 'paid' ||
+     receiptBackendStatus === 'paid' ||
      receiptStatus === 'settled' ||
      receiptStatus === 'paid' ||
      receiptStatus === 'completed' ||
@@ -664,7 +669,7 @@ export function ReceiptModal({ table, onClose, onPrint, restaurantSettings = {} 
                 Date: <strong>{thermalDateTime}</strong>
               </div>
               <div style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                Order: <strong>{orderTimeDisplay}</strong>
+                Order: <strong style={{ fontFamily: 'monospace' }}>{orderNumber}</strong>
               </div>
 
               {/* Row 4 (Mode / Status) */}
@@ -817,10 +822,16 @@ export function ReceiptModal({ table, onClose, onPrint, restaurantSettings = {} 
             {/* Thermal Footer */}
             <div style={{ textAlign: 'center', marginTop: '0.5rem', paddingTop: '0.4rem', borderTop: '1px dashed #64748b' }}>
               <p style={{ fontSize: '0.72rem', fontWeight: 800, color: '#000000', margin: '2px 0 0' }}>
-                THANK YOU FOR VISITING {String(restaurantName || "THE RUSTIC SPIN").toUpperCase()}!
+                {(() => {
+                  const cleanName = String(restaurantName || "").trim();
+                  const isGeneric = !cleanName || /^restaurant$/i.test(cleanName);
+                  return isGeneric
+                    ? "THANK YOU FOR VISITING OUR RESTAURANT!"
+                    : `THANK YOU FOR VISITING ${cleanName.toUpperCase()}!`;
+                })()}
               </p>
               <p style={{ fontSize: '0.64rem', color: '#475569', margin: '1px 0 0' }}>
-                Please visit again{restaurantPhone ? ` • Orders: ${restaurantPhone}` : ""}
+                Please visit us again!{restaurantPhone ? ` • Orders: ${restaurantPhone}` : ""}
               </p>
             </div>
           </div>

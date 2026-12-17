@@ -86,7 +86,9 @@ public static class TakeawayStatusSyncHelper
             .Include(o => o.Items)
             .FirstOrDefaultAsync(o => o.Id == orderId && !o.IsDeleted);
 
-        if (order == null || !string.Equals(order.OrderType, "Takeaway", StringComparison.OrdinalIgnoreCase))
+        if (order == null ||
+            (!string.Equals(order.OrderType, "Takeaway", StringComparison.OrdinalIgnoreCase) &&
+             !string.Equals(order.OrderType, "SelfService", StringComparison.OrdinalIgnoreCase)))
         {
             return;
         }
@@ -102,10 +104,11 @@ public static class TakeawayStatusSyncHelper
             !string.Equals(i.KotStatus, "Canceled", StringComparison.OrdinalIgnoreCase)).ToList();
         if (items.Count == 0) return;
 
+        bool isSelfService = string.Equals(order.OrderType, "SelfService", StringComparison.OrdinalIgnoreCase);
         string derived;
         if (items.All(i => string.Equals(i.KotStatus, "Served", StringComparison.OrdinalIgnoreCase)))
         {
-            derived = string.Equals(order.FulfillmentStatus, "Completed", StringComparison.OrdinalIgnoreCase)
+            derived = isSelfService || string.Equals(order.FulfillmentStatus, "Completed", StringComparison.OrdinalIgnoreCase)
                 ? "Completed"
                 : "PickedUp";
         }

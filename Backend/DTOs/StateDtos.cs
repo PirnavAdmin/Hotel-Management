@@ -99,9 +99,11 @@ public class UpdateGuestsRequestDto
 
 public class UpdateDiscountRequestDto
 {
-    [Required]
     [Range(0, 100, ErrorMessage = "Discount percentage must be between 0 and 100.")]
     public decimal DiscountPercent { get; set; }
+
+    [Range(0, 1000000, ErrorMessage = "Discount amount must be zero or positive.")]
+    public decimal? DiscountAmount { get; set; }
 }
 
 public class UpdateItemNotesRequestDto

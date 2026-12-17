@@ -1,7 +1,13 @@
 import { apiClient } from './apiConfig';
 
 export async function apiGetTables(options = {}) {
-  return await apiClient('/api/v1/tables', options);
+  const { branchId, section, status, ...clientOptions } = options || {};
+  const qs = new URLSearchParams();
+  if (branchId) qs.set("branchId", String(branchId));
+  if (section) qs.set("section", String(section));
+  if (status) qs.set("status", String(status));
+  const query = qs.toString() ? `?${qs.toString()}` : "";
+  return await apiClient(`/api/v1/tables${query}`, clientOptions);
 }
 
 export async function apiCreateTable(tableData) {

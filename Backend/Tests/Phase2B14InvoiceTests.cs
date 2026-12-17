@@ -17,6 +17,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 
 public static class Phase2B14InvoiceTests
@@ -442,6 +443,122 @@ public static class Phase2B14InvoiceTests
             }
         });
 
+        // 6. Admin GetSelfServiceOrders & UpdateSelfServiceOrderStatus + ConfirmSelfServicePayment broadcasts
+        await RunTest("6. Admin GetSelfServiceOrders lists pending & paid orders and UpdateSelfServiceOrderStatus updates fulfillment", async () =>
+        {
+            using var harness = new InvoiceTestHarness();
+            await harness.SeedAsync();
+
+            var cashierCtrl = harness.CreateOrdersController(harness.Branch1Cashier);
+            var createRes = await cashierCtrl.CreateSelfServiceOrder(new CreateSelfServiceOrderRequest
+            {
+                CustomerName = "Kiran",
+                IdempotencyKey = "SS-ADMIN-LIST-001",
+                Items = new List<SelfServiceOrderItemInput> { new() { MenuItemId = 1, Quantity = 1 } }
+            }, 1) as ObjectResult;
+
+            if (createRes == null || createRes.StatusCode != 201)
+            {
+                throw new Exception($"Expected 201 Created, got {createRes?.StatusCode}");
+            }
+
+            var created = await harness.Db.Orders.FirstAsync(o => o.IdempotencyKey == "SS-ADMIN-LIST-001");
+
+            // Admin listing without explicit branchId as GlobalSuperAdmin should still return the pending order
+            var adminOrdersCtrl = harness.CreateOrdersController(harness.GlobalSuperAdmin);
+            var listPendingRes = await adminOrdersCtrl.GetSelfServiceOrders() as OkObjectResult;
+            var listJson = JsonSerializer.Serialize(listPendingRes?.Value);
+            if (!listJson.Contains("SS-ADMIN-LIST-001") && !listJson.Contains(created.OrderNumber))
+            {
+                throw new Exception("GlobalSuperAdmin GetSelfServiceOrders did not return pending SelfService order.");
+            }
+
+            // Confirm payment -> updates PaymentStatus=Paid, FulfillmentStatus=Accepted, emits selfservice:paymentConfirmed
+            var confirmRes = await cashierCtrl.ConfirmSelfServicePayment(created.Id, new SelfServicePaymentConfirmRequest
+            {
+                PaymentMethod = "UPI",
+                Amount = created.GrandTotal,
+                TransactionReference = "UTR-TEST-999"
+            }, 1) as OkObjectResult;
+            if (confirmRes == null) throw new Exception("ConfirmSelfServicePayment failed.");
+
+            var confirmedEvt = harness.PublishedEvents.LastOrDefault(e => e.EventType == "selfservice:paymentConfirmed");
+            if (confirmedEvt == null || confirmedEvt.BranchId != 1)
+            {
+                throw new Exception("Expected selfservice:paymentConfirmed event for Branch 1.");
+            }
+
+            // Update fulfillment status to Ready
+            var statusRes = await adminOrdersCtrl.UpdateSelfServiceOrderStatus(created.Id, new SelfServiceFulfillmentUpdateRequest
+            {
+                FulfillmentStatus = "Ready"
+            }, 1) as OkObjectResult;
+            if (statusRes == null) throw new Exception("UpdateSelfServiceOrderStatus failed.");
+
+            var updatedOrder = await harness.Db.Orders.FirstAsync(o => o.Id == created.Id);
+            if (updatedOrder.FulfillmentStatus != "Ready")
+            {
+                throw new Exception($"Expected FulfillmentStatus Ready, got {updatedOrder.FulfillmentStatus}");
+            }
+
+            // Cancelling a paid order must be rejected with 409 Conflict
+            var cancelPaidRes = await adminOrdersCtrl.UpdateSelfServiceOrderStatus(created.Id, new SelfServiceFulfillmentUpdateRequest
+            {
+                FulfillmentStatus = "Cancelled"
+            }, 1) as ObjectResult;
+            if (cancelPaidRes == null || cancelPaidRes.StatusCode != 409)
+            {
+                throw new Exception($"Expected 409 Conflict cancelling paid order, got {cancelPaidRes?.StatusCode}");
+            }
+        });
+
+        // 7. Paid SelfService order dispatches to KOT, appears in GetActiveTickets, and CompleteTicket notifies customer phone
+        await RunTest("7. Paid SelfService order dispatches to KOT & Ready notifies customer phone", async () =>
+        {
+            using var harness = new InvoiceTestHarness();
+            await harness.SeedAsync();
+
+            var cashierCtrl = harness.CreateOrdersController(harness.Branch1Cashier);
+            await cashierCtrl.CreateSelfServiceOrder(new CreateSelfServiceOrderRequest
+            {
+                CustomerName = "Sita",
+                CustomerPhone = "9876543210",
+                IdempotencyKey = "SS-KOT-READY-001",
+                Items = new List<SelfServiceOrderItemInput> { new() { MenuItemId = 1, Quantity = 1 } }
+            }, 1);
+
+            var order = await harness.Db.Orders.Include(o => o.Items).FirstAsync(o => o.IdempotencyKey == "SS-KOT-READY-001");
+            await cashierCtrl.ConfirmSelfServicePayment(order.Id, new SelfServicePaymentConfirmRequest
+            {
+                PaymentMethod = "UPI",
+                Amount = order.GrandTotal
+            }, 1);
+
+            var refreshedOrder = await harness.Db.Orders.Include(o => o.Items).FirstAsync(o => o.Id == order.Id);
+            if (!refreshedOrder.Items.All(i => i.KotId.HasValue && i.KotId.Value > 0))
+            {
+                throw new Exception("ConfirmSelfServicePayment did not assign KotId to SelfService order items.");
+            }
+
+            var kitchenCtrl = harness.CreateKitchenController(harness.Branch1Cashier);
+            var activeRes = await kitchenCtrl.GetActiveTickets() as OkObjectResult;
+            var tickets = activeRes?.Value as IEnumerable<KotTicketDto>;
+            var ssTicket = tickets?.FirstOrDefault(t => t.OrderId == order.Id);
+            if (ssTicket == null || ssTicket.OrderType != "SelfService" || ssTicket.CustomerPhone != "9876543210")
+            {
+                throw new Exception("Kitchen GetActiveTickets did not return paid SelfService ticket with customer phone.");
+            }
+
+            var completeRes = await kitchenCtrl.CompleteTicket(order.Id) as OkObjectResult;
+            if (completeRes == null) throw new Exception("CompleteTicket failed for SelfService order.");
+
+            var readyEvt = harness.PublishedEvents.LastOrDefault(e => e.EventType == "selfservice:orderReady");
+            if (readyEvt == null)
+            {
+                throw new Exception("CompleteTicket did not emit selfservice:orderReady event for customer notification.");
+            }
+        });
+
         Console.WriteLine("=======================================================================");
         Console.WriteLine($"  PHASE 2B.14 RESULTS: {passed} PASSED, {failed} FAILED");
         Console.WriteLine("=======================================================================");
@@ -526,6 +643,32 @@ public static class Phase2B14InvoiceTests
 
             controller.ControllerContext = new ControllerContext { HttpContext = BuildHttpContext(user) };
             return controller;
+        }
+
+        public KitchenController CreateKitchenController(User user)
+        {
+            var config = new ConfigurationBuilder().Build();
+            var rtSync = new CapturingRealtimeSync(PublishedEvents);
+            var notifier = new SelfServiceNotificationService(
+                config,
+                new DummyHttpClientFactory(),
+                new DummyHubContext(),
+                rtSync,
+                NullLogger<SelfServiceNotificationService>.Instance);
+
+            var controller = new KitchenController(
+                Db,
+                new DummyHubContext(),
+                rtSync,
+                notifier);
+
+            controller.ControllerContext = new ControllerContext { HttpContext = BuildHttpContext(user) };
+            return controller;
+        }
+
+        private sealed class DummyHttpClientFactory : System.Net.Http.IHttpClientFactory
+        {
+            public System.Net.Http.HttpClient CreateClient(string name) => new();
         }
 
         private static DefaultHttpContext BuildHttpContext(User user)
