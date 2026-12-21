@@ -35,16 +35,29 @@ public class MenuItemService
         _logger = logger;
     }
 
-    public async Task<List<MenuItemResponseDto>> GetMenuItemsAsync(string? search = null, string? category = null, string? dietaryType = null, bool? isSpecial = null)
+    private static long EnsureValidBranchId(long branchId)
     {
+        if (branchId <= 0)
+        {
+            throw new ArgumentException("A valid branchId (> 0) is required for menu operations.", nameof(branchId));
+        }
+
+        return branchId;
+    }
+
+    public async Task<List<MenuItemResponseDto>> GetMenuItemsAsync(long branchId, string? search = null, string? category = null, string? dietaryType = null, bool? isSpecial = null)
+    {
+        var scopedBranchId = EnsureValidBranchId(branchId);
         var parameters = new Dictionary<string, object?>
         {
             { "p_search", search },
             { "p_category", category },
-            { "p_dietary_type", dietaryType }
+            { "p_dietary_type", dietaryType },
+            { "p_branch_id", scopedBranchId }
         };
 
         var items = await _spService.ExecuteQueryAsync("sp_GetMenuItems", MapFromReader, parameters);
+        items = items.Where(x => x.BranchId == scopedBranchId).ToList();
 
         if (isSpecial.HasValue)
         {
@@ -54,15 +67,22 @@ public class MenuItemService
         return items;
     }
 
-    public async Task<MenuItemResponseDto?> GetMenuItemByIdAsync(long id)
+    public async Task<MenuItemResponseDto?> GetMenuItemByIdAsync(long id, long branchId)
     {
-        var parameters = new Dictionary<string, object?> { { "p_menu_item_id", id } };
+        var scopedBranchId = EnsureValidBranchId(branchId);
+        var parameters = new Dictionary<string, object?>
+        {
+            { "p_menu_item_id", id },
+            { "p_branch_id", scopedBranchId }
+        };
         var items = await _spService.ExecuteQueryAsync("sp_GetMenuItemById", MapFromReader, parameters);
-        return items.Count > 0 ? items[0] : null;
+        var item = items.Count > 0 ? items[0] : null;
+        return item != null && item.BranchId == scopedBranchId ? item : null;
     }
 
-    public async Task<MenuItemResponseDto> CreateMenuItemAsync(CreateMenuItemDto dto)
+    public async Task<MenuItemResponseDto> CreateMenuItemAsync(CreateMenuItemDto dto, long branchId)
     {
+        var scopedBranchId = EnsureValidBranchId(branchId);
         var trimmedName = dto.DishName.Trim();
         var trimmedCat = dto.Category.Trim();
         bool isDrink = DrinkCategoryHelper.IsDrinkCategory(trimmedCat, dto.DrinkType, dto.IsBarItem ?? false);
@@ -103,13 +123,16 @@ public class MenuItemService
         var finalDietaryType = DrinkCategoryHelper.NormalizeDietaryType(dto.DietaryType, trimmedCat, finalDrinkType, isDrink, dto.IsVeg, finalAbv);
         var finalImageUrl = ProcessImageUrl(dto.ImageUrl);
 
-        _logger.LogInformation("Creating menu item: {DishName}, Category: {Category}, DietaryType: {DietaryType}, IsDrink: {IsDrink}", trimmedName, trimmedCat, finalDietaryType, isDrink);
+        _logger.LogInformation("Creating menu item: {DishName}, Category: {Category}, DietaryType: {DietaryType}, IsDrink: {IsDrink}, BranchId: {BranchId}", trimmedName, trimmedCat, finalDietaryType, isDrink, scopedBranchId);
 
-        // Requirement 6: Prevent duplicate records by matching dish_name (case-insensitive)
-        var existing = await _context.MenuItems.FirstOrDefaultAsync(m => m.DeletedAt == null && m.DishName.ToLower() == trimmedName.ToLower());
+        // Requirement 6: Prevent duplicate records within the same branch (case-insensitive)
+        var existing = await _context.MenuItems.FirstOrDefaultAsync(m =>
+            m.DeletedAt == null &&
+            m.BranchId == scopedBranchId &&
+            m.DishName.ToLower() == trimmedName.ToLower());
         if (existing != null)
         {
-            _logger.LogInformation("Item '{DishName}' already exists (ID: {Id}). Synchronizing existing record to prevent duplicate.", trimmedName, existing.MenuItemId);
+            _logger.LogInformation("Item '{DishName}' already exists in branch {BranchId} (ID: {Id}). Synchronizing existing record to prevent duplicate.", trimmedName, scopedBranchId, existing.MenuItemId);
             existing.DishName = trimmedName;
             existing.Category = trimmedCat;
             existing.Price = dto.Price;
@@ -134,7 +157,7 @@ public class MenuItemService
             existing.UpdatedAt = DateTime.UtcNow;
 
             await _context.SaveChangesAsync();
-            return (await GetMenuItemByIdAsync(existing.MenuItemId))!;
+            return (await GetMenuItemByIdAsync(existing.MenuItemId, scopedBranchId))!;
         }
 
         var entity = new MenuItem
@@ -153,6 +176,7 @@ public class MenuItemService
             DrinkType = isDrink ? finalDrinkType : null,
             AlcoholPct = isDrink ? finalAbv : null,
             ServingMeasure = isDrink ? finalMeasure : null,
+            BranchId = scopedBranchId,
             RecipeJson = dto.Recipe?.GetRawText(),
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow
@@ -161,18 +185,19 @@ public class MenuItemService
         _context.MenuItems.Add(entity);
         await _context.SaveChangesAsync();
 
-        _logger.LogInformation("Menu item created with ID: {Id}, DietaryType: {DietaryType}, IsBarItem: {IsBarItem}", entity.MenuItemId, finalDietaryType, isDrink);
-        return (await GetMenuItemByIdAsync(entity.MenuItemId))!;
+        _logger.LogInformation("Menu item created with ID: {Id}, BranchId: {BranchId}, DietaryType: {DietaryType}, IsBarItem: {IsBarItem}", entity.MenuItemId, scopedBranchId, finalDietaryType, isDrink);
+        return (await GetMenuItemByIdAsync(entity.MenuItemId, scopedBranchId))!;
     }
 
-    public async Task<MenuItemResponseDto?> UpdateMenuItemAsync(long id, UpdateMenuItemDto dto)
+    public async Task<MenuItemResponseDto?> UpdateMenuItemAsync(long id, UpdateMenuItemDto dto, long branchId)
     {
-        _logger.LogInformation("Updating menu item ID: {Id}, DishName: {DishName}", id, dto.DishName);
+        var scopedBranchId = EnsureValidBranchId(branchId);
+        _logger.LogInformation("Updating menu item ID: {Id}, BranchId: {BranchId}, DishName: {DishName}", id, scopedBranchId, dto.DishName);
 
-        var existing = await _context.MenuItems.FirstOrDefaultAsync(m => m.MenuItemId == id && m.DeletedAt == null);
+        var existing = await _context.MenuItems.FirstOrDefaultAsync(m => m.MenuItemId == id && m.BranchId == scopedBranchId && m.DeletedAt == null);
         if (existing == null)
         {
-            _logger.LogWarning("Update failed: Menu item ID {Id} not found.", id);
+            _logger.LogWarning("Update failed: Menu item ID {Id} not found in branch {BranchId}.", id, scopedBranchId);
             return null;
         }
 
@@ -230,90 +255,90 @@ public class MenuItemService
         existing.UpdatedAt = DateTime.UtcNow;
 
         await _context.SaveChangesAsync();
-        _logger.LogInformation("Menu item ID {Id} updated successfully. DietaryType: {DietaryType}, IsBarItem: {IsBarItem}", id, finalDietaryType, isDrink);
+        _logger.LogInformation("Menu item ID {Id} updated successfully in branch {BranchId}. DietaryType: {DietaryType}, IsBarItem: {IsBarItem}", id, scopedBranchId, finalDietaryType, isDrink);
 
-        return await GetMenuItemByIdAsync(id);
+        return await GetMenuItemByIdAsync(id, scopedBranchId);
     }
 
-    public async Task<bool> DeleteMenuItemAsync(long id)
+    public async Task<bool> DeleteMenuItemAsync(long id, long branchId)
     {
-        var existing = await GetMenuItemByIdAsync(id);
+        var scopedBranchId = EnsureValidBranchId(branchId);
+        var existing = await GetMenuItemByIdAsync(id, scopedBranchId);
         if (existing == null) return false;
 
-        var parameters = new Dictionary<string, object?> { { "p_menu_item_id", id } };
+        var parameters = new Dictionary<string, object?>
+        {
+            { "p_menu_item_id", id },
+            { "p_branch_id", scopedBranchId }
+        };
         await _spService.ExecuteNonQueryAsync("sp_DeleteMenuItem", parameters);
-        _logger.LogInformation("Menu item ID {Id} marked as deleted.", id);
+        _logger.LogInformation("Menu item ID {Id} marked as deleted in branch {BranchId}.", id, scopedBranchId);
         return true;
     }
 
-    public async Task<List<string>> GetCategoriesAsync()
+    public async Task<List<string>> GetCategoriesAsync(long branchId)
     {
-        return await _spService.ExecuteQueryAsync("sp_GetMenuCategories", reader => reader.GetString(0));
+        var scopedBranchId = EnsureValidBranchId(branchId);
+        var parameters = new Dictionary<string, object?> { { "p_branch_id", scopedBranchId } };
+        return await _spService.ExecuteQueryAsync("sp_GetMenuCategories", reader => reader.GetString(0), parameters);
     }
 
-    public async Task<MenuCategory> CreateCategoryAsync(CreateCategoryRequest request)
+    public async Task<MenuCategory> CreateCategoryAsync(CreateCategoryRequest request, long branchId)
     {
+        var scopedBranchId = EnsureValidBranchId(branchId);
         var category = new MenuCategory
         {
             Id = Guid.NewGuid(),
             Name = request.Name.Trim(),
-            DisplayOrder = request.DisplayOrder
+            DisplayOrder = request.DisplayOrder,
+            BranchId = scopedBranchId
         };
 
         var parameters = new Dictionary<string, object?>
         {
             { "p_id", category.Id.ToString() },
             { "p_name", category.Name },
-            { "p_display_order", category.DisplayOrder }
+            { "p_display_order", category.DisplayOrder },
+            { "p_branch_id", scopedBranchId }
         };
 
         await _spService.ExecuteNonQueryAsync("sp_CreateMenuCategory", parameters);
-        _logger.LogInformation("Menu category created: {CategoryName}", category.Name);
+        _logger.LogInformation("Menu category created: {CategoryName} in branch {BranchId}", category.Name, scopedBranchId);
         return category;
     }
 
-    public async Task<bool> DeleteCategoryAsync(string name)
+    public async Task<bool> DeleteCategoryAsync(string name, long branchId)
     {
-        var parameters = new Dictionary<string, object?> { { "p_name", name.Trim() } };
+        var scopedBranchId = EnsureValidBranchId(branchId);
+        var parameters = new Dictionary<string, object?>
+        {
+            { "p_name", name.Trim() },
+            { "p_branch_id", scopedBranchId }
+        };
         await _spService.ExecuteNonQueryAsync("sp_DeleteMenuCategory", parameters);
-        _logger.LogInformation("Menu category deleted: {CategoryName}", name);
+        _logger.LogInformation("Menu category deleted: {CategoryName} in branch {BranchId}", name, scopedBranchId);
         return true;
     }
 
-    public async Task<MenuItemResponseDto?> ToggleAvailabilityAsync(long id, bool isAvailable)
+    public async Task<MenuItemResponseDto?> ToggleAvailabilityAsync(long id, bool isAvailable, long branchId)
     {
-        var entity = await _context.MenuItems.FirstOrDefaultAsync(m => m.MenuItemId == id && m.DeletedAt == null);
-        if (entity != null)
+        var scopedBranchId = EnsureValidBranchId(branchId);
+        var entity = await _context.MenuItems.FirstOrDefaultAsync(m => m.MenuItemId == id && m.BranchId == scopedBranchId && m.DeletedAt == null);
+        if (entity == null)
         {
-            entity.IsAvailable = isAvailable;
-            entity.UpdatedAt = DateTime.UtcNow;
-            await _context.SaveChangesAsync();
-            _logger.LogInformation("Menu item ID {Id} availability updated to {IsAvailable} via EF.", id, isAvailable);
-            return await GetMenuItemByIdAsync(id);
+            return null;
         }
 
-        var parameters = new Dictionary<string, object?>
-        {
-            { "p_menu_item_id", id },
-            { "p_is_available", isAvailable ? 1 : 0 }
-        };
-
-        try
-        {
-            await _spService.ExecuteNonQueryAsync("sp_ToggleMenuItemAvailability", parameters);
-            _logger.LogInformation("Menu item ID {Id} availability updated to {IsAvailable} via SP.", id, isAvailable);
-            return await GetMenuItemByIdAsync(id);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "sp_ToggleMenuItemAvailability failed for ID {Id}", id);
-        }
-
-        return await GetMenuItemByIdAsync(id);
+        entity.IsAvailable = isAvailable;
+        entity.UpdatedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync();
+        _logger.LogInformation("Menu item ID {Id} availability updated to {IsAvailable} in branch {BranchId}.", id, isAvailable, scopedBranchId);
+        return await GetMenuItemByIdAsync(id, scopedBranchId);
     }
 
-    public async Task<MenuItemResponseDto?> ToggleAvailabilityAnyAsync(string identifier, bool isAvailable)
+    public async Task<MenuItemResponseDto?> ToggleAvailabilityAnyAsync(string identifier, bool isAvailable, long branchId)
     {
+        var scopedBranchId = EnsureValidBranchId(branchId);
         if (string.IsNullOrWhiteSpace(identifier)) return null;
 
         var clean = identifier.Trim();
@@ -324,81 +349,69 @@ public class MenuItemService
 
         if (long.TryParse(clean, out long numId) && numId > 0)
         {
-            var res = await ToggleAvailabilityAsync(numId, isAvailable);
+            var res = await ToggleAvailabilityAsync(numId, isAvailable, scopedBranchId);
             if (res != null) return res;
         }
 
-        // Try lookup by DishName
+        // Try lookup by DishName strictly within caller's branch
         var byName = await _context.MenuItems.FirstOrDefaultAsync(m =>
             m.DeletedAt == null &&
+            m.BranchId == scopedBranchId &&
             (m.DishName.ToLower() == identifier.ToLower() || m.DishName.ToLower() == clean.ToLower()));
         if (byName != null)
         {
             byName.IsAvailable = isAvailable;
             byName.UpdatedAt = DateTime.UtcNow;
             await _context.SaveChangesAsync();
-            return await GetMenuItemByIdAsync(byName.MenuItemId);
+            return await GetMenuItemByIdAsync(byName.MenuItemId, scopedBranchId);
         }
 
         return null;
     }
 
-    public async Task<List<MenuItemResponseDto>> GetSpecialMenuItemsAsync(string? category = null, long? branchId = null)
+    public async Task<List<MenuItemResponseDto>> GetSpecialMenuItemsAsync(long branchId, string? category = null)
     {
-        _logger.LogInformation("Fetching special menu items. Category: {Category}, BranchId: {BranchId}", category, branchId);
+        var scopedBranchId = EnsureValidBranchId(branchId);
+        _logger.LogInformation("Fetching special menu items. Category: {Category}, BranchId: {BranchId}", category, scopedBranchId);
         var parameters = new Dictionary<string, object?>
         {
             { "p_category", category },
-            { "p_branch_id", branchId }
+            { "p_branch_id", scopedBranchId }
         };
 
         try
         {
-            return await _spService.ExecuteQueryAsync("sp_GetSpecialMenuItems", MapFromReader, parameters);
+            var specials = await _spService.ExecuteQueryAsync("sp_GetSpecialMenuItems", MapFromReader, parameters);
+            return specials.Where(i => i.BranchId == scopedBranchId).ToList();
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "sp_GetSpecialMenuItems execution failed, falling back to GetMenuItemsAsync with filtering.");
-            var allItems = await GetMenuItemsAsync(category: category);
+            _logger.LogWarning(ex, "sp_GetSpecialMenuItems execution failed, falling back to scoped GetMenuItemsAsync for branch {BranchId}.", scopedBranchId);
+            var allItems = await GetMenuItemsAsync(scopedBranchId, category: category);
             return allItems.Where(i => i.IsChefsSpecial && i.IsAvailable).ToList();
         }
     }
 
-    public async Task<MenuItemResponseDto?> ToggleSpecialStatusAsync(long id, bool isSpecial)
+    public async Task<MenuItemResponseDto?> ToggleSpecialStatusAsync(long id, bool isSpecial, long branchId)
     {
-        _logger.LogInformation("Updating special status for menu item ID {Id} to {IsSpecial}", id, isSpecial);
-        var entity = await _context.MenuItems.FirstOrDefaultAsync(m => m.MenuItemId == id && m.DeletedAt == null);
-        if (entity != null)
+        var scopedBranchId = EnsureValidBranchId(branchId);
+        _logger.LogInformation("Updating special status for menu item ID {Id} to {IsSpecial} in branch {BranchId}", id, isSpecial, scopedBranchId);
+        var entity = await _context.MenuItems.FirstOrDefaultAsync(m => m.MenuItemId == id && m.BranchId == scopedBranchId && m.DeletedAt == null);
+        if (entity == null)
         {
-            entity.IsChefsSpecial = isSpecial;
-            entity.UpdatedAt = DateTime.UtcNow;
-            await _context.SaveChangesAsync();
-            _logger.LogInformation("Menu item ID {Id} special status updated to {IsSpecial} via EF.", id, isSpecial);
-            return await GetMenuItemByIdAsync(id);
+            return null;
         }
 
-        var parameters = new Dictionary<string, object?>
-        {
-            { "p_menu_item_id", id },
-            { "p_is_chefs_special", isSpecial ? 1 : 0 }
-        };
-
-        try
-        {
-            await _spService.ExecuteNonQueryAsync("sp_ToggleMenuItemSpecialStatus", parameters);
-            _logger.LogInformation("Menu item ID {Id} special status successfully updated to {IsSpecial} via SP.", id, isSpecial);
-            return await GetMenuItemByIdAsync(id);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "sp_ToggleMenuItemSpecialStatus failed for ID {Id}", id);
-        }
-
-        return await GetMenuItemByIdAsync(id);
+        entity.IsChefsSpecial = isSpecial;
+        entity.UpdatedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync();
+        _logger.LogInformation("Menu item ID {Id} special status updated to {IsSpecial} in branch {BranchId}.", id, isSpecial, scopedBranchId);
+        return await GetMenuItemByIdAsync(id, scopedBranchId);
     }
 
-    public async Task<MenuItemResponseDto?> ToggleSpecialStatusAnyAsync(string identifier, bool isSpecial)
+    public async Task<MenuItemResponseDto?> ToggleSpecialStatusAnyAsync(string identifier, bool isSpecial, long branchId)
     {
+        var scopedBranchId = EnsureValidBranchId(branchId);
         if (string.IsNullOrWhiteSpace(identifier)) return null;
 
         var clean = identifier.Trim();
@@ -409,19 +422,20 @@ public class MenuItemService
 
         if (long.TryParse(clean, out long numId) && numId > 0)
         {
-            var res = await ToggleSpecialStatusAsync(numId, isSpecial);
+            var res = await ToggleSpecialStatusAsync(numId, isSpecial, scopedBranchId);
             if (res != null) return res;
         }
 
         var byName = await _context.MenuItems.FirstOrDefaultAsync(m =>
             m.DeletedAt == null &&
+            m.BranchId == scopedBranchId &&
             (m.DishName.ToLower() == identifier.ToLower() || m.DishName.ToLower() == clean.ToLower()));
         if (byName != null)
         {
             byName.IsChefsSpecial = isSpecial;
             byName.UpdatedAt = DateTime.UtcNow;
             await _context.SaveChangesAsync();
-            return await GetMenuItemByIdAsync(byName.MenuItemId);
+            return await GetMenuItemByIdAsync(byName.MenuItemId, scopedBranchId);
         }
 
         return null;
@@ -652,12 +666,21 @@ public class MenuItemService
             isBarItem = reader.GetBoolean(barOrd);
         }
 
+        long? branchId = null;
+        int branchOrd = -1;
+        try { branchOrd = reader.GetOrdinal("branch_id"); } catch { }
+        if (branchOrd >= 0 && !reader.IsDBNull(branchOrd))
+        {
+            branchId = Convert.ToInt64(reader[branchOrd]);
+        }
+
         var finalDietary = DrinkCategoryHelper.NormalizeDietaryType(rawDietary, category, drinkType, isBarItem, null, alcoholPct);
         bool? isVeg = finalDietary.Equals("veg", StringComparison.OrdinalIgnoreCase);
 
         return new MenuItemResponseDto
         {
             MenuItemId = reader.GetInt64(reader.GetOrdinal("menu_item_id")),
+            BranchId = branchId,
             DishName = reader.GetString(reader.GetOrdinal("dish_name")),
             Category = category,
             Price = reader.GetDecimal(reader.GetOrdinal("price")),

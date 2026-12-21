@@ -24,8 +24,6 @@ public class CustomerAdminIsolationMiddleware
     private static readonly Regex ReservationPaymentRegex = new(@"^/api/v1/reservations/[^/]+/payment$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex ReservationPaymentStatusRegex = new(@"^/api/v1/reservations/[^/]+/payment-status$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-    private static readonly Regex MenuItemSingleRegex = new(@"^/api/v1/menu-items/\d+$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
     private static readonly Regex SelfServiceOrderDetailRegex = new(@"^/api/v1/orders/self-service/\d+$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex SelfServiceInitiatePayRegex = new(@"^/api/v1/orders/self-service/\d+/initiate-payment$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
@@ -178,13 +176,9 @@ public class CustomerAdminIsolationMiddleware
             return true;
         }
 
-        // Public read-only menu & promotions
+        // Public read-only promotions (menu-items & tables now require authenticated staff/admin workspace scope)
         if (HttpMethods.IsGet(method) &&
-            (path.Equals("/api/v1/menu-items", StringComparison.OrdinalIgnoreCase) ||
-             path.Equals("/api/v1/menu-items/specials", StringComparison.OrdinalIgnoreCase) ||
-             path.Equals("/api/v1/menu-items/categories", StringComparison.OrdinalIgnoreCase) ||
-             MenuItemSingleRegex.IsMatch(path) ||
-             path.Equals("/api/v1/promotions", StringComparison.OrdinalIgnoreCase)))
+            path.Equals("/api/v1/promotions", StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }

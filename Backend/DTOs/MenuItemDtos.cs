@@ -315,6 +315,8 @@ public class MenuItemResponseDto
 {
     public long MenuItemId { get; set; }
 
+    public long? BranchId { get; set; }
+
     public string DishName { get; set; } = string.Empty;
 
     public string Category { get; set; } = string.Empty;

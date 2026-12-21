@@ -11,7 +11,7 @@ public class CreateTableDto : IValidatableObject
     private string? _sectionArea;
     private int? _capacityChairs;
 
-    public long? BranchId { get; set; } = 1;
+    public long? BranchId { get; set; }
 
     public string TableName
     {
