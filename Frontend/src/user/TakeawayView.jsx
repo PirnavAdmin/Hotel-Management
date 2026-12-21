@@ -558,21 +558,21 @@ export function TakeawayView({ menuItems = [], menuLoading = false, onCheckout, 
         </button>
       </nav>
 
-      <div className="takeaway-page-header">
-        <div>
-          <h2 style={{ margin: 0, fontSize: "1.5rem" }}>{activeScreen === "orders" ? "Active Takeaway Orders" : "Takeaway Menu"}</h2>
-          <p style={{ margin: "0.3rem 0 0", color: "var(--text-muted)" }}>
-            {activeScreen === "orders" ? "Monitor kitchen progress and hand over ready orders." : "Choose items for a takeaway order."}
-          </p>
+      {activeScreen === "orders" && (
+        <div className="takeaway-page-header">
+          <div>
+            <h2 style={{ margin: 0, fontSize: "1.5rem" }}>Active Takeaway Orders</h2>
+            <p style={{ margin: "0.3rem 0 0", color: "var(--text-muted)" }}>
+              Monitor kitchen progress and hand over ready orders.
+            </p>
+          </div>
+          <div className="takeaway-header-actions">
+            <button type="button" onClick={() => setHistoryOpen(true)} className="takeaway-secondary-button"><History size={16}/> Order History</button>
+            <button type="button" onClick={() => setPaidOrdersOpen(true)} className="takeaway-secondary-button"><ClipboardList size={16}/> Paid Takeaway Orders{takeawayOrders.length > 0 && <span style={{ color: "var(--accent-amber-light)" }}>({takeawayOrders.length})</span>}</button>
+            <button type="button" onClick={refreshTakeawayOrders} disabled={dispatchingOrderId != null} className="takeaway-secondary-button"><RefreshCw size={15}/> Refresh</button>
+          </div>
         </div>
-        <div className="takeaway-header-actions">
-          <button type="button" onClick={() => setHistoryOpen(true)} className="takeaway-secondary-button"><History size={16}/> Order History</button>
-          <button type="button" onClick={() => setPaidOrdersOpen(true)} className="takeaway-secondary-button"><ClipboardList size={16}/> Paid Takeaway Orders{takeawayOrders.length > 0 && <span style={{ color: "var(--accent-amber-light)" }}>({takeawayOrders.length})</span>}</button>
-          {activeScreen === "orders" && <button type="button" onClick={refreshTakeawayOrders} disabled={dispatchingOrderId != null} className="takeaway-secondary-button"><RefreshCw size={15}/> Refresh</button>}
-        </div>
-        {activeScreen === "menu" && <div className="takeaway-cart-summary"><ShoppingBag size={18}/><strong>{count} items</strong><span style={{ color: "var(--accent-amber-light)" }}>₹{total.toFixed(2)}</span></div>}
-      </div>
-
+      )}
       {/* ── Active Takeaway Orders & Kitchen Cooking Status Banner ── */}
       {/* Active takeaway orders */}
       {/* Active takeaway orders */}
@@ -629,124 +629,131 @@ export function TakeawayView({ menuItems = [], menuLoading = false, onCheckout, 
           </div>}
         </section>
       )}
-      {activeScreen === "menu" && <>
-<div className="takeaway-menu-filters">
-        <label className="takeaway-menu-search"><Search size={16} aria-hidden="true"/><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search Menu Items" aria-label="Search menu items"/></label>
-        <div className="takeaway-menu-category"><SearchableSelect aria-label="Filter menu by category" value={category} onChange={(e) => setCategory(e.target.value)} style={{ minWidth: 0 }}><option value="all">All Categories</option>{categories.map((name) => <option key={name} value={name}>{name}</option>)}</SearchableSelect></div>
-      </div>
-      <div className="takeaway-layout">
-      {menuLoading ? <p>Loading menu…</p> : <div className="takeaway-menu-grid">
-        {items.map((item) => {
-          const quantity = cart[item.id]?.quantity || 0;
-          return <MenuItemCard
-            key={item.id}
-            item={item}
-            quantity={quantity}
-            onAdd={(menuItem) => changeQty(menuItem, 1)}
-            onQuantityChange={(menuItem, nextQuantity) => changeQty(menuItem, nextQuantity - quantity)}
-            descriptionProps={{
-              tabIndex: 0,
-              "aria-label": item.description || item.name,
-              "aria-describedby": descriptionTooltip?.itemId === item.id ? descriptionTooltipId : undefined,
-              onMouseEnter: (event) => showDescriptionTooltip(event, item.description, item.id),
-              onMouseLeave: () => setDescriptionTooltip(null),
-              onFocus: (event) => showDescriptionTooltip(event, item.description, item.id),
-              onBlur: () => setDescriptionTooltip(null),
-            }}
-          />;
-        })}
-        {!items.length && <p style={{ color: "var(--text-muted)" }}>No menu items found.</p>}
-      </div>}
-      <aside className="takeaway-order-panel">
-        <h3 style={{ margin: "0 0 .8rem" }}>Takeaway Order</h3>
-
-        {/* Quick Customer Capture (Phone & Name with auto-fill & loyalty recognition) */}
-        <div
-          style={{
-            padding: "0.5rem 0.65rem",
-            background: "rgba(255, 255, 255, 0.03)",
-            border: "1px solid var(--border-subtle)",
-            borderRadius: "8px",
-            marginBottom: "0.8rem",
-            display: "flex",
-            flexDirection: "column",
-            gap: "0.35rem",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-            <span style={{ fontSize: "0.72rem", fontWeight: 700, color: "var(--text-muted)", display: "flex", alignItems: "center", gap: "4px" }}>
-              <User size={13} color="var(--accent-amber)" /> Customer Info (Optional)
-            </span>
-            {custTier && (
-              <span style={{
-                fontSize: "0.62rem",
-                fontWeight: 800,
-                padding: "1px 6px",
-                borderRadius: "4px",
-                background: custTier === "VIP" ? "rgba(168, 85, 247, 0.2)" : "rgba(34, 197, 94, 0.2)",
-                color: custTier === "VIP" ? "#c084fc" : "#4ade80",
-                border: custTier === "VIP" ? "1px solid rgba(168, 85, 247, 0.4)" : "1px solid rgba(34, 197, 94, 0.4)",
-              }}>
-                {custTier} Diner {custVisits > 1 ? `(${custVisits} visits)` : ""}
-              </span>
-            )}
-          </div>
-          <div style={{ display: "grid", gridTemplateColumns: "1.1fr 1.3fr", gap: "0.35rem" }}>
-            <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
-              <Phone size={12} style={{ position: "absolute", left: "7px", color: "var(--text-muted)", pointerEvents: "none" }} />
-              <input
-                type="tel"
-                placeholder="Phone No."
-                value={custPhone}
-                onChange={(e) => handleCustPhoneChange(e.target.value)}
-                style={{
-                  width: "100%",
-                  padding: "5px 5px 5px 24px",
-                  fontSize: "0.76rem",
-                  background: "var(--bg-primary)",
-                  border: "1px solid var(--border-subtle)",
-                  borderRadius: "6px",
-                  color: "var(--text-main)",
-                  outline: "none",
-                  boxSizing: "border-box",
-                }}
-              />
+      {activeScreen === "menu" && (
+        <div className="takeaway-layout">
+          <div className="takeaway-menu-column">
+            <div className="takeaway-page-header takeaway-menu-page-header">
+              <div>
+                <h2 style={{ margin: 0, fontSize: "1.5rem" }}>Takeaway Menu</h2>
+                <p style={{ margin: "0.3rem 0 0", color: "var(--text-muted)" }}>Choose items for a takeaway order.</p>
+              </div>
+              <div className="takeaway-menu-header-right">
+                <div className="takeaway-header-actions">
+                  <button type="button" onClick={() => setHistoryOpen(true)} className="takeaway-secondary-button"><History size={16}/> Order History</button>
+                  <button type="button" onClick={() => setPaidOrdersOpen(true)} className="takeaway-secondary-button"><ClipboardList size={16}/> Paid Takeaway Orders{takeawayOrders.length > 0 && <span style={{ color: "var(--accent-amber-light)" }}>({takeawayOrders.length})</span>}</button>
+                </div>
+                <div className="takeaway-cart-summary"><ShoppingBag size={18}/><strong>{count} items</strong><span style={{ color: "var(--accent-amber-light)" }}>₹{total.toFixed(2)}</span></div>
+              </div>
             </div>
-            <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
-              <User size={12} style={{ position: "absolute", left: "7px", color: "var(--text-muted)", pointerEvents: "none" }} />
-              <input
-                type="text"
-                placeholder="Customer Name"
-                value={custName}
-                onChange={(e) => setCustName(e.target.value)}
-                style={{
-                  width: "100%",
-                  padding: "5px 5px 5px 24px",
-                  fontSize: "0.76rem",
-                  background: "var(--bg-primary)",
-                  border: "1px solid var(--border-subtle)",
-                  borderRadius: "6px",
-                  color: "var(--text-main)",
-                  outline: "none",
-                  boxSizing: "border-box",
-                }}
-              />
+            <div className="takeaway-menu-filters">
+                    <label className="takeaway-menu-search"><Search size={16} aria-hidden="true"/><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search Menu Items" aria-label="Search menu items"/></label>
+                    <div className="takeaway-menu-category"><SearchableSelect aria-label="Filter menu by category" value={category} onChange={(e) => setCategory(e.target.value)} style={{ minWidth: 0 }}><option value="all">All Categories</option>{categories.map((name) => <option key={name} value={name}>{name}</option>)}</SearchableSelect></div>
+                  </div>
+            {menuLoading ? <p>Loading menu…</p> : <div className="takeaway-menu-grid">
+                    {items.map((item) => {
+                      const quantity = cart[item.id]?.quantity || 0;
+                      return <MenuItemCard
+                        key={item.id}
+                        item={item}
+                        quantity={quantity}
+                        onAdd={(menuItem) => changeQty(menuItem, 1)}
+                        onQuantityChange={(menuItem, nextQuantity) => changeQty(menuItem, nextQuantity - quantity)}
+                        descriptionProps={{
+                          tabIndex: 0,
+                          "aria-label": item.description || item.name,
+                          "aria-describedby": descriptionTooltip?.itemId === item.id ? descriptionTooltipId : undefined,
+                          onMouseEnter: (event) => showDescriptionTooltip(event, item.description, item.id),
+                          onMouseLeave: () => setDescriptionTooltip(null),
+                          onFocus: (event) => showDescriptionTooltip(event, item.description, item.id),
+                          onBlur: () => setDescriptionTooltip(null),
+                        }}
+                      />;
+                    })}
+                    {!items.length && <p style={{ color: "var(--text-muted)" }}>No menu items found.</p>}
+                  </div>}
+          </div>
+      <aside className="takeaway-order-panel">
+        <div className="takeaway-order-panel-header">
+          <h3 className="takeaway-order-panel-title">Takeaway Order</h3>
+
+          {/* Quick Customer Capture (Phone & Name with auto-fill & loyalty recognition) */}
+          <div className="takeaway-customer-card">
+            <div className="takeaway-customer-card-header">
+              <span className="takeaway-customer-card-label">
+                <User size={13} color="var(--accent-amber)" /> Customer Info (Optional)
+              </span>
+              {custTier && (
+                <span style={{
+                  fontSize: "0.62rem",
+                  fontWeight: 800,
+                  padding: "1px 6px",
+                  borderRadius: "4px",
+                  background: custTier === "VIP" ? "rgba(168, 85, 247, 0.2)" : "rgba(34, 197, 94, 0.2)",
+                  color: custTier === "VIP" ? "#c084fc" : "#4ade80",
+                  border: custTier === "VIP" ? "1px solid rgba(168, 85, 247, 0.4)" : "1px solid rgba(34, 197, 94, 0.4)",
+                }}>
+                  {custTier} Diner {custVisits > 1 ? `(${custVisits} visits)` : ""}
+                </span>
+              )}
+            </div>
+            <div className="takeaway-customer-fields">
+              <div className="takeaway-customer-field">
+                <Phone size={12} className="takeaway-customer-field-icon" aria-hidden="true" />
+                <input
+                  type="tel"
+                  placeholder="Phone No."
+                  value={custPhone}
+                  onChange={(e) => handleCustPhoneChange(e.target.value)}
+                  className="takeaway-customer-input"
+                />
+              </div>
+              <div className="takeaway-customer-field">
+                <User size={12} className="takeaway-customer-field-icon" aria-hidden="true" />
+                <input
+                  type="text"
+                  placeholder="Customer Name"
+                  value={custName}
+                  onChange={(e) => setCustName(e.target.value)}
+                  className="takeaway-customer-input"
+                />
+              </div>
             </div>
           </div>
         </div>
-        {!count ? <p style={{ color: "var(--text-muted)" }}>Add menu items to start an order.</p> : <div className="takeaway-cart-items" style={{ display: "grid", gap: ".7rem" }}>
-          {Object.values(cart).map(({ item, quantity }) => <div key={item.id} className="takeaway-cart-line"><div className="takeaway-cart-line-details"><strong>{item.name}</strong><div style={{ color: "var(--text-muted)", fontSize: ".85rem" }}>₹{Number(item.price || 0).toFixed(2)} each</div></div><div className="takeaway-cart-line-controls" aria-label={`Quantity for ${item.name}`}><button type="button" aria-label={`Remove one ${item.name}`} onClick={() => changeQty(item, -1)}><Minus size={12}/></button><span className="takeaway-cart-line-quantity" aria-live="polite">{quantity}</span><button type="button" aria-label={`Add one ${item.name}`} onClick={() => changeQty(item, 1)}><Plus size={12}/></button></div><span className="takeaway-cart-line-subtotal">₹{(Number(item.price || 0) * quantity).toFixed(2)}</span></div>)}
-        </div>}
-        <div className="takeaway-cart-summary-row" style={{ borderTop: "1px solid var(--border-subtle)", marginTop: ".8rem", paddingTop: ".7rem", display: "flex", justifyContent: "space-between" }}><span>Subtotal</span><strong>₹{total.toFixed(2)}</strong></div>
-        <div className="takeaway-cart-tax-row" style={{ marginTop: ".45rem", display: "flex", justifyContent: "space-between", color: "var(--text-muted)" }}><span>GST (5%)</span><span>{String.fromCharCode(8377)}{gstAmount.toFixed(2)}</span></div>
-        <div className="takeaway-cart-grand-total" style={{ marginTop: ".55rem", display: "flex", justifyContent: "space-between", fontSize: "1.1rem" }}><strong>Total</strong><strong style={{ color: "var(--accent-amber-light)" }}>{String.fromCharCode(8377)}{grandTotal.toFixed(2)}</strong></div>
-        <button type="button" disabled={!count || isSubmittingOrder} onClick={handleCheckout} className="takeaway-checkout-button" style={{ width: "100%", marginTop: ".9rem", padding: ".75rem", border: 0, borderRadius: 9, background: count ? "var(--accent-amber)" : "var(--bg-tertiary)", color: count ? "#111" : "var(--text-muted)", fontWeight: 800, cursor: count && !isSubmittingOrder ? "pointer" : "not-allowed", opacity: isSubmittingOrder ? .8 : 1 }}>{isSubmittingOrder && <LoaderCircle className="takeaway-spinner" size={17}/>}Pay &amp; Send to Kitchen</button>
-        {orderNotice && <p role="status" style={{ color: "var(--text-muted)", fontSize: ".85rem", margin: ".45rem 0 0" }}>{orderNotice}</p>}
 
+        <div className="takeaway-order-panel-body">
+          {!count ? (
+            <p className="takeaway-cart-empty">Add menu items to start an order.</p>
+          ) : (
+            <div className="takeaway-cart-items">
+              {Object.values(cart).map(({ item, quantity }) => (
+                <div key={item.id} className="takeaway-cart-line">
+                  <div className="takeaway-cart-line-details">
+                    <strong>{item.name}</strong>
+                    <div style={{ color: "var(--text-muted)", fontSize: ".85rem" }}>₹{Number(item.price || 0).toFixed(2)} each</div>
+                  </div>
+                  <div className="takeaway-cart-line-controls" aria-label={`Quantity for ${item.name}`}>
+                    <button type="button" aria-label={`Remove one ${item.name}`} onClick={() => changeQty(item, -1)}><Minus size={12}/></button>
+                    <span className="takeaway-cart-line-quantity" aria-live="polite">{quantity}</span>
+                    <button type="button" aria-label={`Add one ${item.name}`} onClick={() => changeQty(item, 1)}><Plus size={12}/></button>
+                  </div>
+                  <span className="takeaway-cart-line-subtotal">₹{(Number(item.price || 0) * quantity).toFixed(2)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
 
+        <div className="takeaway-order-panel-footer">
+          <div className="takeaway-cart-summary-row"><span>Subtotal</span><strong>₹{total.toFixed(2)}</strong></div>
+          <div className="takeaway-cart-tax-row"><span>GST (5%)</span><span>{String.fromCharCode(8377)}{gstAmount.toFixed(2)}</span></div>
+          <div className="takeaway-cart-grand-total"><strong>Total</strong><strong style={{ color: "var(--accent-amber-light)" }}>{String.fromCharCode(8377)}{grandTotal.toFixed(2)}</strong></div>
+          <button type="button" disabled={!count || isSubmittingOrder} onClick={handleCheckout} className="takeaway-checkout-button" style={{ width: "100%", border: 0, borderRadius: 9, background: count ? "var(--accent-amber)" : "var(--bg-tertiary)", color: count ? "#111" : "var(--text-muted)", fontWeight: 800, cursor: count && !isSubmittingOrder ? "pointer" : "not-allowed", opacity: isSubmittingOrder ? .8 : 1 }}>{isSubmittingOrder && <LoaderCircle className="takeaway-spinner" size={17}/>}Pay &amp; Send to Kitchen</button>
+          {orderNotice && <p role="status" style={{ color: "var(--text-muted)", fontSize: ".85rem", margin: ".45rem 0 0" }}>{orderNotice}</p>}
+        </div>
       </aside>
-      </div>
-      </>}
+        </div>
+      )}
       {descriptionTooltip && typeof document !== "undefined" && createPortal(
         <div
           id={descriptionTooltipId}
