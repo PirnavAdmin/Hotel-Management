@@ -608,6 +608,9 @@ public static class DbInitializer
                     `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+            EnsureColumnExists(conn, "restaurant_settings", "restaurant_id", "VARCHAR(100) NULL");
+            EnsureColumnExists(conn, "restaurant_settings", "accent_color", "VARCHAR(20) NULL");
+            EnsureColumnExists(conn, "restaurant_settings", "updated_by", "VARCHAR(100) NULL");
             SafeExecuteSql(conn, @"
                 INSERT INTO `restaurant_settings` (
                     `id`, `restaurant_name`, `tagline`, `contact_number`, `address`, `gstin`,
@@ -842,6 +845,11 @@ public static class DbInitializer
             EnsureColumnExists(conn, "menu_items", "is_chefs_special", "TINYINT(1) NOT NULL DEFAULT 0");
             EnsureColumnExists(conn, "menu_items", "is_available", "TINYINT(1) NOT NULL DEFAULT 1");
             EnsureColumnExists(conn, "menu_items", "recipe_json", "LONGTEXT NULL");
+            EnsureColumnExists(conn, "menu_items", "serving_measure", "VARCHAR(50) NULL");
+            EnsureColumnExists(conn, "menu_items", "drink_type", "VARCHAR(30) NULL");
+            EnsureColumnExists(conn, "menu_items", "alcohol_pct", "DECIMAL(5,2) NULL");
+            EnsureColumnExists(conn, "menu_items", "is_bar_item", "TINYINT(1) NOT NULL DEFAULT 0");
+            EnsureColumnExists(conn, "menu_items", "branch_id", "BIGINT NULL");
             EnsureColumnExists(conn, "menu_items", "created_at", "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP");
             EnsureColumnExists(conn, "menu_items", "updated_at", "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP");
             EnsureColumnExists(conn, "menu_items", "deleted_at", "DATETIME NULL");
@@ -901,7 +909,7 @@ public static class DbInitializer
             // order_items ALTER TABLE
             EnsureColumnExists(conn, "order_items", "is_active", "TINYINT(1) NOT NULL DEFAULT 1");
             EnsureColumnExists(conn, "order_items", "is_deleted", "TINYINT(1) NOT NULL DEFAULT 0");
-            EnsureColumnExists(conn, "order_items", "kot_id", "BIGINT NOT NULL DEFAULT 1");
+            EnsureColumnExists(conn, "order_items", "kot_id", "BIGINT NULL DEFAULT NULL");
             EnsureColumnExists(conn, "order_items", "menu_item_id", "BIGINT NOT NULL DEFAULT 1");
             EnsureColumnExists(conn, "order_items", "item_name", "VARCHAR(150) NOT NULL DEFAULT ''");
             EnsureColumnExists(conn, "order_items", "unit_price", "DECIMAL(18,2) NOT NULL DEFAULT 0.00");
@@ -1225,7 +1233,7 @@ public static class DbInitializer
             CREATE TABLE IF NOT EXISTS `order_items` (
                 `order_item_id` BIGINT NOT NULL AUTO_INCREMENT,
                 `order_id` BIGINT NOT NULL,
-                `kot_id` BIGINT NOT NULL DEFAULT 1,
+                `kot_id` BIGINT NULL DEFAULT NULL,
                 `menu_item_id` BIGINT NOT NULL DEFAULT 1,
                 `variant_id` BIGINT NULL,
                 `item_name` VARCHAR(150) NOT NULL,
@@ -2308,9 +2316,12 @@ public static class DbInitializer
         EnsureColumnExists(conn, "order_items", "created_by", "BIGINT NULL");
         EnsureColumnExists(conn, "order_items", "updated_by", "BIGINT NULL");
 
-        // 5. Ensure legacy column modifications (e.g. item_id can be NULL so inserts without item_id won't throw 1364)
+        // 5. Ensure legacy column modifications (nullable item_id/kot_id/bot_id so SelfService/pending inserts won't throw 1048/1364)
         SafeExecuteSql(conn, "ALTER TABLE `order_items` MODIFY COLUMN `item_id` BIGINT NULL DEFAULT NULL;");
+        SafeExecuteSql(conn, "ALTER TABLE `order_items` MODIFY COLUMN `kot_id` BIGINT UNSIGNED NULL DEFAULT NULL;");
         SafeExecuteSql(conn, "ALTER TABLE `order_items` MODIFY COLUMN `kot_id` BIGINT NULL DEFAULT NULL;");
+        SafeExecuteSql(conn, "ALTER TABLE `order_items` MODIFY COLUMN `bot_id` BIGINT UNSIGNED NULL DEFAULT NULL;");
+        SafeExecuteSql(conn, "ALTER TABLE `order_items` MODIFY COLUMN `bot_id` BIGINT NULL DEFAULT NULL;");
         SafeExecuteSql(conn, "ALTER TABLE `order_items` MODIFY COLUMN `item_status` VARCHAR(50) NOT NULL DEFAULT 'Queued';");
 
         // 6. Drop legacy FK constraints that locked order_items to old orders table instead of restaurant_orders
