@@ -253,6 +253,7 @@ export async function apiSettleOrder(orderId, settlementData = {}) {
     method: "POST",
     body: JSON.stringify({
       discountPercent: Number(settlementData.discountPercent ?? 0) || 0,
+      discountAmount: Number(settlementData.discountAmount ?? 0) || 0,
       serviceChargeEnabled: settlementData.serviceChargeEnabled !== false,
       tipAmount: Number(settlementData.tipAmount ?? 0) || 0,
       paymentMethod: settlementData.paymentMethod || "Cash",
@@ -267,6 +268,7 @@ export async function apiSettleTakeawayOrder(orderId, settlementData = {}) {
     remoteOnly: true,
     body: JSON.stringify({
       discountPercent: Number(settlementData.discountPercent ?? 0) || 0,
+      discountAmount: Number(settlementData.discountAmount ?? 0) || 0,
       serviceChargeEnabled: settlementData.serviceChargeEnabled !== false,
       tipAmount: Number(settlementData.tipAmount ?? 0) || 0,
       paymentMethod: settlementData.paymentMethod || "Cash",
@@ -282,10 +284,13 @@ export async function apiUpdateOrderGuests(orderId, guests) {
   });
 }
 
-export async function apiUpdateOrderDiscount(orderId, discountPercent) {
+export async function apiUpdateOrderDiscount(orderId, discountPercent, discountAmount = 0) {
   return await apiClient(`/api/v1/orders/${orderId}/discount`, {
     method: "PATCH",
-    body: JSON.stringify({ discountPercent: Number(discountPercent) }),
+    body: JSON.stringify({
+      discountPercent: Number(discountPercent) || 0,
+      discountAmount: Number(discountAmount) || 0,
+    }),
   });
 }
 

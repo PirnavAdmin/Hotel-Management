@@ -21,8 +21,8 @@ const SettlementModal = lazy(() => import("./user/SettlementModal").then((m) => 
 const TransferTableModal = lazy(() => import("./user/TransferTableModal").then((m) => ({ default: m.TransferTableModal })));
 const PastOrdersModal = lazy(() => import("./user/PastOrdersModal").then((m) => ({ default: m.PastOrdersModal })));
 const KOTModal = lazy(() => import("./kot/KOTModal").then((m) => ({ default: m.KOTModal })));
+const TableView = lazy(() => import("./user/TableView").then((m) => ({ default: m.TableView })));
 // Immediate POS Floor & Auth shell
-import { TableView } from "./user/TableView";
 import { Header } from "./common/Header";
 import { LoginPage } from "./common/LoginPage";
 import { ErrorBoundary } from "./common/ErrorBoundary";
@@ -103,7 +103,7 @@ import {
 } from "./api/inventoryApi";
 import { apiCreateSalaryPayment, apiGetSalaryPayments } from "./api/salaryPaymentApi";
 import { apiGetRestaurantSettings } from "./api/settingsApi";
-import { API_SYNC_BASE } from "./api/apiConfig";
+import { API_SYNC_BASE, apiClient } from "./api/apiConfig";
 import { getRealtimeConnectionStatus, subscribeToSseMessages, subscribeToRealtimeEvents } from "./realtime/realtimeService";
 import { dedupeOrders, mergeSettledOrders } from "./utils/orderDedupe";
 import { compareTablesNaturally } from "./utils/tableSortHelper";
@@ -283,16 +283,9 @@ const mergeInventoryPurchases = (current, incoming) => {
   return Array.from(rows.values());
 };
 
-let inFlightNetworkStateRequest = null;
 const requestSharedNetworkState = () => {
-  if (!inFlightNetworkStateRequest) {
-    inFlightNetworkStateRequest = fetch(`${API_SYNC_BASE}/api/state`, {
-    })
-      .then((response) => response.ok ? response.json() : null)
-      .catch(() => null)
-      .finally(() => { inFlightNetworkStateRequest = null; });
-  }
-  return inFlightNetworkStateRequest;
+  return apiClient("/api/state", { baseUrl: API_SYNC_BASE })
+    .then((response) => response?.success ? response.data : null);
 };
 
 
@@ -2961,7 +2954,9 @@ export function App() {
         let newItems;
 
         const specifiedQty =
-          typeof menuItem.quantity === "number" ? menuItem.quantity : null;
+          typeof menuItem.quantity === "number"
+            ? Math.max(0, Math.min(999, Math.floor(menuItem.quantity)))
+            : null;
         const specifiedNotes =
           typeof menuItem.notes === "string" ? menuItem.notes : null;
 
@@ -2976,8 +2971,10 @@ export function App() {
                   category: item.category || menuItem.category || "",
                   isBarItem: Boolean(item.isBarItem || item.isBarDrink || menuItem.isBarItem || menuItem.isBarDrink),
                   isBarDrink: Boolean(item.isBarDrink || item.isBarItem || menuItem.isBarDrink || menuItem.isBarItem),
-                  quantity:
-                    specifiedQty !== null ? specifiedQty : item.quantity + 1,
+                  quantity: Math.min(
+                    999,
+                    specifiedQty !== null ? specifiedQty : Math.max(1, Math.floor(Number(item.quantity) || 0)) + 1,
+                  ),
                   notes: specifiedNotes !== null ? specifiedNotes : item.notes,
                   kotStatus: item.kotStatus === "ready" ? "new" : (item.kotStatus || "new"),
                   kotSent: item.kotStatus === "ready" ? false : Boolean(item.kotSent),
@@ -3014,6 +3011,7 @@ export function App() {
           kotSent: newItems.length > 0 && newItems.every((i) => i.kotSent),
           items: newItems,
           status: t.status === "vacant" ? "occupied" : t.status,
+          guests: newItems.length > 0 ? Math.max(1, Number(t.guests) || Number(t.occupiedChairs) || 1) : 0,
           orderTime:
             t.orderTime ||
             new Date().toLocaleTimeString([], {
@@ -3050,15 +3048,16 @@ export function App() {
 
   // Update Item Quantity
   const handleUpdateItemQuantity = (tableId, itemId, newQty) => {
+    const safeNewQty = Math.min(999, Math.floor(Number(newQty) || 0));
     if (String(tableId) === "takeaway") {
       setTakeawayOrder((prev) => {
         const currentItems = Array.isArray(prev.items) ? prev.items : [];
         let newItems;
-        if (newQty <= 0) {
+        if (safeNewQty <= 0) {
           newItems = currentItems.filter((i) => !isSameMenuItem(i, { id: itemId, menuItemId: itemId }));
         } else {
           newItems = currentItems.map((i) =>
-            isSameMenuItem(i, { id: itemId, menuItemId: itemId }) ? { ...i, quantity: newQty } : i
+            isSameMenuItem(i, { id: itemId, menuItemId: itemId }) ? { ...i, quantity: safeNewQty } : i
           );
         }
         return { ...prev, items: newItems, status: newItems.length > 0 ? "occupied" : "vacant" };
@@ -3072,11 +3071,11 @@ export function App() {
 
         const currentItems = Array.isArray(t.items) ? t.items : [];
         let newItems;
-        if (newQty <= 0) {
+        if (safeNewQty <= 0) {
           newItems = currentItems.filter((i) => !isSameMenuItem(i, { id: itemId, menuItemId: itemId }));
         } else {
           newItems = currentItems.map((i) =>
-            isSameMenuItem(i, { id: itemId, menuItemId: itemId }) ? { ...i, quantity: newQty } : i,
+            isSameMenuItem(i, { id: itemId, menuItemId: itemId }) ? { ...i, quantity: safeNewQty } : i,
           );
         }
 
@@ -3267,20 +3266,31 @@ export function App() {
 
   // Update Discount (supports both manual INR amount and legacy percent)
   const handleUpdateDiscount = (tableId, discount, isAmount = false) => {
+    let targetOrderId = null;
+    let nextDiscountPercent = 0;
+    let nextDiscountAmount = 0;
     setTables((prevTables) =>
       prevTables.map((t) => {
         if (t.id !== tableId) return t;
+        targetOrderId = t.backendOrderId ?? t.activeOrderId ?? null;
         if (typeof discount === "object" && discount !== null) {
+          nextDiscountPercent = Number(discount.discountPercent ?? t.discountPercent ?? 0) || 0;
+          nextDiscountAmount = Number(discount.discountAmount ?? t.discountAmount ?? 0) || 0;
           return { ...t, ...discount };
         }
         if (isAmount) {
-          const discountAmount = Math.max(0, Number(discount) || 0);
-          return { ...t, discountAmount, discountPercent: 0 };
+          nextDiscountAmount = Math.max(0, Number(discount) || 0);
+          nextDiscountPercent = 0;
+          return { ...t, discountAmount: nextDiscountAmount, discountPercent: 0 };
         }
-        const discountPercent = Math.max(0, Number(discount) || 0);
-        return { ...t, discountPercent, discountAmount: 0 };
+        nextDiscountPercent = Math.max(0, Math.min(100, Number(discount) || 0));
+        nextDiscountAmount = 0;
+        return { ...t, discountPercent: nextDiscountPercent, discountAmount: 0 };
       }),
     );
+    if (targetOrderId) {
+      apiUpdateOrderDiscount(targetOrderId, nextDiscountPercent, nextDiscountAmount).catch(() => {});
+    }
   };
 
   // Toggle Service Charge
@@ -3386,7 +3396,7 @@ export function App() {
         const backendTableId = tbl?.backendTableId ?? tbl?.tableId ?? tableId;
         const orderResult = await apiGetOrderForTable(backendTableId);
         let orderData = orderResult?.data && Object.prototype.hasOwnProperty.call(orderResult.data, "data") ? orderResult.data.data : orderResult?.data;
-        let backendOrderId = Number(orderData?.id ?? orderData?.Id ?? tbl?.backendOrderId ?? tbl?.activeOrderId) || null;
+        let backendOrderId = Number(orderData?.id ?? orderData?.Id ?? orderData?.orderId ?? orderData?.OrderId ?? tbl?.backendOrderId ?? tbl?.activeOrderId) || null;
         let newItems = unsentItems.filter((item) => !item.kotPendingServer);
         if (!newItems.length && !backendOrderId) newItems = unsentItems;
 
@@ -3407,7 +3417,7 @@ export function App() {
               id: Number(item.menuItemId ?? item.backendId ?? item.id) || undefined,
               name: item.name || item.dishName || "Order Item",
               price: Number(item.price ?? item.unitPrice ?? 0) || 0,
-              quantity: Number(item.quantity ?? item.qty ?? 1) || 1,
+              quantity: Math.max(1, Math.min(999, Math.floor(Number(item.quantity ?? item.qty ?? 1) || 1))),
               notes: item.notes || "",
             })),
           });
@@ -3416,7 +3426,9 @@ export function App() {
           }
           if (createResult?.success) {
             orderData = createResult.data?.data ?? createResult.data ?? orderData;
-            backendOrderId = Number(orderData?.id ?? orderData?.Id ?? backendOrderId) || null;
+            backendOrderId = Number(
+              createResult.data?.orderId ?? orderData?.id ?? orderData?.Id ?? orderData?.orderId ?? orderData?.OrderId ?? backendOrderId,
+            ) || null;
           }
         }
         if (backendOrderId) {
@@ -3574,26 +3586,23 @@ export function App() {
         let finalCookingStartedAt = t.cookingStartedAt;
 
         if (status === "cooking" && !finalCookingStartedAt) {
-          finalCookingStartedAt = new Date().toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-            hour12: true,
-          });
+          finalCookingStartedAt = new Date().toISOString();
         }
 
         if (allReady) {
-          if (!finalDuration && t.orderTime) {
-            finalDuration = formatElapsedTimer(parseTimeToSeconds(t.orderTime));
-          }
+          const nowIso = new Date().toISOString();
           if (!finalCompletedAt) {
-            finalCompletedAt = new Date().toLocaleTimeString([], {
-              hour: "2-digit",
-              minute: "2-digit",
-              hour12: true,
-            });
+            finalCompletedAt = nowIso;
           }
           if (!finalCookingStartedAt) {
-            finalCookingStartedAt = t.orderTime || finalCompletedAt;
+            finalCookingStartedAt = t.orderTimestamp
+              ? new Date(t.orderTimestamp).toISOString()
+              : (t.orderTime || finalCompletedAt);
+          }
+          if (!finalDuration) {
+            const startReference = finalCookingStartedAt || t.orderTime || (t.orderTimestamp ? new Date(t.orderTimestamp).toISOString() : null);
+            const elapsedSec = startReference ? parseTimeToSeconds(startReference, finalCompletedAt) : 0;
+            finalDuration = formatElapsedTimer(elapsedSec);
           }
         } else {
           // Table is not fully ready (e.g. some items cooking or received)
@@ -4042,6 +4051,7 @@ export function App() {
           paymentMethod: enrichedSettlement.paymentMethod,
           idempotencyKey: takeawayIdempotencyKey,
           discountPercent: Number(settlementData.discountPercent) || 0,
+          discountAmount: Number(settlementData.discountAmount) || 0,
           serviceChargeEnabled: false,
           tipAmount: Number(settlementData.tipAmount) || 0,
           items: billableItems.map((item) => ({
@@ -4060,7 +4070,9 @@ export function App() {
           );
         }
         const backendOrder = createResult.data?.data ?? createResult.data;
-        const returnedId = Number(backendOrder?.id ?? backendOrder?.Id) || null;
+        const returnedId = Number(
+          createResult.data?.orderId ?? backendOrder?.id ?? backendOrder?.Id ?? backendOrder?.orderId ?? backendOrder?.OrderId,
+        ) || null;
         if (!returnedId) {
           throw new Error(
             "The server did not return an order ID. Your cart has been preserved; please retry."
@@ -4205,6 +4217,7 @@ export function App() {
               customerName: enrichedSettlement.customerName || undefined,
               customerPhone: enrichedSettlement.customerPhone || undefined,
               discountPercent: Number(settlementData.discountPercent ?? 0) || 0,
+              discountAmount: Number(settlementData.discountAmount ?? 0) || 0,
               serviceChargeEnabled: Number(settlementData.serviceChargeAmount ?? 0) > 0,
               tipAmount: Number(settlementData.tipAmount ?? 0) || 0,
               status: "Active",
@@ -4234,6 +4247,7 @@ export function App() {
 
         const settlementResult = await apiSettleOrder(backendOrderId, {
             discountPercent: settlementData.discountPercent,
+            discountAmount: settlementData.discountAmount,
             serviceChargeEnabled: Number(settlementData.serviceChargeAmount ?? 0) > 0,
             tipAmount: settlementData.tipAmount,
             paymentMethod: enrichedSettlement.paymentMethod,
@@ -5301,7 +5315,9 @@ export function App() {
     showToast("POS setup reset. Salary and inventory purchase history was retained.");
   };
 
-  if (authRestorePending) {
+  // Public pages do not depend on staff-session restoration. Keep them
+  // interactive while a saved session is checked in the background.
+  if (authRestorePending && !isPublicSaasRoute) {
     const hotelName = restaurantSettings?.restaurantName?.trim() && !/bhanu|avsr/i.test(restaurantSettings.restaurantName) ? restaurantSettings.restaurantName.trim() : "The Rustic Spin";
     const hotelLogo = restaurantSettings?.logo || "";
     const hotelTagline = restaurantSettings?.tagline?.trim() || "";
@@ -5655,17 +5671,19 @@ export function App() {
             <>
               {activeView === "tables" && (
                 <div style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column", width: "100%" }}>
-                  <TableView
-                    tables={tables}
-                    loading={sharedRecordLoad.tables === "loading"}
-                    loadError={sharedRecordLoad.tableError}
-                    onSelectTable={handleSelectTable}
-                    onUpdateTable={handleUpdateTable}
-                    tableLocks={tableLocks}
-                    currentSession={posSession}
-                    currentTheme={theme}
-                    onChangeTheme={setTheme}
-                  />
+                  <Suspense fallback={<div style={{ padding: "1.5rem" }}><SkeletonTable rows={6} columns={5} /></div>}>
+                    <TableView
+                      tables={tables}
+                      loading={sharedRecordLoad.tables === "loading"}
+                      loadError={sharedRecordLoad.tableError}
+                      onSelectTable={handleSelectTable}
+                      onUpdateTable={handleUpdateTable}
+                      tableLocks={tableLocks}
+                      currentSession={posSession}
+                      currentTheme={theme}
+                      onChangeTheme={setTheme}
+                    />
+                  </Suspense>
                 </div>
               )}
               {activeView === "takeaway" && (

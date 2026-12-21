@@ -41,6 +41,7 @@ public class CreateOrderRequest
 
     public string? PaymentMethod { get; set; }
     public decimal DiscountPercent { get; set; } = 0;
+    public decimal? DiscountAmount { get; set; }
     public bool ServiceChargeEnabled { get; set; } = true;
     public decimal TipAmount { get; set; } = 0;
     public string? Status { get; set; }
@@ -104,6 +105,8 @@ public class SettleOrderRequest
 {
     public decimal DiscountPercent { get; set; }
 
+    public decimal? DiscountAmount { get; set; }
+
     public bool ServiceChargeEnabled { get; set; }
 
     public decimal TipAmount { get; set; }
@@ -117,6 +120,8 @@ public class SettleOrderRequest
 public class OrderDto
 {
     public long Id { get; set; }
+
+    public long OrderId => Id;
 
     public string OrderType { get; set; } = "DineIn";
 

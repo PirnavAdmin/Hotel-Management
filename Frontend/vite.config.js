@@ -2298,7 +2298,7 @@ export default defineConfig(({ mode }) => {
   const rawApiBase = env.VITE_API_BASE_URL ?? process.env.VITE_API_BASE_URL ?? env.VITE_API_BASE_UR ?? process.env.VITE_API_BASE_UR ?? "";
   const apiBase = String(rawApiBase).trim().replace(/^["']|["']$/g, "").trim().replace(/\/$/, "");
 
-  const backendTarget = apiBase || "http://localhost:5018";
+  const backendTarget = apiBase;
 
   return {
     envDir: FRONTEND_ROOT,

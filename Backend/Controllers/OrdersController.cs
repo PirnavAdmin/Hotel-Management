@@ -440,6 +440,7 @@ public class OrdersController : ControllerBase
                 takeawayOrder.FulfillmentStatus = "New";
                 takeawayOrder.PaymentMethod = request.PaymentMethod ?? "Cash";
                 takeawayOrder.DiscountPercent = request.DiscountPercent;
+                takeawayOrder.DiscountAmount = request.DiscountPercent > 0 ? 0m : Math.Max(0m, request.DiscountAmount ?? 0m);
                 takeawayOrder.TipAmount = request.TipAmount;
                 takeawayOrder.ServiceChargePercent = request.ServiceChargeEnabled ? 5m : 0m;
                 takeawayOrder.SettledAt = DateTime.UtcNow;
@@ -799,6 +800,7 @@ public class OrdersController : ControllerBase
             order.PaymentMethod = request.PaymentMethod ?? "Cash";
             order.InvoiceNo = request.InvoiceNumber;
             order.DiscountPercent = request.DiscountPercent;
+            order.DiscountAmount = request.DiscountPercent > 0 ? 0m : Math.Max(0m, request.DiscountAmount ?? 0m);
             order.TipAmount = request.TipAmount;
             order.ServiceChargePercent = request.ServiceChargeEnabled ? 5m : 0m;
             order.SettledAt = DateTime.UtcNow;
@@ -2643,7 +2645,7 @@ public class OrdersController : ControllerBase
             try
             {
                 var rawSql = "INSERT INTO kitchen_orders (kot_number, order_id, branch_id, batch_number, status, priority, special_notes, created_at) " +
-                             "VALUES ({0}, {1}, 1, {2}, 'queued', 'normal', {3}, NOW()) " +
+                             "VALUES ({0}, {1}, 1, {2}, 'queued', 'normal', {3}, UTC_TIMESTAMP()) " +
                              "ON DUPLICATE KEY UPDATE status = 'queued'";
                 var note = $"Table: {order.TableName ?? ("Table " + order.TableId)} ({order.Section ?? "Main Hall"})";
                 await _context.Database.ExecuteSqlRawAsync(rawSql, kot.KotNumber, order.Id, nextBatch, note);
@@ -3024,6 +3026,10 @@ public class OrdersController : ControllerBase
         {
             order.DiscountPercent =
                 request.DiscountPercent;
+            order.DiscountAmount =
+                request.DiscountPercent > 0
+                    ? 0m
+                    : Math.Max(0m, request.DiscountAmount ?? 0m);
 
             order.TipAmount =
                 request.TipAmount;
@@ -3500,9 +3506,20 @@ public class OrdersController : ControllerBase
 
         order.Subtotal = activeItems.Sum(i => i.Price * i.Quantity);
 
-        order.DiscountAmount =
-            order.Subtotal *
-            (order.DiscountPercent / 100m);
+        if (order.DiscountPercent > 0)
+        {
+            order.DiscountAmount = Math.Round(
+                order.Subtotal * (order.DiscountPercent / 100m),
+                2);
+        }
+        else if (order.DiscountAmount > 0)
+        {
+            order.DiscountAmount = Math.Min(order.Subtotal, Math.Round(order.DiscountAmount, 2));
+        }
+        else
+        {
+            order.DiscountAmount = 0m;
+        }
 
         var netSubtotal =
             order.Subtotal -
@@ -3721,6 +3738,11 @@ public class OrdersController : ControllerBase
             return BadRequest(new { success = false, message = "Discount percentage must be between 0 and 100." });
         }
 
+        if (request.DiscountAmount.HasValue && request.DiscountAmount.Value < 0)
+        {
+            return BadRequest(new { success = false, message = "Discount amount cannot be negative." });
+        }
+
         var order = await _context.Orders.Include(o => o.Items).FirstOrDefaultAsync(o => o.Id == id && !o.IsDeleted);
         if (order == null)
         {
@@ -3733,6 +3755,7 @@ public class OrdersController : ControllerBase
         }
 
         order.DiscountPercent = request.DiscountPercent;
+        order.DiscountAmount = request.DiscountPercent > 0 ? 0m : Math.Max(0m, request.DiscountAmount ?? 0m);
         RecalculateTotals(order);
         order.UpdatedAt = DateTime.UtcNow;
 

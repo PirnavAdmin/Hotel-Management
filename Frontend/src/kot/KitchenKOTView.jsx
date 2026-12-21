@@ -617,6 +617,7 @@ export function KitchenKOTView({
         name: table.name || table.tableName || `Spin - ${tableNorm || table.id}`,
         section: table.section || "Main Hall",
         server: table.server || table.serverName || "Server",
+        guests: Number(table.guests ?? table.occupiedChairs ?? 0) || (activeStationItems.length > 0 ? 1 : 0),
         orderTime,
         priority: table.priority || "normal",
         uniqueKey: `table-${tableNorm || table.id}`,
@@ -821,6 +822,7 @@ export function KitchenKOTView({
       name: displayName,
       section: isSelfService ? "Self Service" : isTakeaway ? "Takeaway" : (ticket.section || ticket.sectionArea || "Main Hall"),
       server: ticket.serverName || (isSelfService ? "Self Service Kiosk" : isTakeaway ? "Takeaway Counter" : "Server"),
+      guests: Number(ticket.guests ?? ticket.Guests ?? localTable?.guests ?? 0) || (isTakeaway || isSelfService ? 1 : 0),
       customerName: ticket.customerName || ticket.CustomerName || "",
       customerPhone: ticket.customerPhone || ticket.CustomerPhone || "",
       orderTime: orderTime || new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
@@ -1133,11 +1135,7 @@ export function KitchenKOTView({
     const isSelfService = String(ticket.orderType).toLowerCase() === "selfservice" || String(ticketKey).startsWith("selfservice-");
     const targetItem = itemId && ticket.items.find((item) => String(item.id) === String(itemId) || String(item.menuItemId) === String(itemId));
 
-    const nowTimeStr = new Date().toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: true,
-    });
+    const nowTimeStr = new Date().toISOString();
 
     // 1. Immediately update selectedDetailTicket in modal state for real-time responsiveness
     setSelectedDetailTicket((prev) => {
@@ -1236,18 +1234,12 @@ export function KitchenKOTView({
     sounds.playBell();
     const currentTable = findKitchenTicket(ticketKey, fallbackTicket) || fallbackTicket || activeModalTicket || selectedDetailTicket;
     if (!currentTable) return;
-    const nowTimeStr = new Date().toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: true,
-    });
+    const nowTimeStr = new Date().toISOString();
 
     let durationStr = null;
     const startTime = currentTable?.cookingStartedAt || currentTable?.orderTime;
     if (currentTable && startTime) {
-      const elapsedSec = currentTable.cookingStartedAt
-        ? parseTimeToSeconds(currentTable.cookingStartedAt, nowTimeStr)
-        : parseTimeToSeconds(startTime);
+      const elapsedSec = parseTimeToSeconds(startTime, nowTimeStr);
       durationStr = formatElapsedTimer(elapsedSec);
     }
 
@@ -2805,8 +2797,8 @@ export function KitchenKOTView({
         {activePrintTable && (
           <KOTModal
             table={activePrintTable}
-            restaurantName={restaurantName}
-            restaurantLogo={restaurantLogo}
+            restaurantName={effectiveRestaurantName}
+            restaurantLogo={effectiveLogo}
             onClose={() => setActivePrintTable(null)}
           />
         )}
@@ -3127,7 +3119,7 @@ export function KitchenKOTView({
                         style={{
                           display: "grid",
                           gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-                          gap: "0.75rem",
+                          gap: "0.55rem",
                         }}
                       >
                         {/* Received */}
@@ -3136,7 +3128,7 @@ export function KitchenKOTView({
                             background: "color-mix(in srgb, var(--accent-amber) 12%, transparent)",
                             border: "1.5px solid color-mix(in srgb, var(--accent-amber) 45%, transparent)",
                             borderRadius: "10px",
-                            padding: "0.75rem 0.5rem",
+                            padding: "0.65rem 0.35rem",
                             textAlign: "center",
                             minWidth: 0,
                           }}
@@ -3146,19 +3138,20 @@ export function KitchenKOTView({
                               display: "flex",
                               alignItems: "center",
                               justifyContent: "center",
-                              gap: "4px",
+                              gap: "3px",
                               color: isLightTheme ? "#92400e" : "var(--accent-amber-light)",
-                              fontSize: "0.72rem",
+                              fontSize: "0.68rem",
                               fontWeight: 800,
-                              letterSpacing: "0.04em",
+                              letterSpacing: "0.02em",
+                              whiteSpace: "nowrap",
                             }}
                           >
-                            <Clock size={12} />
+                            <Clock size={11} style={{ flexShrink: 0 }} />
                             <span>RECEIVED</span>
                           </div>
                           <div
                             style={{
-                              fontSize: "1rem",
+                              fontSize: "0.94rem",
                               fontWeight: 900,
                               color: cardPrimaryText,
                               fontFamily: "monospace",
@@ -3197,7 +3190,7 @@ export function KitchenKOTView({
                                 ? "1.5px solid rgba(255, 123, 0, 0.45)"
                                 : "1px solid rgba(var(--surface-rgb),0.12)",
                             borderRadius: "10px",
-                            padding: "0.75rem 0.5rem",
+                            padding: "0.65rem 0.35rem",
                             textAlign: "center",
                             minWidth: 0,
                           }}
@@ -3207,24 +3200,25 @@ export function KitchenKOTView({
                               display: "flex",
                               alignItems: "center",
                               justifyContent: "center",
-                              gap: "4px",
+                              gap: "3px",
                               color:
                                 isCooking || allServed
                                 ? isLightTheme
                                   ? "var(--accent-amber)"
                                   : "#fb923c"
                                 : "var(--text-muted)",
-                              fontSize: "0.72rem",
+                              fontSize: "0.68rem",
                               fontWeight: 800,
-                              letterSpacing: "0.04em",
+                              letterSpacing: "0.02em",
+                              whiteSpace: "nowrap",
                             }}
                           >
-                            <Flame size={12} />
+                            <Flame size={11} style={{ flexShrink: 0 }} />
                             <span>COOKING</span>
                           </div>
                           <div
                             style={{
-                              fontSize: "1rem",
+                              fontSize: "0.94rem",
                               fontWeight: 900,
                               color:
                                 isCooking ||
@@ -3280,7 +3274,7 @@ export function KitchenKOTView({
                                 ? "1.5px solid rgba(16, 185, 129, 0.5)"
                                 : "1px solid rgba(var(--surface-rgb),0.12)",
                             borderRadius: "10px",
-                            padding: "0.75rem 0.5rem",
+                            padding: "0.65rem 0.35rem",
                             textAlign: "center",
                             minWidth: 0,
                           }}
@@ -3290,24 +3284,25 @@ export function KitchenKOTView({
                               display: "flex",
                               alignItems: "center",
                               justifyContent: "center",
-                              gap: "4px",
+                              gap: "3px",
                               color:
                                 allServed
                                 ? isLightTheme
                                   ? "#047857"
                                   : "#34d399"
                                 : "var(--text-muted)",
-                              fontSize: "0.72rem",
+                              fontSize: "0.68rem",
                               fontWeight: 800,
-                              letterSpacing: "0.04em",
+                              letterSpacing: "0.02em",
+                              whiteSpace: "nowrap",
                             }}
                           >
-                            <CheckCircle2 size={12} />
+                            <CheckCircle2 size={11} style={{ flexShrink: 0 }} />
                             <span>COMPLETED</span>
                           </div>
                           <div
                             style={{
-                              fontSize: "1rem",
+                              fontSize: "0.94rem",
                               fontWeight: 900,
                               color:
                                 allServed

@@ -68,7 +68,7 @@ export function MenuItemCard({
       <div className="pos-menu-card-content">
         <div className="pos-menu-card-information">
           <div className="pos-menu-card-title-row">
-            <h4 className="pos-menu-card-title">{item?.name}</h4>
+            <h4 className="pos-menu-card-title" title={item?.name || ""}>{item?.name}</h4>
             {Number(item?.spiceLevel) > 0 && (
               <span className="pos-menu-card-spice" title={`Spicy Level: ${item.spiceLevel}`}>
                 {[...Array(Math.min(5, Number(item.spiceLevel)))].map((_, index) => (
@@ -77,7 +77,11 @@ export function MenuItemCard({
               </span>
             )}
           </div>
-          <p className="pos-menu-card-description" {...descriptionProps}>
+          <p
+            className="pos-menu-card-description"
+            title={item?.description || undefined}
+            {...descriptionProps}
+          >
             {item?.description || " "}
           </p>
         </div>

@@ -3,10 +3,12 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Data.Common;
 using System.IdentityModel.Tokens.Jwt;
+using System.Linq;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using HMS.Data;
 using HMS.DTOs;
@@ -74,10 +76,57 @@ public class AuthService
                 return new RegisterResponseDto { Success = false, Message = "Password and confirm password do not match." };
             }
 
-            var fullName = !string.IsNullOrWhiteSpace(request.FullName) ? request.FullName.Trim() : request.UserName.Trim();
+            var rawFullName = request.FullName?.Trim() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(rawFullName))
+            {
+                return new RegisterResponseDto { Success = false, Message = "Full name is required." };
+            }
+            if (Regex.IsMatch(rawFullName, @"\d"))
+            {
+                return new RegisterResponseDto { Success = false, Message = "Full name cannot contain numeric digits." };
+            }
+            var alphaOnly = Regex.Replace(rawFullName, @"[^a-zA-Z]", "");
+            if (!Regex.IsMatch(rawFullName, @"^[a-zA-Z\s'\-.]{2,100}$") || alphaOnly.Length < 2 || alphaOnly.ToLowerInvariant().Distinct().Count() < 2 || Regex.IsMatch(alphaOnly, @"(.)\1{3,}", RegexOptions.IgnoreCase))
+            {
+                return new RegisterResponseDto { Success = false, Message = "Please enter a valid full name (no repeated single characters)." };
+            }
+
             var username = request.UserName.Trim();
-            var email = request.Email.Trim().ToLower();
-            if (email.EndsWith(".")) email += "com";
+            if (username.Length < 3 || username.Length > 20 || Regex.IsMatch(username, @"\s") || !Regex.IsMatch(username, @"^[a-zA-Z0-9][a-zA-Z0-9._]{1,18}[a-zA-Z0-9]$") || !Regex.IsMatch(username, @"[a-zA-Z]"))
+            {
+                return new RegisterResponseDto { Success = false, Message = "Username must be 3-20 alphanumeric characters (may include . or _) and contain at least one letter." };
+            }
+
+            var rawPhone = request.Phone?.Trim() ?? string.Empty;
+            var phoneDigits = Regex.Replace(rawPhone, @"\D", "");
+            if (string.IsNullOrEmpty(phoneDigits))
+            {
+                return new RegisterResponseDto { Success = false, Message = "Mobile number is required." };
+            }
+            if (phoneDigits.Length == 12 && phoneDigits.StartsWith("91"))
+            {
+                phoneDigits = phoneDigits.Substring(2);
+            }
+            bool validPhone = phoneDigits.Length == 10
+                ? Regex.IsMatch(phoneDigits, @"^[6-9]\d{9}$") && phoneDigits.Distinct().Count() >= 2
+                : (!rawPhone.Contains("+91") && phoneDigits.Length >= 8 && phoneDigits.Length <= 15 && !phoneDigits.StartsWith("0") && phoneDigits.Distinct().Count() >= 2);
+            if (!validPhone)
+            {
+                return new RegisterResponseDto { Success = false, Message = "Please enter a valid mobile number (e.g. 10-digit Indian mobile starting with 6-9)." };
+            }
+
+            var fullName = rawFullName;
+            var email = request.Email.Trim().ToLowerInvariant();
+            if (email.Contains("..") || !Regex.IsMatch(email, @"^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$"))
+            {
+                return new RegisterResponseDto { Success = false, Message = "Please enter a valid email address." };
+            }
+
+            var pwd = request.Password;
+            if (string.IsNullOrWhiteSpace(pwd) || pwd.Length < 8 || !Regex.IsMatch(pwd, @"[A-Z]") || !Regex.IsMatch(pwd, @"[a-z]") || !Regex.IsMatch(pwd, @"\d") || !Regex.IsMatch(pwd, @"[^a-zA-Z0-9\s]"))
+            {
+                return new RegisterResponseDto { Success = false, Message = "Password must be at least 8 characters and include uppercase, lowercase, a digit, and a special character." };
+            }
 
             int usernameCount = 0;
             try
