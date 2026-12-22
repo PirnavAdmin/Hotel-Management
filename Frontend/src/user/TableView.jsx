@@ -1553,10 +1553,10 @@ export function TableView({
       <div
         style={{
           display: "flex",
-          gap: "0.6rem",
+          gap: "0.5rem",
           overflowX: "auto",
-          paddingBottom: "0.75rem",
-          marginBottom: "1.25rem",
+          paddingBottom: "0.35rem",
+          marginBottom: "0.65rem",
         }}
       >
         {sections.map((sec) => {
@@ -1700,8 +1700,9 @@ export function TableView({
           style={{
             display: "grid",
             gridTemplateColumns: "repeat(auto-fill, minmax(215px, 1fr))",
-            gap: "0.85rem",
-            paddingBottom: "3rem",
+            gap: "0.65rem",
+            alignItems: "start",
+            paddingBottom: "1.5rem",
           }}
         >
           {filteredTables.map((table) => {
@@ -1782,8 +1783,7 @@ export function TableView({
                   background: "var(--bg-secondary)",
                   borderRadius: "var(--radius-md)",
                   border: isLockedByOther ? "1.5px solid var(--accent-amber)" : `1.5px solid ${cardBorderColor}`,
-                  padding: "0.8rem 0.9rem",
-                  minHeight: "235px",
+                  padding: "0.65rem 0.72rem",
                   position: "relative",
                   cursor: isLockedByOther ? "not-allowed" : "pointer",
                   opacity: isLockedByOther ? 0.9 : 1,
@@ -1792,7 +1792,7 @@ export function TableView({
                   display: "flex",
                   flexDirection: "column",
                   justifyContent: "space-between",
-                  gap: "0.45rem",
+                  gap: "0.38rem",
                 }}
                 onMouseEnter={(e) => {
                   e.currentTarget.style.transform = "translateY(-2px)";
@@ -1914,7 +1914,7 @@ export function TableView({
                   {/* Capacity & Seated Seats Button */}
                   <div
                     style={{
-                      paddingBottom: "0.35rem",
+                      paddingBottom: "0.3rem",
                       borderBottom: "1px solid var(--neutral-border)",
                     }}
                   >
@@ -1982,8 +1982,8 @@ export function TableView({
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "space-between",
-                      padding: "0.25rem 0.45rem",
-                      marginTop: "0.32rem",
+                      padding: "0.22rem 0.45rem",
+                      marginTop: "0.28rem",
                       background:
                         (serverFilter !== "all" &&
                           (table.server || "Staff").toLowerCase() ===
@@ -2172,9 +2172,9 @@ export function TableView({
                 </div>
 
                 {/* Order Status & Financial Snapshot */}
-                <div>
+                <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem", marginTop: "auto" }}>
                   {isOccupied && hasActiveItems && (
-                    <div style={{ marginTop: "0.25rem" }}>
+                    <div style={{ marginTop: "0.05rem" }}>
                       <div
                         style={{
                           display: "flex",
@@ -2268,8 +2268,8 @@ export function TableView({
                   <button
                     style={{
                       width: "100%",
-                      marginTop: "0.45rem",
-                      padding: "0.42rem 0.6rem",
+                      marginTop: "auto",
+                      padding: "0.38rem 0.55rem",
                       borderRadius: "var(--radius-sm)",
                       background:
                         table.status === "vacant"
