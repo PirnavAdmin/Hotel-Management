@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
+import { LiveClock } from "../common/LiveClock";
 import {
   ChefHat,
   Clock,
@@ -137,7 +138,6 @@ export function KitchenKOTView({
   const [searchQuery, setSearchQuery] = useState("");
   const [activePrintTable, setActivePrintTable] = useState(null);
   const [selectedDetailTicket, setSelectedDetailTicket] = useState(null);
-  const [currentTime, setCurrentTime] = useState(new Date());
   const [persistedKitchenTickets, setPersistedKitchenTickets] = useState([]);
   const [liveSelfServiceOrders, setLiveSelfServiceOrders] = useState([]);
   const [readyNotificationBanner, setReadyNotificationBanner] = useState(null);
@@ -307,11 +307,6 @@ export function KitchenKOTView({
   }, []);
 
   const [completedTimers, setCompletedTimers] = useState({});
-
-  useEffect(() => {
-    const timer = setInterval(() => setCurrentTime(new Date()), 1000);
-    return () => clearInterval(timer);
-  }, []);
 
   const effectivePastOrders =
     syncedPastOrders && syncedPastOrders.length > 0
@@ -1953,47 +1948,7 @@ export function KitchenKOTView({
                 flexShrink: 0,
               }}
             >
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "0.35rem",
-                  color: "var(--text-main)",
-                }}
-              >
-                <Calendar size={14} color="var(--accent-amber)" />
-                <span>
-                  {currentTime.toLocaleDateString("en-IN", {
-                    weekday: "short",
-                    day: "2-digit",
-                    month: "short",
-                  })}
-                </span>
-              </div>
-              <span style={{ color: "var(--border-subtle)", opacity: 0.6 }}>
-                •
-              </span>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "0.35rem",
-                  color: "var(--accent-amber-light)",
-                }}
-              >
-                <Clock
-                  size={14}
-                  color="var(--accent-amber)"
-                  className="pulse-indicator"
-                />
-                <span>
-                  {currentTime.toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                    second: "2-digit",
-                  })}
-                </span>
-              </div>
+              <LiveClock variant="pos" locale="en-IN" showYear={false} />
             </div>
 
             {/* Shared theme control */}

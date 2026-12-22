@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { SkeletonCard } from "../common/Skeletons";
 import {
   AlertCircle,
   CheckCircle2,
@@ -345,10 +346,8 @@ export function SelfServiceActiveOrdersTab({
       )}
 
       {loading && orders.length === 0 ? (
-        <div className="takeaway-orders-empty">
-          <RefreshCw size={28} className="takeaway-spinner" />
-          <strong>Loading Self Service Orders...</strong>
-          <span>Fetching active kitchen and payment orders.</span>
+        <div role="status" aria-label="Loading Self Service Orders" className="takeaway-active-orders-grid" style={{ minHeight: "200px" }}>
+          {Array.from({ length: 4 }, (_, index) => <SkeletonCard key={index} lines={3} />)}
         </div>
       ) : orders.length === 0 ? (
         <div className="takeaway-orders-empty">

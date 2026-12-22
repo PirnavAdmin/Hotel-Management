@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { apiCreateUser, apiGetUsers, apiUpdateUser } from "../../api/userApi";
 import { apiGetRoles } from "../../api/roleApi";
 import { useDialogAccessibility } from "../../utils/useDialogAccessibility";
+import { SkeletonTable } from "../../common/Skeletons";
 
 const STANDARD_SAAS_ROLES = [
   "RestaurantOwner",
@@ -268,7 +269,9 @@ export function MultiAdminManagement({ showToast }) {
       </div>
 
       {loading ? (
-        <div style={{ padding: 24, textAlign: "center", color: "var(--text-muted)" }}>Loading users...</div>
+        <div role="status" aria-label="Loading users" style={{ border: "1px solid var(--border-subtle)", borderRadius: 12, background: "var(--bg-card)", overflow: "hidden", minHeight: "200px" }}>
+          <SkeletonTable rows={5} columns={6} />
+        </div>
       ) : error ? (
         <div role="alert" style={{ padding: 14, borderRadius: 10, background: "rgba(239,68,68,0.12)", color: "#fca5a5" }}>
           {error}

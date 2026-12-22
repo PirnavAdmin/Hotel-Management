@@ -1,11 +1,13 @@
-import { apiClient } from './apiConfig';
+import { apiClient, invalidateApiCache } from './apiConfig';
+
+const SUPPLIERS_CACHE_TTL_MS = 60000;
 
 /**
  * Fetch all raw material & inventory suppliers
  * GET /api/v1/suppliers
  */
-export async function apiGetSuppliers() {
-  return await apiClient('/api/v1/suppliers');
+export async function apiGetSuppliers(options = {}) {
+  return await apiClient('/api/v1/suppliers', { cacheTtlMs: SUPPLIERS_CACHE_TTL_MS, ...options });
 }
 
 /**
@@ -13,10 +15,12 @@ export async function apiGetSuppliers() {
  * POST /api/v1/suppliers
  */
 export async function apiCreateSupplier(supplierData) {
-  return await apiClient('/api/v1/suppliers', {
+  const res = await apiClient('/api/v1/suppliers', {
     method: 'POST',
     body: JSON.stringify(supplierData)
   });
+  if (res?.success) invalidateApiCache('/api/v1/suppliers');
+  return res;
 }
 
 /**
@@ -24,10 +28,12 @@ export async function apiCreateSupplier(supplierData) {
  * PUT /api/v1/suppliers/{id}
  */
 export async function apiUpdateSupplier(id, supplierData) {
-  return await apiClient(`/api/v1/suppliers/${encodeURIComponent(id)}`, {
+  const res = await apiClient(`/api/v1/suppliers/${encodeURIComponent(id)}`, {
     method: 'PUT',
     body: JSON.stringify(supplierData)
   });
+  if (res?.success) invalidateApiCache('/api/v1/suppliers');
+  return res;
 }
 
 /**
@@ -35,9 +41,11 @@ export async function apiUpdateSupplier(id, supplierData) {
  * DELETE /api/v1/suppliers/{id}
  */
 export async function apiDeleteSupplier(id) {
-  return await apiClient(`/api/v1/suppliers/${encodeURIComponent(id)}`, {
+  const res = await apiClient(`/api/v1/suppliers/${encodeURIComponent(id)}`, {
     method: 'DELETE'
   });
+  if (res?.success) invalidateApiCache('/api/v1/suppliers');
+  return res;
 }
 
 /**

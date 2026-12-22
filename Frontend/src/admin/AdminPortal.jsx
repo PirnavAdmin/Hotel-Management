@@ -1338,7 +1338,6 @@ export function AdminPortal({
     });
   }, [staffList, tables, staffFilters]);
 
-  const [currentTime, setCurrentTime] = useState(new Date());
   const [restaurantSettings, setRestaurantSettings] = useState(() => {
     try {
       return JSON.parse(
@@ -1534,11 +1533,6 @@ export function AdminPortal({
       applyTheme(newTheme);
     }
   };
-
-  useEffect(() => {
-    const timer = setInterval(() => setCurrentTime(new Date()), 1000);
-    return () => clearInterval(timer);
-  }, []);
 
   // --- CUSTOM DROPDOWN OPTIONS PERSISTENT STATE ---
   const [customCategories, setCustomCategories] = useState(() => {
@@ -6277,9 +6271,8 @@ export function AdminPortal({
                                   {/* Row 5: Compact Side-by-Side Action Buttons */}
                                   <div
                                     style={{
-                                      display: "grid",
-                                      gridTemplateColumns: "minmax(0, 1.42fr) minmax(0, 1fr)",
-                                      gap: "0.3rem",
+                                      display: "flex",
+                                      gap: "0.375rem",
                                       marginTop: "0.1rem",
                                     }}
                                   >
@@ -6290,10 +6283,9 @@ export function AdminPortal({
                                         setSelectedKotModalTable(tbl);
                                       }}
                                       style={{
-                                        width: "100%",
-                                        minWidth: 0,
-                                        minHeight: "28px",
-                                        padding: "0.32rem 0.3rem",
+                                        flex: "1.15 1 0%",
+                                        minHeight: "30px",
+                                        padding: "0.375rem 0.5rem",
                                         borderRadius: "6px",
                                         background: allCompleted
                                           ? "rgba(16, 185, 129, 0.15)"
@@ -6303,21 +6295,19 @@ export function AdminPortal({
                                           : "1px solid color-mix(in srgb, var(--accent-amber) 40%, transparent)",
                                         color: allCompleted ? "#10b981" : "var(--accent-amber-light, var(--accent-amber))",
                                         fontWeight: 800,
-                                        fontSize: "0.66rem",
+                                        fontSize: "0.69rem",
                                         whiteSpace: "nowrap",
-                                        overflow: "hidden",
-                                        textOverflow: "ellipsis",
                                         cursor: "pointer",
                                         display: "flex",
                                         alignItems: "center",
                                         justifyContent: "center",
-                                        gap: "0.25rem",
+                                        gap: "0.28rem",
                                         transition: "all 0.15s ease",
                                       }}
                                       title="View Items / Cook"
                                     >
-                                      <ChefHat size={11} style={{ flexShrink: 0 }} />
-                                      <span>View Items / Cook</span>
+                                      <ChefHat size={12} style={{ flexShrink: 0 }} />
+                                      <span>Items / Cook</span>
                                     </button>
                                     <button
                                       type="button"
@@ -6326,28 +6316,25 @@ export function AdminPortal({
                                         handleViewOrderDetails(tbl);
                                       }}
                                       style={{
-                                        width: "100%",
-                                        minWidth: 0,
-                                        minHeight: "28px",
-                                        padding: "0.32rem 0.3rem",
+                                        flex: "1 1 0%",
+                                        minHeight: "30px",
+                                        padding: "0.375rem 0.5rem",
                                         borderRadius: "6px",
                                         background: "var(--bg-tertiary)",
                                         border: "1px solid var(--border-focus)",
                                         color: "var(--text-main)",
                                         fontWeight: 750,
-                                        fontSize: "0.66rem",
+                                        fontSize: "0.69rem",
                                         whiteSpace: "nowrap",
-                                        overflow: "hidden",
-                                        textOverflow: "ellipsis",
                                         cursor: "pointer",
                                         display: "flex",
                                         alignItems: "center",
                                         justifyContent: "center",
-                                        gap: "0.25rem",
+                                        gap: "0.28rem",
                                       }}
                                       title="View API order details"
                                     >
-                                      <Eye size={11} style={{ flexShrink: 0 }} />
+                                      <Eye size={12} style={{ flexShrink: 0 }} />
                                       <span>View Order</span>
                                     </button>
                                   </div>
@@ -6850,7 +6837,9 @@ export function AdminPortal({
                       </header>
                       <div style={{ padding: "1rem 1.1rem", overflowY: "auto", display: "flex", flexDirection: "column", gap: "0.85rem" }}>
                         {orderDetailsLoading ? (
-                          <div role="status" style={{ padding: "2rem 1rem", textAlign: "center", color: "var(--text-muted)" }}>Loading order details…</div>
+                          <div role="status" aria-label="Loading order details" style={{ padding: "0.25rem 0" }}>
+                            <SkeletonTable rows={4} columns={4} />
+                          </div>
                         ) : orderDetailsError ? (
                           <div role="alert" style={{ padding: "1rem", borderRadius: "8px", color: "#fca5a5", background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.25)" }}>{orderDetailsError}</div>
                         ) : orderDetails ? (() => {

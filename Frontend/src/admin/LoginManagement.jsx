@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { getUsers, createUser, deleteUser, updateUserPassword, updateUserDetails } from '../utils/auth';
 import { ConfirmDeleteModal } from '../common/ConfirmDeleteModal';
+import { SkeletonTable } from '../common/Skeletons';
 
 /**
  * LoginManagement — Admin panel tab for managing POS & KOT logins.
@@ -24,7 +25,8 @@ export function LoginManagement({ currentAdminSession }) {
   const [formError, setFormError]   = useState('');
   const [formSuccess, setFormSuccess] = useState('');
   const [deletingId, setDeletingId] = useState(null);
-  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(true);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [refreshMessage, setRefreshMessage] = useState('');
   const [activeAccountTab, setActiveAccountTab] = useState('pos');
@@ -47,6 +49,7 @@ export function LoginManagement({ currentAdminSession }) {
       setRefreshMessage(error?.message || 'Could not refresh accounts.');
     } finally {
       setIsRefreshing(false);
+      setHasLoadedOnce(true);
     }
   };
 
@@ -685,11 +688,17 @@ export function LoginManagement({ currentAdminSession }) {
         role="tabpanel"
         id={`account-panel-${activeAccountTab}`}
         aria-labelledby={`account-tab-${activeAccountTab}`}
-        style={{ minWidth: 0 }}
+        style={{ minWidth: 0, minHeight: '200px' }}
       >
-        {activeAccountTab === 'pos' && <Section title="User POS Accounts" icon={<Utensils size={16} />} color="var(--accent-amber)" users={posUsers} emptyMsg="No POS users yet. Create one above." />}
-        {activeAccountTab === 'kot' && <Section title="Kitchen KOT Accounts" icon={<ChefHat size={16} />} color="#fb923c" users={kotUsers} emptyMsg="No KOT users yet. Create one above." />}
-        {activeAccountTab === 'admin' && <Section title="Admin Accounts" icon={<ShieldCheck size={16} />} color="var(--accent-indigo)" users={adminUsers} emptyMsg="No admin accounts found." />}
+        {!hasLoadedOnce && isRefreshing && users.length === 0 ? (
+          <SkeletonTable rows={5} columns={4} />
+        ) : (
+          <div className="app-fade-in">
+            {activeAccountTab === 'pos' && <Section title="User POS Accounts" icon={<Utensils size={16} />} color="var(--accent-amber)" users={posUsers} emptyMsg="No POS users yet. Create one above." />}
+            {activeAccountTab === 'kot' && <Section title="Kitchen KOT Accounts" icon={<ChefHat size={16} />} color="#fb923c" users={kotUsers} emptyMsg="No KOT users yet. Create one above." />}
+            {activeAccountTab === 'admin' && <Section title="Admin Accounts" icon={<ShieldCheck size={16} />} color="var(--accent-indigo)" users={adminUsers} emptyMsg="No admin accounts found." />}
+          </div>
+        )}
       </div>
 
       {/* Global Delete Confirm Modal */}

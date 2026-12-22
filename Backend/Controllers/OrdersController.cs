@@ -72,9 +72,9 @@ public class OrdersController : ControllerBase
         {
             await CleanDuplicateOrderItemsAsync(order);
             await TakeawayStatusSyncHelper.SyncTakeawayFromItemsAsync(_context, order.Id);
-            await PopulateDisplayFields(order);
             RecalculateTotals(order);
         }
+        await PopulateDisplayFieldsBatchAsync(orders);
 
         var dtos = orders.Select(MapToOrderDto).ToList();
         await PopulateInvoiceLinksAsync(dtos);
@@ -140,9 +140,9 @@ public class OrdersController : ControllerBase
             .OrderByDescending(o => o.CreatedAt)
             .ToListAsync();
 
+        await PopulateDisplayFieldsBatchAsync(orders);
         foreach (var order in orders)
         {
-            await PopulateDisplayFields(order);
             RecalculateTotals(order);
         }
 
@@ -3251,9 +3251,9 @@ public class OrdersController : ControllerBase
             .Take(pageSize)
             .ToListAsync();
 
+        await PopulateDisplayFieldsBatchAsync(orders);
         foreach (var order in orders)
         {
-            await PopulateDisplayFields(order);
             RecalculateTotals(order);
         }
 
@@ -3389,83 +3389,133 @@ public class OrdersController : ControllerBase
 
     private async Task PopulateDisplayFields(Order order)
     {
-        // --------------------------------------------------------
-        // TABLE
-        // --------------------------------------------------------
+        await PopulateDisplayFieldsBatchAsync(new List<Order> { order });
+    }
 
-        if (order.TableId.HasValue)
+    private async Task PopulateDisplayFieldsBatchAsync(List<Order> orders)
+    {
+        if (orders == null || orders.Count == 0)
+            return;
+
+        var tableIds = orders
+            .Where(o => o.TableId.HasValue)
+            .Select(o => o.TableId!.Value)
+            .Distinct()
+            .ToList();
+
+        var tablesById = new Dictionary<long, DiningTable>();
+        var sectionsById = new Dictionary<long, string>();
+        if (tableIds.Count > 0)
         {
-            var table = await _context.DiningTables
-                .FirstOrDefaultAsync(t =>
-                    t.Id == order.TableId.Value);
+            tablesById = await _context.DiningTables
+                .AsNoTracking()
+                .Where(t => tableIds.Contains(t.Id))
+                .ToDictionaryAsync(t => t.Id);
 
-            if (table != null)
+            var sectionIds = tablesById.Values
+                .Select(t => t.SectionId)
+                .Distinct()
+                .ToList();
+
+            if (sectionIds.Count > 0)
             {
-                order.TableName =
-                    table.Name;
-
-                // ------------------------------------------------
-                // SECTION
-                // ------------------------------------------------
-
-                var section =
-                    await _context.DiningSections
-                        .FirstOrDefaultAsync(s =>
-                            s.Id == table.SectionId);
-
-                if (section != null)
-                {
-                    order.Section =
-                        section.SectionName;
-                }
+                sectionsById = await _context.DiningSections
+                    .AsNoTracking()
+                    .Where(s => sectionIds.Contains(s.Id))
+                    .ToDictionaryAsync(s => s.Id, s => s.SectionName);
             }
         }
-        else if (string.Equals(order.OrderType, "Takeaway", StringComparison.OrdinalIgnoreCase))
+
+        var waiterIds = orders
+            .Where(o => o.WaiterId.HasValue)
+            .Select(o => o.WaiterId!.Value)
+            .Distinct()
+            .ToList();
+
+        var waitersById = new Dictionary<long, string>();
+        if (waiterIds.Count > 0)
         {
-            order.TableName = "Takeaway";
-            order.Section = "Takeaway";
+            waitersById = await _context.Staff
+                .AsNoTracking()
+                .Where(s => waiterIds.Contains(s.Id))
+                .ToDictionaryAsync(s => s.Id, s => s.Name);
         }
 
-        // --------------------------------------------------------
-        // WAITER / SERVER
-        // --------------------------------------------------------
+        var orderIds = orders
+            .Select(o => o.Id)
+            .Distinct()
+            .ToList();
 
-        if (order.WaiterId.HasValue)
-        {
-            var waiter =
-                await _context.Staff
-                    .FirstOrDefaultAsync(s =>
-                        s.Id ==
-                        order.WaiterId.Value);
-
-            if (waiter != null)
-            {
-                order.ServerName =
-                    waiter.Name;
-            }
-        }
+        var latestKotByOrder = new Dictionary<long, string>();
+        var latestBotByOrder = new Dictionary<long, string>();
 
         try
         {
-            var latestKot = await _context.KitchenOrderTickets
-                .Where(k => k.OrderId == order.Id && k.IsActive && !k.IsDeleted)
+            var kotRows = await _context.KitchenOrderTickets
+                .AsNoTracking()
+                .Where(k => orderIds.Contains(k.OrderId) && k.IsActive && !k.IsDeleted)
                 .OrderByDescending(k => k.CreatedAt)
-                .Select(k => k.KotNumber)
-                .FirstOrDefaultAsync();
-            if (!string.IsNullOrEmpty(latestKot))
+                .Select(k => new { k.OrderId, k.KotNumber })
+                .ToListAsync();
+
+            foreach (var row in kotRows)
             {
-                order.KitchenKotNumber = latestKot;
+                if (!latestKotByOrder.ContainsKey(row.OrderId) && !string.IsNullOrEmpty(row.KotNumber))
+                    latestKotByOrder[row.OrderId] = row.KotNumber;
             }
 
-            var latestBot = await _spService.ExecuteSqlScalarAsync<string?>(
-                "SELECT bot_number FROM bar_order_tickets WHERE order_id = @oid ORDER BY created_at DESC LIMIT 1;",
-                new Dictionary<string, object?> { { "oid", order.Id } });
-            if (!string.IsNullOrEmpty(latestBot))
+            if (orderIds.Count > 0)
             {
-                order.BarBotNumber = latestBot;
+                var botParams = new Dictionary<string, object?>();
+                var placeholders = new List<string>(orderIds.Count);
+                for (var idx = 0; idx < orderIds.Count; idx++)
+                {
+                    var paramName = $"oid{idx}";
+                    placeholders.Add($"@{paramName}");
+                    botParams[paramName] = orderIds[idx];
+                }
+
+                var botSql = $"SELECT order_id, bot_number FROM bar_order_tickets WHERE order_id IN ({string.Join(",", placeholders)}) ORDER BY created_at DESC;";
+                var botRows = await _spService.ExecuteSqlQueryAsync(
+                    botSql,
+                    reader => (
+                        OrderId: reader.IsDBNull(0) ? 0L : reader.GetInt64(0),
+                        BotNumber: reader.IsDBNull(1) ? null : reader.GetString(1)
+                    ),
+                    botParams);
+
+                foreach (var row in botRows)
+                {
+                    if (row.OrderId > 0 && !latestBotByOrder.ContainsKey(row.OrderId) && !string.IsNullOrEmpty(row.BotNumber))
+                        latestBotByOrder[row.OrderId] = row.BotNumber;
+                }
             }
         }
         catch { }
+
+        foreach (var order in orders)
+        {
+            if (order.TableId.HasValue && tablesById.TryGetValue(order.TableId.Value, out var table))
+            {
+                order.TableName = table.Name;
+                if (sectionsById.TryGetValue(table.SectionId, out var sectionName))
+                    order.Section = sectionName;
+            }
+            else if (string.Equals(order.OrderType, "Takeaway", StringComparison.OrdinalIgnoreCase))
+            {
+                order.TableName = "Takeaway";
+                order.Section = "Takeaway";
+            }
+
+            if (order.WaiterId.HasValue && waitersById.TryGetValue(order.WaiterId.Value, out var waiterName))
+                order.ServerName = waiterName;
+
+            if (latestKotByOrder.TryGetValue(order.Id, out var kotNumber))
+                order.KitchenKotNumber = kotNumber;
+
+            if (latestBotByOrder.TryGetValue(order.Id, out var botNumber))
+                order.BarBotNumber = botNumber;
+        }
     }
 
 

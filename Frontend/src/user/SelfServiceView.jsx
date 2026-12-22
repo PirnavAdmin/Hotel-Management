@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
+import { SkeletonMenuCard } from "../common/Skeletons";
 import {
   Smartphone,
   Search,
@@ -1681,10 +1682,8 @@ export function SelfServiceView({
                   )}
                 </div>
               ) : menuLoading && menuItems.length === 0 ? (
-                <div className="takeaway-orders-empty">
-                  <SsRefreshCw size={28} className="takeaway-spinner" />
-                  <strong>Loading Self Service Menu...</strong>
-                  <span>Fetching latest dishes and category availability.</span>
+                <div className="takeaway-menu-grid" role="status" aria-label="Loading Self Service Menu" style={{ minHeight: "200px" }}>
+                  {Array.from({ length: 8 }, (_, index) => <SkeletonMenuCard key={index} />)}
                 </div>
               ) : filteredMenuItems.length === 0 ? (
                 <div className="takeaway-orders-empty">

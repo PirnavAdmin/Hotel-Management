@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { SkeletonList } from "../common/Skeletons";
 import {
   ShoppingBag,
   Search,
@@ -2043,7 +2044,7 @@ export function AdminTakeaway({
                     gap: "0.5rem",
                   }}
                 >
-                  {menuLoading ? <div style={{ padding: "1rem", color: "var(--text-muted)" }}>Loading menu…</div> : availableFoodItems.length === 0 ? <div style={{ padding: "1rem", color: "var(--text-muted)" }}>No dishes found.</div> : availableFoodItems.slice(0, 35).map((dish) => {
+                  {menuLoading ? <SkeletonList count={5} /> : availableFoodItems.length === 0 ? <div style={{ padding: "1rem", color: "var(--text-muted)" }}>No dishes found.</div> : availableFoodItems.slice(0, 35).map((dish) => {
                     const dishId = dish.id || dish.menuItemId || dish.name;
                     const inCart = newOrderCart[dishId]?.quantity || 0;
                     return (

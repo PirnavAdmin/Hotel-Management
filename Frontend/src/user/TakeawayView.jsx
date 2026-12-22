@@ -8,6 +8,7 @@ import { findCustomerByPhone } from "../utils/customerStorage";
 import { MenuItemCard } from "../common/MenuItemCard";
 import { subscribeToRealtimeEvents } from "../realtime/realtimeService";
 import { useDialogAccessibility } from "../utils/useDialogAccessibility";
+import { SkeletonMenuCard, SkeletonList, SkeletonTable } from "../common/Skeletons";
 import {
   apiCancelTakeawayOrder,
   apiDispatchTakeawayOrder,
@@ -649,7 +650,7 @@ export function TakeawayView({ menuItems = [], menuLoading = false, onCheckout, 
                     <label className="takeaway-menu-search"><Search size={16} aria-hidden="true"/><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search Menu Items" aria-label="Search menu items"/></label>
                     <div className="takeaway-menu-category"><SearchableSelect aria-label="Filter menu by category" value={category} onChange={(e) => setCategory(e.target.value)} style={{ minWidth: 0 }}><option value="all">All Categories</option>{categories.map((name) => <option key={name} value={name}>{name}</option>)}</SearchableSelect></div>
                   </div>
-            {menuLoading ? <p>Loading menu…</p> : <div className="takeaway-menu-grid">
+            {menuLoading ? <div className="takeaway-menu-grid" role="status" aria-label="Loading menu" style={{ minHeight: "200px" }}>{Array.from({ length: 8 }, (_, index) => <SkeletonMenuCard key={index} />)}</div> : <div className="takeaway-menu-grid app-fade-in">
                     {items.map((item) => {
                       const quantity = cart[item.id]?.quantity || 0;
                       return <MenuItemCard
@@ -776,7 +777,7 @@ export function TakeawayView({ menuItems = [], menuLoading = false, onCheckout, 
           </header>
           <div className="takeaway-details-content">
             {orderNotice && <p className="takeaway-order-notice" role="status">{orderNotice}</p>}
-            {dispatchingOrderId === selectedOrderId && <p className="takeaway-details-loading" role="status"><LoaderCircle className="takeaway-spinner" size={15}/> Loading order details…</p>}
+            {dispatchingOrderId === selectedOrderId && <div role="status" aria-label="Loading order details"><SkeletonTable rows={3} columns={4} /></div>}
             <div className="takeaway-details-meta">
               <div><small>Order status</small><strong>{selectedOrderStatus}</strong></div>
               <div><small>Order date</small><strong>{selectedOrderDate ? selectedOrderDate.toLocaleString() : "Not provided"}</strong></div>
@@ -882,7 +883,7 @@ export function TakeawayView({ menuItems = [], menuLoading = false, onCheckout, 
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: ".5rem", color: "var(--text-muted)", fontSize: ".8rem" }}><span>{filteredTakeawayHistory.length} matching {filteredTakeawayHistory.length === 1 ? "order" : "orders"}</span><button type="button" className="takeaway-secondary-button" onClick={() => { setHistorySearch(""); setHistoryStatus("all"); setHistoryDatePreset("all"); setHistoryDateFrom(""); setHistoryDateTo(""); }}>Clear Filters</button></div>
           </div>
           <div className="takeaway-history-content">
-            {historyLoading ? <p role="status" style={{ color: "var(--text-muted)" }}>Loading takeaway history…</p> : !filteredTakeawayHistory.length ? <p style={{ color: "var(--text-muted)" }}>{takeawayHistory.length ? "No takeaway orders match these filters." : "No takeaway orders in history."}</p> : filteredTakeawayHistory.map((order) => {
+            {historyLoading ? <SkeletonList count={4} /> : !filteredTakeawayHistory.length ? <p style={{ color: "var(--text-muted)" }}>{takeawayHistory.length ? "No takeaway orders match these filters." : "No takeaway orders in history."}</p> : filteredTakeawayHistory.map((order) => {
               const orderId = order.id ?? order.orderId ?? order.Id;
               const orderItems = Array.isArray(order.items) ? order.items : [];
               const orderTotal = order.grandTotal ?? order.totalAmount ?? order.total ?? order.amount;

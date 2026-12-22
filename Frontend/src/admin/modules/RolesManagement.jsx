@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { ShieldCheck, RefreshCw, Key, Lock } from 'lucide-react';
 import { apiGetRoles } from '../../api/roleApi';
+import { SkeletonCard } from '../../common/Skeletons';
 
 export function RolesManagement({ isLight = false, showToast = alert }) {
   const [roles, setRoles] = useState([]);
@@ -68,7 +69,9 @@ export function RolesManagement({ isLight = false, showToast = alert }) {
       </div>
 
       {loading ? (
-        <div style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-muted)' }}>Loading roles from MySQL...</div>
+        <div role="status" aria-label="Loading roles" className="responsive-card-grid" style={{ '--responsive-card-min': '320px', '--responsive-card-gap': '1.25rem', minHeight: '200px' }}>
+          {Array.from({ length: 4 }, (_, index) => <SkeletonCard key={index} lines={3} />)}
+        </div>
       ) : error ? (
         <div style={{ padding: '2rem', textAlign: 'center', color: '#ef4444' }}>{error}</div>
       ) : roles.length === 0 ? (

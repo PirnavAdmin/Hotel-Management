@@ -2,11 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { UserCheck, Clock, Plus, RefreshCw, LogIn, LogOut, ShieldAlert } from 'lucide-react';
 import { apiGetAttendanceLogs, apiCheckInAttendance, apiCheckOutAttendance } from '../../api/attendanceApi';
 import { apiGetStaff } from '../../api/staffApi';
+import { SkeletonTable } from '../../common/Skeletons';
 
 export function AttendanceManagement({ isLight = false, showToast = alert }) {
   const [logs, setLogs] = useState([]);
   const [staff, setStaff] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [isCheckInOpen, setIsCheckInOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -153,7 +154,9 @@ export function AttendanceManagement({ isLight = false, showToast = alert }) {
       </div>
 
       {loading ? (
-        <div style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-muted)' }}>Loading attendance logs from MySQL...</div>
+        <div role="status" aria-label="Loading attendance logs" style={{ background: 'var(--bg-card)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-subtle)', overflow: 'hidden', minHeight: '200px' }}>
+          <SkeletonTable rows={5} columns={5} />
+        </div>
       ) : error ? (
         <div style={{ padding: '2rem', textAlign: 'center', color: '#ef4444' }}>{error}</div>
       ) : logs.length === 0 ? (

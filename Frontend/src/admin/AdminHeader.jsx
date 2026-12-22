@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { Calendar, Clock, Utensils, Wine, Bell, ChefHat, CheckCircle2, Trash2, CheckCheck, Menu, X } from "lucide-react";
 import { ProfileDropdown } from "../common/ProfileDropdown";
 import { WorkspaceSwitcher } from "../components/tenant/WorkspaceSwitcher";
+import { LiveClock } from "../common/LiveClock";
 
 export function AdminHeader({
   currentSession,
@@ -17,7 +18,6 @@ export function AdminHeader({
   onToggleSidebar,
   isSidebarOpen = false,
 }) {
-  const [currentTime, setCurrentTime] = useState(new Date());
   const [notifications, setNotifications] = useState(() => {
     try {
       const saved = localStorage.getItem("avsr_kitchen_notifications");
@@ -178,25 +178,7 @@ export function AdminHeader({
     window.dispatchEvent(new Event("storage"));
   };
 
-  useEffect(() => {
-    const timer = setInterval(() => setCurrentTime(new Date()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-
-  const formattedDate = currentTime.toLocaleDateString("en-GB", {
-    weekday: "short",
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
-
-  const formattedTime = currentTime.toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: true,
-  });
-  const hour = currentTime.getHours();
+  const hour = new Date().getHours();
   const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
   const userName = String(currentSession?.name || currentSession?.username || "Admin").trim();
 
@@ -584,14 +566,7 @@ export function AdminHeader({
             boxShadow: "inset 0 1px 3px rgba(0,0,0,0.1)",
           }}
         >
-          <Calendar size={14} color="var(--accent-amber)" style={{ flexShrink: 0 }} />
-          <span style={{ color: "var(--text-main)", fontWeight: 700 }}>
-            {formattedDate}
-          </span>
-          <span style={{ color: "var(--text-dim)", margin: "0 2px" }}>|</span>
-          <span style={{ color: "var(--accent-amber-light)", fontWeight: 800 }}>
-            {formattedTime}
-          </span>
+          <LiveClock variant="admin" />
         </div>
 
         {/* Kitchen KOT Real-Time Notifications Bell */}

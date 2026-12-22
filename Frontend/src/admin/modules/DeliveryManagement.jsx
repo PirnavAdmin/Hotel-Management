@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Truck, Plus, RefreshCw, CheckCircle2, Clock, Phone, MapPin, AlertCircle } from 'lucide-react';
 import { apiGetDeliveryOrders, apiCreateDeliveryOrder, apiUpdateDeliveryStatus } from '../../api/deliveryApi';
+import { SkeletonCard } from '../../common/Skeletons';
 
 export function DeliveryManagement({ isLight = false, showToast = alert }) {
   const [orders, setOrders] = useState([]);
@@ -148,7 +149,9 @@ export function DeliveryManagement({ isLight = false, showToast = alert }) {
       </div>
 
       {loading ? (
-        <div style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-muted)' }}>Loading delivery orders from MySQL...</div>
+        <div role="status" aria-label="Loading delivery orders" className="responsive-card-grid" style={{ '--responsive-card-min': '340px', minHeight: '200px' }}>
+          {Array.from({ length: 6 }, (_, index) => <SkeletonCard key={index} lines={3} />)}
+        </div>
       ) : error ? (
         <div style={{ padding: '2rem', textAlign: 'center', color: '#ef4444' }}>{error}</div>
       ) : orders.length === 0 ? (

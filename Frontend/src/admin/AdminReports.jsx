@@ -1,6 +1,7 @@
 import { SearchableSelect } from "../common/SearchableSelect";
 import { createMenuItemLookup, findMenuItem, isBeverageCategory } from "../kot/orderRouting";
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { SkeletonList } from "../common/Skeletons";
 import {
   BarChart3, Wine,
   TrendingUp,
@@ -2498,9 +2499,15 @@ export function AdminReports({
                     }}
                   >
                     {displayedDishes.length === 0 ? (
-                      <div style={{ padding: '1.5rem', textAlign: 'center', color: 'var(--text-dim)', fontSize: '0.78rem' }}>
-                        {ordersLoaded ? "No settled orders recorded for this period" : "Loading orders data..."}
-                      </div>
+                      !ordersLoaded ? (
+                        <div style={{ padding: '0.35rem 0' }} role="status" aria-label="Loading orders data">
+                          <SkeletonList count={3} />
+                        </div>
+                      ) : (
+                        <div style={{ padding: '1.5rem', textAlign: 'center', color: 'var(--text-dim)', fontSize: '0.78rem' }}>
+                          No settled orders recorded for this period
+                        </div>
+                      )
                     ) : (
                       displayedDishes.map(([name, qty], index) => (
                         <div

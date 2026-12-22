@@ -112,3 +112,22 @@ export function SkeletonDetail({ className = "" }) {
     <SkeletonText width="45%" />
   </div>;
 }
+
+export function SkeletonCompactTableCard({ className = "" }) {
+  return <div className={`app-skeleton-compact-table-card ${className}`} aria-hidden="true">
+    <div className="app-skeleton-compact-table-card-head">
+      <div><SkeletonText width="62%" height="0.95rem" /><SkeletonText width="42%" height="0.65rem" /></div>
+      <SkeletonText width="10px" height="10px" />
+    </div>
+    <SkeletonText width="100%" height="24px" />
+    <SkeletonText width="100%" height="22px" />
+    <SkeletonButton width="100%" />
+  </div>;
+}
+
+export function SkeletonPage({ className = "" }) {
+  return <div className={`app-skeleton-dashboard ${className}`} role="status" aria-label="Loading page" style={{ padding: "1.5rem", minHeight: "200px" }}>
+    <SkeletonTitle width="28%" />
+    <SkeletonDashboard cards={4} />
+  </div>;
+}

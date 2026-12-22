@@ -909,7 +909,7 @@ function DynamicDiningTableComponent({ width, height, topCount, bottomCount, isL
   );
 }
 
-import { SkeletonCard } from "../common/Skeletons";
+import { SkeletonCompactTableCard } from "../common/Skeletons";
 
 export function TableView({
   tables,
@@ -922,13 +922,6 @@ export function TableView({
   currentTheme: propTheme,
   onChangeTheme,
 }) {
-  const [currentTime, setCurrentTime] = useState(new Date());
-
-  useEffect(() => {
-    const timer = setInterval(() => setCurrentTime(new Date()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-
   // Synchronize with global application theme (e.g. 'light-bistro' vs dark themes)
   const [currentTheme, setCurrentTheme] = useState(() => {
     return (
@@ -1619,8 +1612,19 @@ export function TableView({
 
       {/* Tables Grid or Empty Filter State */}
       {loading ? (
-        <div role="status" aria-label="Loading tables" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "1rem", margin: "1rem 0" }}>
-          {Array.from({ length: 6 }, (_, index) => <SkeletonCard key={index} lines={3} />)}
+        <div
+          role="status"
+          aria-label="Loading tables"
+          className="responsive-table-grid"
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fill, minmax(195px, 1fr))",
+            gap: "0.65rem",
+            minHeight: "200px",
+            paddingBottom: "1.5rem",
+          }}
+        >
+          {Array.from({ length: 12 }, (_, index) => <SkeletonCompactTableCard key={index} />)}
         </div>
       ) : filteredTables.length === 0 ? (
         <div
@@ -1703,12 +1707,13 @@ export function TableView({
         </div>
       ) : (
         <div
-          className="responsive-table-grid"
+          className="responsive-table-grid app-fade-in"
           style={{
             display: "grid",
             gridTemplateColumns: "repeat(auto-fill, minmax(195px, 1fr))",
             gap: "0.65rem",
             alignItems: "stretch",
+            minHeight: "200px",
             paddingBottom: "1.5rem",
           }}
         >

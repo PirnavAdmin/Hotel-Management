@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Tag, Plus, RefreshCw, Trash2, Calendar, Percent } from 'lucide-react';
 import { apiGetPromotions, apiCreatePromotion, apiDeletePromotion } from '../../api/promotionApi';
+import { SkeletonCard } from '../../common/Skeletons';
 
 export function PromotionsManagement({ isLight = false, showToast = alert }) {
   const [promotions, setPromotions] = useState([]);
@@ -149,7 +150,9 @@ export function PromotionsManagement({ isLight = false, showToast = alert }) {
       </div>
 
       {loading ? (
-        <div style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-muted)' }}>Loading promotions from MySQL...</div>
+        <div role="status" aria-label="Loading promotions" className="responsive-card-grid" style={{ '--responsive-card-min': '280px', minHeight: '200px' }}>
+          {Array.from({ length: 4 }, (_, index) => <SkeletonCard key={index} lines={3} />)}
+        </div>
       ) : error ? (
         <div style={{ padding: '2rem', textAlign: 'center', color: '#ef4444' }}>{error}</div>
       ) : promotions.length === 0 ? (

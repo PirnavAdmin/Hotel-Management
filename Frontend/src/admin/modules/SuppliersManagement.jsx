@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Package, Plus, RefreshCw, Trash2, Phone, Mail, MapPin, ShoppingCart, CheckCircle } from 'lucide-react';
 import { apiGetSuppliers, apiCreateSupplier, apiDeleteSupplier, apiGetPurchaseOrders, apiCreatePurchaseOrder, apiUpdatePurchaseOrderStatus } from '../../api/supplierApi';
+import { SkeletonTable } from '../../common/Skeletons';
 
 export function SuppliersManagement({ isLight = false, showToast = alert }) {
   const [activeSubTab, setActiveSubTab] = useState('suppliers'); // 'suppliers' | 'orders'
@@ -245,7 +246,9 @@ export function SuppliersManagement({ isLight = false, showToast = alert }) {
       </div>
 
       {loading ? (
-        <div style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-muted)' }}>Loading records from MySQL...</div>
+        <div role="status" aria-label="Loading supplier records" style={{ background: 'var(--bg-card)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-subtle)', overflow: 'hidden', minHeight: '200px' }}>
+          <SkeletonTable rows={5} columns={5} />
+        </div>
       ) : error ? (
         <div style={{ padding: '2rem', textAlign: 'center', color: '#ef4444' }}>{error}</div>
       ) : activeSubTab === 'suppliers' ? (
@@ -375,7 +378,7 @@ export function SuppliersManagement({ isLight = false, showToast = alert }) {
 
       {/* Add Supplier Modal */}
       {isAddSupplierOpen && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999 }}>
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0, 0, 0, 0.4)', backdropFilter: 'blur(4px)', WebkitBackdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999 }}>
           <div style={{ background: 'var(--bg-card)', padding: '1.75rem', borderRadius: 'var(--radius-lg)', width: '90%', maxWidth: '420px', border: '1px solid var(--border-subtle)' }}>
             <h3 style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--text-main)', marginBottom: '1rem' }}>Register New Supplier</h3>
             <form onSubmit={handleCreateSupplier}>

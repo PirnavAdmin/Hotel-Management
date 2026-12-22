@@ -110,7 +110,7 @@ import { compareTablesNaturally } from "./utils/tableSortHelper";
 import { requestLiveInvoiceRecords } from "./utils/liveInvoiceData";
 import { getTodayDateString } from "./utils/invoiceCounter";
 import { useAppDialog } from "./common/DialogContext";
-import { SkeletonTable } from "./common/Skeletons";
+import { SkeletonTable, SkeletonPage } from "./common/Skeletons";
 
 const STORAGE_KEY_TABLES = "gourmet_pos_tables_v2_inr";
 const STORAGE_KEY_SETTLED_ORDER_IDS = "gourmet_pos_settled_order_ids";
@@ -5512,7 +5512,7 @@ export function App() {
       <main style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0, overflow: isPublicSaasRoute ? "auto" : "hidden" }}>
         {isPublicSaasRoute && (
           <ErrorBoundary>
-            <Suspense fallback={<div style={{ padding: 32, textAlign: "center", color: "var(--text-muted)" }}>Loading page...</div>}>
+            <Suspense fallback={<SkeletonPage />}>
               {isSuperAdminRoute ? (
                 <SuperAdminPortalPage
                   session={adminSession || posSession || kotSession}

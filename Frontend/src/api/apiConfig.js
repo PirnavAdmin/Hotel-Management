@@ -31,6 +31,20 @@ const DEFAULT_HEADERS = {
 };
 
 const inFlightGetRequests = new Map();
+const getResponseCache = new Map();
+
+export function invalidateApiCache(endpointPrefix = "") {
+  if (!endpointPrefix) {
+    getResponseCache.clear();
+    return;
+  }
+  const normalized = endpointPrefix.startsWith("/") ? endpointPrefix : `/${endpointPrefix}`;
+  for (const key of getResponseCache.keys()) {
+    if (key.includes(normalized)) {
+      getResponseCache.delete(key);
+    }
+  }
+}
 
 function recordApiMetric(endpoint, durationMs, status, error = false) {
   if (typeof window === "undefined") return;
@@ -216,9 +230,10 @@ async function performApiRequest(endpoint, options = {}) {
   }
 }
 
-/** Share concurrent identical GETs (including React StrictMode remounts). */
+/** Share concurrent identical GETs (including React StrictMode remounts) with optional TTL caching. */
 export function apiClient(endpoint, options = {}) {
   const method = String(options.method || "GET").toUpperCase();
+  const cacheTtlMs = Number(options.cacheTtlMs) || 0;
   if (method !== "GET" || options.signal) {
     return performApiRequest(endpoint, options);
   }
@@ -238,6 +253,15 @@ export function apiClient(endpoint, options = {}) {
     skipDefaultAuth: Boolean(options.skipDefaultAuth),
     headers: options.headers || {},
   });
+
+  if (cacheTtlMs > 0 && !options.bypassCache) {
+    const cached = getResponseCache.get(key);
+    if (cached && cached.expiresAt > Date.now()) {
+      return Promise.resolve(cached.value);
+    }
+    if (cached) getResponseCache.delete(key);
+  }
+
   const existing = inFlightGetRequests.get(key);
   if (existing) {
     if (typeof window !== "undefined") {
@@ -249,7 +273,12 @@ export function apiClient(endpoint, options = {}) {
     return existing;
   }
 
-  const request = performApiRequest(endpoint, options).finally(() => {
+  const request = performApiRequest(endpoint, options).then((result) => {
+    if (cacheTtlMs > 0 && result?.success) {
+      getResponseCache.set(key, { value: result, expiresAt: Date.now() + cacheTtlMs });
+    }
+    return result;
+  }).finally(() => {
     if (inFlightGetRequests.get(key) === request) inFlightGetRequests.delete(key);
   });
   inFlightGetRequests.set(key, request);

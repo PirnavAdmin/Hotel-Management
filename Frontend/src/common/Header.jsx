@@ -1,4 +1,5 @@
 import { ThemeToggle } from './ThemeToggle';
+import { LiveClock } from './LiveClock';
 import React, { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useLocation } from "react-router-dom";
@@ -111,7 +112,6 @@ export function Header({
   const isKotRoute = location.pathname === "/kot";
   const isAdminRoute = location.pathname === "/admin";
 
-  const [time, setTime] = useState(new Date());
   const [serviceMode, setServiceMode] = useState("dine-in");
 
   useEffect(() => {
@@ -243,11 +243,6 @@ export function Header({
       };
     }
   }, [showNotifMenu]);
-
-  useEffect(() => {
-    const timer = setInterval(() => setTime(new Date()), 1000);
-    return () => clearInterval(timer);
-  }, []);
 
   const safeTables = Array.isArray(tables) ? tables : [];
 
@@ -498,46 +493,7 @@ export function Header({
           flexShrink: 0,
         }}
       >
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "0.35rem",
-            color: "var(--text-main)",
-          }}
-        >
-          <Calendar size={14} color="var(--accent-amber)" />
-          <span>
-            {time.toLocaleDateString("en-IN", {
-              weekday: "short",
-              day: "2-digit",
-              month: "short",
-              year: "numeric",
-            })}
-          </span>
-        </div>
-        <span style={{ color: "var(--border-subtle)", opacity: 0.6 }}>•</span>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "0.35rem",
-            color: "var(--accent-amber-light)",
-          }}
-        >
-          <Clock
-            size={14}
-            color="var(--accent-amber)"
-            className="pulse-indicator"
-          />
-          <span>
-            {time.toLocaleTimeString([], {
-              hour: "2-digit",
-              minute: "2-digit",
-              second: "2-digit",
-            })}
-          </span>
-        </div>
+        <LiveClock variant="pos" locale="en-IN" showYear={true} />
       </div>
 
       <div
