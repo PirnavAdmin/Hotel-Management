@@ -20,9 +20,19 @@ public class TableService
         _logger = logger;
     }
 
-    public async Task<List<TableResponseDto>> GetTablesAsync(string? section = null, string? status = null, long? branchId = null)
+    private static long EnsureValidBranchId(long branchId)
     {
-        long targetBranch = branchId.HasValue && branchId.Value > 0 ? branchId.Value : 1;
+        if (branchId <= 0)
+        {
+            throw new ArgumentException("A valid branchId (> 0) is required for table operations.", nameof(branchId));
+        }
+
+        return branchId;
+    }
+
+    public async Task<List<TableResponseDto>> GetTablesAsync(long branchId, string? section = null, string? status = null)
+    {
+        long targetBranch = EnsureValidBranchId(branchId);
         _logger.LogInformation("GetTablesAsync executing: BranchId={BranchId}, Section={Section}, Status={Status}", targetBranch, section, status);
 
         var parameters = new Dictionary<string, object?>
@@ -40,6 +50,7 @@ public class TableService
         };
 
         var tables = await _spService.ExecuteQueryAsync("sp_manage_restaurant_tables", MapFromReader, parameters);
+        tables = tables.Where(t => t.BranchId == targetBranch).ToList();
 
         if (!string.IsNullOrWhiteSpace(section))
         {
@@ -57,10 +68,10 @@ public class TableService
         return tables;
     }
 
-    public async Task<TableSummaryDto> GetTableSummaryAsync(long? branchId = null)
+    public async Task<TableSummaryDto> GetTableSummaryAsync(long branchId)
     {
-        long targetBranch = branchId.HasValue && branchId.Value > 0 ? branchId.Value : 1;
-        var tables = await GetTablesAsync(branchId: targetBranch);
+        long targetBranch = EnsureValidBranchId(branchId);
+        var tables = await GetTablesAsync(targetBranch);
 
         int totalTables = tables.Count;
         int totalChairs = tables.Sum(t => t.CapacityChairs > 0 ? t.CapacityChairs : t.Capacity);
@@ -78,22 +89,14 @@ public class TableService
         };
     }
 
-    public async Task<TableResponseDto?> GetTableByIdAsync(long id, long? branchId = null)
+    public async Task<TableResponseDto?> GetTableByIdAsync(long id, long branchId)
     {
-        long targetBranch = branchId.HasValue && branchId.Value > 0 ? branchId.Value : 1;
-        var tables = await GetTablesAsync(branchId: targetBranch);
-        var found = tables.FirstOrDefault(t => t.TableId == id);
-        if (found != null) return found;
-
-        var direct = await _spService.ExecuteSqlQueryAsync(
-            "SELECT t.*, (SELECT o.order_number FROM restaurant_orders o LEFT JOIN dining_tables dt ON dt.dining_table_id = o.dining_table_id AND dt.is_active = 1 AND dt.is_deleted = 0 WHERE o.is_active = 1 AND o.is_deleted = 0 AND LOWER(o.order_status) IN ('active', 'billed') AND ((dt.dining_table_id IS NOT NULL AND (dt.table_number = t.table_name OR dt.table_number = t.table_number)) OR (dt.dining_table_id IS NULL AND o.dining_table_id = t.table_id)) ORDER BY o.order_id DESC LIMIT 1) AS active_order_number FROM restaurant_tables t WHERE t.table_id = @id AND t.deleted_at IS NULL",
-            MapFromReader,
-            new Dictionary<string, object?> { { "id", id } });
-
-        return direct.Count > 0 ? direct[0] : null;
+        long targetBranch = EnsureValidBranchId(branchId);
+        var tables = await GetTablesAsync(targetBranch);
+        return tables.FirstOrDefault(t => t.TableId == id);
     }
 
-    public async Task<TableResponseDto> CreateTableAsync(CreateTableDto dto)
+    public async Task<TableResponseDto> CreateTableAsync(CreateTableDto dto, long branchId)
     {
         var resolvedNumber = !string.IsNullOrWhiteSpace(dto.TableNumber) ? dto.TableNumber.Trim() : (dto.Number?.Trim() ?? string.Empty);
         var resolvedName = !string.IsNullOrWhiteSpace(dto.TableName) ? dto.TableName.Trim() : (!string.IsNullOrWhiteSpace(dto.Name) ? dto.Name.Trim() : resolvedNumber);
@@ -110,16 +113,16 @@ public class TableService
             throw new ArgumentException("Table Number / Identifier must not exceed 50 characters.");
         }
 
-        long branchId = dto.BranchId.HasValue && dto.BranchId.Value > 0 ? dto.BranchId.Value : 1;
+        long targetBranch = EnsureValidBranchId(branchId);
 
         // Validate Branch existence in database
         var branchCount = await _spService.ExecuteSqlScalarAsync<long>(
             "SELECT COUNT(*) FROM branches WHERE branch_id = @bid",
-            new Dictionary<string, object?> { { "bid", branchId } });
+            new Dictionary<string, object?> { { "bid", targetBranch } });
         if (branchCount == 0)
         {
-            _logger.LogWarning("CreateTableAsync rejected: BranchId {BranchId} does not exist in branches table.", branchId);
-            throw new ArgumentException($"Branch with ID {branchId} does not exist.");
+            _logger.LogWarning("CreateTableAsync rejected: BranchId {BranchId} does not exist in branches table.", targetBranch);
+            throw new ArgumentException($"Branch with ID {targetBranch} does not exist.");
         }
 
         // Resolve Assigned Server
@@ -162,13 +165,13 @@ public class TableService
         string status = !string.IsNullOrWhiteSpace(dto.Status) ? dto.Status.Trim().ToLower() : "available";
 
         _logger.LogInformation("CreateTableAsync initiating: TableNumber='{TableNumber}', TableName='{TableName}', BranchId={BranchId}, Capacity={Capacity}, Location='{Location}', Status='{Status}', AssignedServerId={AssignedServerId}",
-            resolvedNumber, dto.TableName, branchId, capacity, location, status, resolvedServerId);
+            resolvedNumber, dto.TableName, targetBranch, capacity, location, status, resolvedServerId);
 
         var parameters = new Dictionary<string, object?>
         {
             { "p_action", "CREATE" },
             { "p_table_id", null },
-            { "p_branch_id", branchId },
+            { "p_branch_id", targetBranch },
             { "p_table_number", resolvedNumber },
             { "p_table_name", resolvedName },
             { "p_capacity", capacity },
@@ -195,11 +198,11 @@ public class TableService
             {
                 await _spService.ExecuteSqlNonQueryAsync(
                     "INSERT INTO dining_tables (dining_table_id, section_id, table_number, seating_capacity, status, is_active, is_deleted, created_at, updated_at, branch_id, outlet_id) VALUES (@tid, 1, @tnum, @cap, @stat, 1, 0, NOW(), NOW(), @bid, 1) ON DUPLICATE KEY UPDATE table_number = VALUES(table_number), seating_capacity = VALUES(seating_capacity), status = VALUES(status);",
-                    new Dictionary<string, object?> { { "tid", result.DataId.Value }, { "tnum", resolvedNumber }, { "cap", capacity }, { "stat", status }, { "bid", branchId } });
+                    new Dictionary<string, object?> { { "tid", result.DataId.Value }, { "tnum", resolvedNumber }, { "cap", capacity }, { "stat", status }, { "bid", targetBranch } });
             }
             catch { }
 
-            var created = await GetTableByIdAsync(result.DataId.Value, branchId);
+            var created = await GetTableByIdAsync(result.DataId.Value, targetBranch);
             if (created != null) return created;
         }
 
@@ -207,12 +210,13 @@ public class TableService
         throw new InvalidOperationException(result?.Message ?? "Failed to create table in database.");
     }
 
-    public async Task<TableResponseDto?> UpdateTableAsync(long id, UpdateTableDto dto)
+    public async Task<TableResponseDto?> UpdateTableAsync(long id, UpdateTableDto dto, long branchId)
     {
-        var existing = await GetTableByIdAsync(id);
+        long targetBranch = EnsureValidBranchId(branchId);
+        var existing = await GetTableByIdAsync(id, targetBranch);
         if (existing == null)
         {
-            _logger.LogWarning("UpdateTableAsync: Table with ID {TableId} not found.", id);
+            _logger.LogWarning("UpdateTableAsync: Table with ID {TableId} not found in branch {BranchId}.", id, targetBranch);
             return null;
         }
 
@@ -223,20 +227,6 @@ public class TableService
         {
             _logger.LogWarning("UpdateTableAsync rejected: Table Number '{TableNumber}' exceeds 50 characters.", resolvedNumber);
             throw new ArgumentException("Table Number / Identifier must not exceed 50 characters.");
-        }
-
-        long branchId = dto.BranchId.HasValue && dto.BranchId.Value > 0 ? dto.BranchId.Value : existing.BranchId;
-
-        // Validate Branch existence if passed
-        if (dto.BranchId.HasValue && dto.BranchId.Value > 0)
-        {
-            var branchCount = await _spService.ExecuteSqlScalarAsync<long>(
-                "SELECT COUNT(*) FROM branches WHERE branch_id = @bid",
-                new Dictionary<string, object?> { { "bid", branchId } });
-            if (branchCount == 0)
-            {
-                throw new ArgumentException($"Branch with ID {branchId} does not exist.");
-            }
         }
 
         // Resolve Assigned Server
@@ -282,13 +272,13 @@ public class TableService
         string location = !string.IsNullOrWhiteSpace(dto.Location) ? dto.Location.Trim() : (!string.IsNullOrWhiteSpace(dto.SectionArea) ? dto.SectionArea.Trim() : existing.SectionArea);
 
         _logger.LogInformation("UpdateTableAsync initiating: TableId={TableId}, TableNumber='{TableNumber}', BranchId={BranchId}, Capacity={Capacity}, Location='{Location}', AssignedServerId={AssignedServerId}",
-            id, resolvedNumber, branchId, capacity, location, resolvedServerId);
+            id, resolvedNumber, targetBranch, capacity, location, resolvedServerId);
 
         var parameters = new Dictionary<string, object?>
         {
             { "p_action", "UPDATE_DETAILS" },
             { "p_table_id", id },
-            { "p_branch_id", branchId },
+            { "p_branch_id", targetBranch },
             { "p_table_number", resolvedNumber },
             { "p_table_name", resolvedName },
             { "p_capacity", capacity },
@@ -310,37 +300,44 @@ public class TableService
         if (dto.OccupiedChairs.HasValue)
         {
             await _spService.ExecuteSqlNonQueryAsync(
-                "UPDATE restaurant_tables SET occupied_chairs = @occupied, updated_at = NOW() WHERE table_id = @tid;",
-                new Dictionary<string, object?> { { "occupied", Math.Max(0, dto.OccupiedChairs.Value) }, { "tid", id } });
+                "UPDATE restaurant_tables SET occupied_chairs = @occupied, updated_at = NOW() WHERE table_id = @tid AND branch_id = @bid;",
+                new Dictionary<string, object?> { { "occupied", Math.Max(0, dto.OccupiedChairs.Value) }, { "tid", id }, { "bid", targetBranch } });
         }
 
         try
         {
             await _spService.ExecuteSqlNonQueryAsync(
-                "UPDATE dining_tables SET table_number = @tnum, seating_capacity = @cap, updated_at = NOW() WHERE dining_table_id = @tid;",
-                new Dictionary<string, object?> { { "tnum", resolvedNumber }, { "cap", capacity }, { "tid", id } });
+                "UPDATE dining_tables SET table_number = @tnum, seating_capacity = @cap, updated_at = NOW() WHERE dining_table_id = @tid AND branch_id = @bid;",
+                new Dictionary<string, object?> { { "tnum", resolvedNumber }, { "cap", capacity }, { "tid", id }, { "bid", targetBranch } });
             await _spService.ExecuteSqlNonQueryAsync(
-                "UPDATE restaurant_tables SET assigned_server_id = @sid, updated_at = NOW() WHERE table_id = @tid;",
-                new Dictionary<string, object?> { { "sid", resolvedServerId }, { "tid", id } });
+                "UPDATE restaurant_tables SET assigned_server_id = @sid, updated_at = NOW() WHERE table_id = @tid AND branch_id = @bid;",
+                new Dictionary<string, object?> { { "sid", resolvedServerId }, { "tid", id }, { "bid", targetBranch } });
         }
         catch { }
 
         if (!string.IsNullOrWhiteSpace(dto.Status))
         {
-            await UpdateTableStatusAsync(id, dto.Status);
+            await UpdateTableStatusAsync(id, dto.Status, targetBranch);
         }
 
-        return await GetTableByIdAsync(id);
+        return await GetTableByIdAsync(id, targetBranch);
     }
 
-    public async Task<TableResponseDto?> UpdateTableStatusAsync(long id, string status)
+    public async Task<TableResponseDto?> UpdateTableStatusAsync(long id, string status, long branchId)
     {
-        _logger.LogInformation("UpdateTableStatusAsync: TableId={TableId}, Status='{Status}'", id, status);
+        long targetBranch = EnsureValidBranchId(branchId);
+        var existing = await GetTableByIdAsync(id, targetBranch);
+        if (existing == null)
+        {
+            return null;
+        }
+
+        _logger.LogInformation("UpdateTableStatusAsync: TableId={TableId}, BranchId={BranchId}, Status='{Status}'", id, targetBranch, status);
         var parameters = new Dictionary<string, object?>
         {
             { "p_action", "UPDATE_STATUS" },
             { "p_table_id", id },
-            { "p_branch_id", null },
+            { "p_branch_id", targetBranch },
             { "p_table_number", null },
             { "p_table_name", null },
             { "p_capacity", null },
@@ -356,32 +353,29 @@ public class TableService
             var normalizedStatus = status.Trim().ToLowerInvariant();
             var clearsOccupancy = normalizedStatus is "available" or "vacant" or "free";
             var tableUpdateSql = clearsOccupancy
-                ? "UPDATE restaurant_tables SET status = @stat, occupied_chairs = 0, updated_at = NOW() WHERE table_id = @tid;"
-                : "UPDATE restaurant_tables SET status = @stat, updated_at = NOW() WHERE table_id = @tid;";
+                ? "UPDATE restaurant_tables SET status = @stat, occupied_chairs = 0, updated_at = NOW() WHERE table_id = @tid AND branch_id = @bid;"
+                : "UPDATE restaurant_tables SET status = @stat, updated_at = NOW() WHERE table_id = @tid AND branch_id = @bid;";
             await _spService.ExecuteSqlNonQueryAsync(
                 tableUpdateSql,
-                new Dictionary<string, object?> { { "stat", normalizedStatus == "free" ? "available" : normalizedStatus }, { "tid", id } });
+                new Dictionary<string, object?> { { "stat", normalizedStatus == "free" ? "available" : normalizedStatus }, { "tid", id }, { "bid", targetBranch } });
         }
         catch { }
 
-        return await GetTableByIdAsync(id);
+        return await GetTableByIdAsync(id, targetBranch);
     }
 
-    public async Task<bool> DeleteTableAsync(long id)
+    public async Task<bool> DeleteTableAsync(long id, long branchId)
     {
-        _logger.LogInformation("DeleteTableAsync initiating: TableId={TableId}", id);
-        string? tableName = null;
-        string? tableNumber = null;
-        try
+        long targetBranch = EnsureValidBranchId(branchId);
+        _logger.LogInformation("DeleteTableAsync initiating: TableId={TableId}, BranchId={BranchId}", id, targetBranch);
+        var existing = await GetTableByIdAsync(id, targetBranch);
+        if (existing == null)
         {
-            var existing = await GetTableByIdAsync(id);
-            if (existing != null)
-            {
-                tableName = existing.TableName;
-                tableNumber = existing.TableNumber;
-            }
+            return false;
         }
-        catch { }
+
+        string? tableName = existing.TableName;
+        string? tableNumber = existing.TableNumber;
 
         bool spDeleted = false;
         try
@@ -390,7 +384,7 @@ public class TableService
             {
                 { "p_action", "DELETE" },
                 { "p_table_id", id },
-                { "p_branch_id", null },
+                { "p_branch_id", targetBranch },
                 { "p_table_number", null },
                 { "p_table_name", null },
                 { "p_capacity", null },
@@ -402,7 +396,7 @@ public class TableService
 
             var results = await _spService.ExecuteQueryAsync("sp_manage_restaurant_tables", MapSpOperationResult, parameters);
             var result = results.Count > 0 ? results[0] : null;
-            _logger.LogInformation("DeleteTableAsync sp_manage_restaurant_tables: TableId={TableId}, StatusCode={StatusCode}", id, result?.StatusCode);
+            _logger.LogInformation("DeleteTableAsync sp_manage_restaurant_tables: TableId={TableId}, BranchId={BranchId}, StatusCode={StatusCode}", id, targetBranch, result?.StatusCode);
             if (result != null && result.StatusCode == 200)
             {
                 spDeleted = true;
@@ -410,20 +404,20 @@ public class TableService
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "sp_manage_restaurant_tables threw for TableId={TableId}. Proceeding with direct soft-delete.", id);
+            _logger.LogWarning(ex, "sp_manage_restaurant_tables threw for TableId={TableId}, BranchId={BranchId}. Proceeding with scoped soft-delete.", id, targetBranch);
         }
 
-        // Direct database soft-delete fallback to guarantee table is marked inactive/deleted
+        // Scoped database soft-delete fallback to guarantee table is marked inactive/deleted within branch
         bool directDeleted = false;
         try
         {
             var affected = await _spService.ExecuteSqlNonQueryAsync(
-                "UPDATE restaurant_tables SET deleted_at = NOW(), status = 'inactive' WHERE table_id = @id AND deleted_at IS NULL;",
-                new Dictionary<string, object?> { { "id", id } });
+                "UPDATE restaurant_tables SET deleted_at = NOW(), status = 'inactive' WHERE table_id = @id AND branch_id = @bid AND deleted_at IS NULL;",
+                new Dictionary<string, object?> { { "id", id }, { "bid", targetBranch } });
 
             await _spService.ExecuteSqlNonQueryAsync(
-                "UPDATE dining_tables SET is_deleted = 1, is_active = 0, updated_at = NOW() WHERE dining_table_id = @tid OR (@tnum IS NOT NULL AND table_number = @tnum);",
-                new Dictionary<string, object?> { { "tid", id }, { "tnum", tableNumber ?? tableName } });
+                "UPDATE dining_tables SET is_deleted = 1, is_active = 0, updated_at = NOW() WHERE branch_id = @bid AND (dining_table_id = @tid OR (@tnum IS NOT NULL AND table_number = @tnum));",
+                new Dictionary<string, object?> { { "bid", targetBranch }, { "tid", id }, { "tnum", tableNumber ?? tableName } });
 
             if (affected > 0)
             {
@@ -432,15 +426,15 @@ public class TableService
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Direct soft-delete failed for TableId={TableId}", id);
+            _logger.LogWarning(ex, "Scoped soft-delete failed for TableId={TableId}, BranchId={BranchId}", id, targetBranch);
         }
 
-        // Verify if table is now inactive/deleted in restaurant_tables
+        // Verify if table is now inactive/deleted in restaurant_tables within branch
         try
         {
             var activeCount = await _spService.ExecuteSqlScalarAsync<long>(
-                "SELECT COUNT(*) FROM restaurant_tables WHERE table_id = @id AND deleted_at IS NULL",
-                new Dictionary<string, object?> { { "id", id } });
+                "SELECT COUNT(*) FROM restaurant_tables WHERE table_id = @id AND branch_id = @bid AND deleted_at IS NULL",
+                new Dictionary<string, object?> { { "id", id }, { "bid", targetBranch } });
             if (activeCount == 0)
             {
                 return true;
@@ -451,21 +445,21 @@ public class TableService
         return spDeleted || directDeleted;
     }
 
-    public async Task<TableResponseDto?> GetTableByIdOrIdentifierAsync(string identifier, long? branchId = null)
+    public async Task<TableResponseDto?> GetTableByIdOrIdentifierAsync(string identifier, long branchId)
     {
         if (string.IsNullOrWhiteSpace(identifier)) return null;
-        long targetBranch = branchId.HasValue && branchId.Value > 0 ? branchId.Value : 1;
+        long targetBranch = EnsureValidBranchId(branchId);
         var cleanIdentifier = identifier.Trim();
 
-        // 1. If numeric, check if table exists with table_id = numericId
+        // 1. If numeric, check if table exists with table_id = numericId in target branch
         if (long.TryParse(cleanIdentifier, out var numericId) && numericId > 0)
         {
             var byId = await GetTableByIdAsync(numericId, targetBranch);
             if (byId != null) return byId;
         }
 
-        // 2. Look up by table_number or table_name
-        var allTables = await GetTablesAsync(branchId: targetBranch);
+        // 2. Look up by table_number or table_name within target branch
+        var allTables = await GetTablesAsync(targetBranch);
         var match = allTables.FirstOrDefault(t => 
             t.TableId.ToString() == cleanIdentifier ||
             t.TableNumber.Equals(cleanIdentifier, StringComparison.OrdinalIgnoreCase) ||
@@ -490,13 +484,13 @@ public class TableService
 
         if (match != null) return match;
 
-        // 4. Fallback search directly in dining_tables table
+        // 4. Scoped fallback search in dining_tables within target branch
         try
         {
             var dtMatches = await _spService.ExecuteSqlQueryAsync(
-                "SELECT dining_table_id FROM dining_tables WHERE (dining_table_id = @num OR table_number = @ident OR LOWER(table_number) = LOWER(@ident)) AND is_deleted = 0 LIMIT 1",
+                "SELECT dining_table_id FROM dining_tables WHERE branch_id = @bid AND (dining_table_id = @num OR table_number = @ident OR LOWER(table_number) = LOWER(@ident)) AND is_deleted = 0 LIMIT 1",
                 r => Convert.ToInt64(r["dining_table_id"]),
-                new Dictionary<string, object?> { { "num", long.TryParse(cleanIdentifier, out var nid) ? nid : 0 }, { "ident", cleanIdentifier } });
+                new Dictionary<string, object?> { { "bid", targetBranch }, { "num", long.TryParse(cleanIdentifier, out var nid) ? nid : 0 }, { "ident", cleanIdentifier } });
             if (dtMatches.Count > 0)
             {
                 var dtId = dtMatches[0];
@@ -509,47 +503,54 @@ public class TableService
         return null;
     }
 
-    public async Task<bool> DeleteTableByIdOrIdentifierAsync(string identifier, long? branchId = null)
+    public async Task<bool> DeleteTableByIdOrIdentifierAsync(string identifier, long branchId)
     {
         if (string.IsNullOrWhiteSpace(identifier)) return false;
+        long targetBranch = EnsureValidBranchId(branchId);
 
-        var match = await GetTableByIdOrIdentifierAsync(identifier, branchId);
-        long? tableIdToDelete = match?.TableId;
-
-        if (!tableIdToDelete.HasValue && long.TryParse(identifier.Trim(), out var directId) && directId > 0)
+        var match = await GetTableByIdOrIdentifierAsync(identifier, targetBranch);
+        if (match != null)
         {
-            tableIdToDelete = directId;
+            return await DeleteTableAsync(match.TableId, targetBranch);
         }
 
-        if (tableIdToDelete.HasValue)
-        {
-            return await DeleteTableAsync(tableIdToDelete.Value);
-        }
-
-        // Direct soft-delete by table_name or table_number if ID couldn't be resolved
+        // Scoped soft-delete by table_name or table_number within target branch
         try
         {
             var clean = identifier.Trim();
             var affected = await _spService.ExecuteSqlNonQueryAsync(
-                "UPDATE restaurant_tables SET deleted_at = NOW(), status = 'inactive' WHERE (table_name = @ident OR table_number = @ident) AND deleted_at IS NULL;",
-                new Dictionary<string, object?> { { "ident", clean } });
+                "UPDATE restaurant_tables SET deleted_at = NOW(), status = 'inactive' WHERE branch_id = @bid AND (table_name = @ident OR table_number = @ident) AND deleted_at IS NULL;",
+                new Dictionary<string, object?> { { "bid", targetBranch }, { "ident", clean } });
             await _spService.ExecuteSqlNonQueryAsync(
-                "UPDATE dining_tables SET is_deleted = 1, is_active = 0, updated_at = NOW() WHERE (table_number = @ident) AND is_deleted = 0;",
-                new Dictionary<string, object?> { { "ident", clean } });
+                "UPDATE dining_tables SET is_deleted = 1, is_active = 0, updated_at = NOW() WHERE branch_id = @bid AND (table_number = @ident) AND is_deleted = 0;",
+                new Dictionary<string, object?> { { "bid", targetBranch }, { "ident", clean } });
             return affected > 0;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to delete table by identifier {Identifier}", identifier);
+            _logger.LogError(ex, "Failed to delete table by identifier {Identifier} in branch {BranchId}", identifier, targetBranch);
             return false;
         }
     }
 
-    public async Task<(bool Success, string Message)> TransferTableAsync(long sourceTableId, long targetTableId)
+    public async Task<(bool Success, string Message)> TransferTableAsync(long sourceTableId, long targetTableId, long branchId)
     {
+        long targetBranch = EnsureValidBranchId(branchId);
         if (sourceTableId == targetTableId)
         {
             return (false, "Source and target table cannot be the same.");
+        }
+
+        var sourceTable = await GetTableByIdAsync(sourceTableId, targetBranch);
+        if (sourceTable == null)
+        {
+            return (false, $"Source table {sourceTableId} was not found in the active branch.");
+        }
+
+        var targetTable = await GetTableByIdAsync(targetTableId, targetBranch);
+        if (targetTable == null)
+        {
+            return (false, $"Target table {targetTableId} was not found in the active branch.");
         }
 
         try
@@ -610,7 +611,7 @@ public class TableService
         return new TableResponseDto
         {
             TableId = tableId,
-            BranchId = branchIdOrd >= 0 && !reader.IsDBNull(branchIdOrd) ? Convert.ToInt64(reader[branchIdOrd]) : 1,
+            BranchId = branchIdOrd >= 0 && !reader.IsDBNull(branchIdOrd) ? Convert.ToInt64(reader[branchIdOrd]) : 0,
             TableName = tableName,
             TableNumber = tableNumber,
             SectionArea = sectionArea,

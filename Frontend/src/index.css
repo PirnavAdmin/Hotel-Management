@@ -1485,6 +1485,20 @@ button:not(:disabled):active {
 }
 
 /* Occupied / Active table indicator */
+.responsive-table-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)) !important;
+  gap: 14px !important;
+  align-items: stretch !important;
+}
+
+.responsive-table-grid > * {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-radius: 12px;
+}
+
 .table-card-occupied, [data-status="occupied"] {
   animation: tableActiveGlow 3s ease-in-out infinite;
 }

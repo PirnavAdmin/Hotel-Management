@@ -74,7 +74,19 @@ public class StateController : ControllerBase
         {
             _logger.LogInformation("Fetching complete POS state via SPs.");
 
-            var rawTables = await _tableService.GetTablesAsync();
+            ResolvedWorkspaceScope? activeScope = null;
+            if (User?.Identity?.IsAuthenticated == true && _workspaceContext != null)
+            {
+                var resolution = await _workspaceContext.ResolveActiveWorkspaceAsync(User);
+                if (resolution.Success && resolution.Scope != null && resolution.Scope.BranchId > 0)
+                {
+                    activeScope = resolution.Scope;
+                }
+            }
+
+            var rawTables = activeScope != null
+                ? await _tableService.GetTablesAsync(activeScope.BranchId)
+                : new List<TableResponseDto>();
             var tables = rawTables.ConvertAll(t => new
             {
                 id = t.TableId,
@@ -93,10 +105,14 @@ public class StateController : ControllerBase
                 assignedServerRole = t.AssignedServerRole
             });
 
-            var categoriesList = await _menuItemService.GetCategoriesAsync();
+            var categoriesList = activeScope != null
+                ? await _menuItemService.GetCategoriesAsync(activeScope.BranchId)
+                : new List<string>();
             var categories = categoriesList.ConvertAll(c => new { id = Guid.NewGuid().ToString(), name = c, displayOrder = 0 });
 
-            var rawMenuItems = await _menuItemService.GetMenuItemsAsync();
+            var rawMenuItems = activeScope != null
+                ? await _menuItemService.GetMenuItemsAsync(activeScope.BranchId)
+                : new List<MenuItemResponseDto>();
             var menuItems = rawMenuItems.ConvertAll(m => new
             {
                 id = m.MenuItemId.ToString(),
