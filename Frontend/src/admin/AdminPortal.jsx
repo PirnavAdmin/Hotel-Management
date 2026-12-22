@@ -6015,9 +6015,9 @@ export function AdminPortal({
                               display: "grid",
                               gridTemplateColumns:
                                 adminKotTableFilter !== "all"
-                                  ? "minmax(200px, 320px)"
-                                  : "repeat(auto-fill, minmax(170px, 1fr))",
-                              gap: "0.85rem",
+                                  ? "minmax(235px, 320px)"
+                                  : "repeat(auto-fill, minmax(235px, 1fr))",
+                              gap: "0.65rem",
                               justifyContent:
                                 adminKotTableFilter !== "all" ? "center" : "stretch",
                               alignItems: "stretch",
@@ -6082,7 +6082,7 @@ export function AdminPortal({
                                     background: "var(--bg-secondary)",
                                     borderRadius: "var(--radius-md, 10px)",
                                     border: `1.5px solid ${cardBorderColor}`,
-                                    padding: "0.75rem 0.85rem",
+                                    padding: "0.55rem 0.65rem",
                                     position: "relative",
                                     cursor: "pointer",
                                     transition: "all 0.18s ease",
@@ -6090,8 +6090,8 @@ export function AdminPortal({
                                     display: "flex",
                                     flexDirection: "column",
                                     justifyContent: "space-between",
-                                    gap: "0.45rem",
-                                    minHeight: "220px",
+                                    gap: "0.32rem",
+                                    boxSizing: "border-box",
                                   }}
                                   onMouseEnter={(e) => {
                                     e.currentTarget.style.transform = "translateY(-2px)";
@@ -6174,15 +6174,15 @@ export function AdminPortal({
                                     {/* Row 2: Section & Server */}
                                     <div
                                       style={{
-                                        fontSize: "0.68rem",
+                                        fontSize: "0.66rem",
                                         color: "var(--text-dim)",
                                         display: "flex",
                                         alignItems: "center",
                                         justifyContent: "space-between",
                                         gap: "0.4rem",
-                                        paddingBottom: "0.35rem",
+                                        paddingBottom: "0.28rem",
                                         borderBottom: "1px solid var(--border-subtle)",
-                                        marginBottom: "0.35rem",
+                                        marginBottom: "0.28rem",
                                         whiteSpace: "nowrap",
                                         overflow: "hidden",
                                         textOverflow: "ellipsis",
@@ -6199,36 +6199,39 @@ export function AdminPortal({
                                     {/* Row 3: Status Badge Pill */}
                                     <div
                                       style={{
-                                        padding: "0.28rem 0.5rem",
+                                        padding: "0.2rem 0.45rem",
                                         borderRadius: "6px",
                                         background: statusBadge.bg,
                                         border: `1px solid ${statusBadge.border}`,
                                         color: statusBadge.color,
-                                        fontSize: "0.68rem",
+                                        fontSize: "0.66rem",
                                         fontWeight: 800,
                                         display: "flex",
                                         alignItems: "center",
                                         justifyContent: "space-between",
-                                        marginBottom: "0.4rem",
+                                        gap: "0.35rem",
+                                        whiteSpace: "nowrap",
+                                        overflow: "hidden",
+                                        marginBottom: "0.28rem",
                                       }}
                                     >
-                                      <span>{statusBadge.text}</span>
-                                      <span style={{ fontSize: "0.66rem", opacity: 0.85, fontWeight: 700 }}>
-                                        {tbl.orderTime || "Just Now"}
+                                      <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{statusBadge.text}</span>
+                                      <span style={{ fontSize: "0.64rem", opacity: 0.9, fontWeight: 700, flexShrink: 0 }}>
+                                        {tbl.orderTime ? formatDisplayTime(tbl.orderTime) : "Just Now"}
                                       </span>
                                     </div>
 
-                                    {/* Row 4: Items Preview Box (matching Image 2) */}
+                                    {/* Row 4: Items Preview Box (compact single-line summary) */}
                                     <div
                                       style={{
                                         background: "var(--bg-primary)",
                                         border: "1px solid var(--border-subtle)",
                                         borderRadius: "6px",
-                                        padding: "0.45rem 0.6rem",
-                                        fontSize: "0.72rem",
+                                        padding: "0.35rem 0.5rem",
+                                        fontSize: "0.68rem",
                                         display: "flex",
                                         flexDirection: "column",
-                                        gap: "0.2rem",
+                                        gap: "0.14rem",
                                       }}
                                     >
                                       <div
@@ -6238,107 +6241,116 @@ export function AdminPortal({
                                           alignItems: "center",
                                           fontWeight: 800,
                                           color: "var(--accent-amber-light, var(--accent-amber))",
-                                          fontSize: "0.74rem",
+                                          fontSize: "0.7rem",
+                                          whiteSpace: "nowrap",
                                         }}
                                       >
                                         <span>Items ({totalItemsCount}):</span>
-                                        <span style={{ fontSize: "0.68rem", color: "var(--text-muted)" }}>
+                                        <span style={{ fontSize: "0.66rem", color: "var(--text-muted)" }}>
                                           {activeItems.length} {activeItems.length === 1 ? "dish" : "dishes"}
                                         </span>
                                       </div>
 
                                       {firstItem ? (
-                                        <>
-                                          <div
-                                            style={{
-                                              color: "var(--text-main)",
-                                              fontWeight: 600,
-                                              whiteSpace: "nowrap",
-                                              overflow: "hidden",
-                                              textOverflow: "ellipsis",
-                                            }}
-                                          >
-                                            {firstItem.quantity || 1}x {firstItem.name}
-                                          </div>
-                                          {moreCount > 0 ? (
-                                            <div
-                                              style={{
-                                                color: "var(--text-dim)",
-                                                fontSize: "0.68rem",
-                                                fontStyle: "italic",
-                                              }}
-                                            >
-                                              + {moreCount} more {moreCount === 1 ? "dish" : "dishes"}...
-                                            </div>
-                                          ) : null}
-                                        </>
+                                        <div
+                                          title={moreCount > 0 ? `${firstItem.quantity || 1}x ${firstItem.name} (+${moreCount} more)` : `${firstItem.quantity || 1}x ${firstItem.name}`}
+                                          style={{
+                                            color: "var(--text-main)",
+                                            fontWeight: 600,
+                                            fontSize: "0.68rem",
+                                            whiteSpace: "nowrap",
+                                            overflow: "hidden",
+                                            textOverflow: "ellipsis",
+                                          }}
+                                        >
+                                          {firstItem.quantity || 1}x {firstItem.name}
+                                          {moreCount > 0 ? ` (+${moreCount} more)` : ""}
+                                        </div>
                                       ) : (
-                                        <div style={{ color: "var(--text-muted)", fontSize: "0.7rem" }}>
+                                        <div style={{ color: "var(--text-muted)", fontSize: "0.68rem" }}>
                                           No active items
                                         </div>
                                       )}
                                     </div>
                                   </div>
 
-                                  {/* Row 5: Action Button (matching Image 2) */}
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setSelectedKotModalTable(tbl);
-                                    }}
+                                  {/* Row 5: Compact Side-by-Side Action Buttons */}
+                                  <div
                                     style={{
-                                      width: "100%",
-                                      padding: "0.45rem 0.6rem",
-                                      borderRadius: "6px",
-                                      background: allCompleted
-                                        ? "rgba(16, 185, 129, 0.15)"
-                                        : "linear-gradient(135deg, color-mix(in srgb, var(--accent-amber) 20%, transparent), color-mix(in srgb, var(--accent-saffron) 20%, transparent))",
-                                      border: allCompleted
-                                        ? "1px solid rgba(16, 185, 129, 0.4)"
-                                        : "1px solid color-mix(in srgb, var(--accent-amber) 40%, transparent)",
-                                      color: allCompleted ? "#10b981" : "var(--accent-amber-light, var(--accent-amber))",
-                                      fontWeight: 800,
-                                      fontSize: "0.74rem",
-                                      cursor: "pointer",
-                                      display: "flex",
-                                      alignItems: "center",
-                                      justifyContent: "center",
-                                      gap: "0.35rem",
-                                      transition: "all 0.15s ease",
-                                      marginTop: "0.3rem",
+                                      display: "grid",
+                                      gridTemplateColumns: "minmax(0, 1.42fr) minmax(0, 1fr)",
+                                      gap: "0.3rem",
+                                      marginTop: "0.1rem",
                                     }}
                                   >
-                                    <ChefHat size={13} />
-                                    <span>View Items / Cook</span>
-                                    <ChevronRight size={13} />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleViewOrderDetails(tbl);
-                                    }}
-                                    style={{
-                                      width: "100%",
-                                      padding: "0.42rem 0.6rem",
-                                      borderRadius: "6px",
-                                      background: "var(--bg-tertiary)",
-                                      border: "1px solid var(--border-focus)",
-                                      color: "var(--text-main)",
-                                      fontWeight: 750,
-                                      fontSize: "0.74rem",
-                                      cursor: "pointer",
-                                      display: "flex",
-                                      alignItems: "center",
-                                      justifyContent: "center",
-                                      gap: "0.35rem",
-                                    }}
-                                    title="View API order details"
-                                  >
-                                    <Eye size={14} />
-                                    <span>View Order</span>
-                                  </button>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setSelectedKotModalTable(tbl);
+                                      }}
+                                      style={{
+                                        width: "100%",
+                                        minWidth: 0,
+                                        minHeight: "28px",
+                                        padding: "0.32rem 0.3rem",
+                                        borderRadius: "6px",
+                                        background: allCompleted
+                                          ? "rgba(16, 185, 129, 0.15)"
+                                          : "linear-gradient(135deg, color-mix(in srgb, var(--accent-amber) 20%, transparent), color-mix(in srgb, var(--accent-saffron) 20%, transparent))",
+                                        border: allCompleted
+                                          ? "1px solid rgba(16, 185, 129, 0.4)"
+                                          : "1px solid color-mix(in srgb, var(--accent-amber) 40%, transparent)",
+                                        color: allCompleted ? "#10b981" : "var(--accent-amber-light, var(--accent-amber))",
+                                        fontWeight: 800,
+                                        fontSize: "0.66rem",
+                                        whiteSpace: "nowrap",
+                                        overflow: "hidden",
+                                        textOverflow: "ellipsis",
+                                        cursor: "pointer",
+                                        display: "flex",
+                                        alignItems: "center",
+                                        justifyContent: "center",
+                                        gap: "0.25rem",
+                                        transition: "all 0.15s ease",
+                                      }}
+                                      title="View Items / Cook"
+                                    >
+                                      <ChefHat size={11} style={{ flexShrink: 0 }} />
+                                      <span>View Items / Cook</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleViewOrderDetails(tbl);
+                                      }}
+                                      style={{
+                                        width: "100%",
+                                        minWidth: 0,
+                                        minHeight: "28px",
+                                        padding: "0.32rem 0.3rem",
+                                        borderRadius: "6px",
+                                        background: "var(--bg-tertiary)",
+                                        border: "1px solid var(--border-focus)",
+                                        color: "var(--text-main)",
+                                        fontWeight: 750,
+                                        fontSize: "0.66rem",
+                                        whiteSpace: "nowrap",
+                                        overflow: "hidden",
+                                        textOverflow: "ellipsis",
+                                        cursor: "pointer",
+                                        display: "flex",
+                                        alignItems: "center",
+                                        justifyContent: "center",
+                                        gap: "0.25rem",
+                                      }}
+                                      title="View API order details"
+                                    >
+                                      <Eye size={11} style={{ flexShrink: 0 }} />
+                                      <span>View Order</span>
+                                    </button>
+                                  </div>
                                 </div>
                               );
                             })}
