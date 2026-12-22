@@ -249,6 +249,7 @@ import {
   Minus,
   Check,
   Lock,
+  Eye,
 } from "lucide-react";
 import { formatCurrency } from "../utils/formatCurrency";
 import { getTableSortNumber, compareTablesNaturally, getTableBadgeText } from "../utils/tableSortHelper";
@@ -985,19 +986,25 @@ export function TableView({
   const [selectedSeatIds, setSelectedSeatIds] = useState([]);
   const [isEditingSeats, setIsEditingSeats] = useState(false);
   const [customSeatLabels, setCustomSeatLabels] = useState({});
+  const [viewOrdersTableId, setViewOrdersTableId] = useState(null);
+  const viewOrdersTable = useMemo(
+    () => (viewOrdersTableId == null ? null : tables.find((t) => String(t.id) === String(viewOrdersTableId)) || null),
+    [tables, viewOrdersTableId],
+  );
 
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === "Escape") {
         setSelectedSeatTable(null);
         setIsEditingSeats(false);
+        setViewOrdersTableId(null);
       }
     };
-    if (selectedSeatTable) {
+    if (selectedSeatTable || viewOrdersTableId != null) {
       window.addEventListener("keydown", handleKeyDown);
     }
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [selectedSeatTable]);
+  }, [selectedSeatTable, viewOrdersTableId]);
 
   const handleOpenSeatModal = (table) => {
     setSelectedSeatTable(table);
@@ -1699,27 +1706,22 @@ export function TableView({
           className="responsive-table-grid"
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fill, minmax(215px, 1fr))",
+            gridTemplateColumns: "repeat(auto-fill, minmax(195px, 1fr))",
             gap: "0.65rem",
-            alignItems: "start",
+            alignItems: "stretch",
             paddingBottom: "1.5rem",
           }}
         >
           {filteredTables.map((table) => {
             const items = Array.isArray(table?.items) ? table.items : [];
-            const hasActiveItems = items.some(
+            const activeItems = items.filter(
               (i) => i && i.status !== "cancelled" && i.kotStatus !== "cancelled",
             );
-            const subtotal = items.reduce(
-              (sum, item) =>
-                sum + (Number(item?.price) || 0) * (Number(item?.quantity) || 1),
+            const hasActiveItems = activeItems.length > 0;
+            const activeItemCount = activeItems.reduce(
+              (sum, i) => sum + (Number(i?.quantity) || 1),
               0,
             );
-            const totalItemsCount = items.reduce(
-              (sum, item) => sum + (Number(item?.quantity) || 1),
-              0,
-            );
-
             let statusColor = "var(--status-vacant)";
             let statusText = "Vacant";
             let statusBg = "var(--status-vacant-bg)";
@@ -1736,25 +1738,6 @@ export function TableView({
               statusText = "Dining";
               statusBg = "var(--status-occupied-bg)";
             }
-            const hasCooking =
-              isOccupied && items.some((i) => i.kotStatus === "cooking");
-            const allReady =
-              isOccupied &&
-              items.length > 0 &&
-              items.every(
-                (i) =>
-                  i.kotStatus === "ready" ||
-                  i.kotStatus === "served" ||
-                  i.kotStatus === "completed",
-              );
-            const hasReady =
-              isOccupied && items.some((i) => i.kotStatus === "ready");
-            const readyCount = isOccupied
-              ? items.filter(
-                (i) => i.kotStatus === "ready" || i.kotStatus === "served",
-              ).length
-              : 0;
-
             const isTable5 = table.id === 5;
 
             const cardBorderColor = isBilled
@@ -1783,7 +1766,9 @@ export function TableView({
                   background: "var(--bg-secondary)",
                   borderRadius: "var(--radius-md)",
                   border: isLockedByOther ? "1.5px solid var(--accent-amber)" : `1.5px solid ${cardBorderColor}`,
-                  padding: "0.65rem 0.72rem",
+                  padding: "0.6rem 0.65rem",
+                  height: "100%",
+                  boxSizing: "border-box",
                   position: "relative",
                   cursor: isLockedByOther ? "not-allowed" : "pointer",
                   opacity: isLockedByOther ? 0.9 : 1,
@@ -1792,7 +1777,7 @@ export function TableView({
                   display: "flex",
                   flexDirection: "column",
                   justifyContent: "space-between",
-                  gap: "0.38rem",
+                  gap: "0.35rem",
                 }}
                 onMouseEnter={(e) => {
                   e.currentTarget.style.transform = "translateY(-2px)";
@@ -2043,268 +2028,115 @@ export function TableView({
                     </strong>
                   </div>
 
-                  {/* Kitchen Cooking Status Live Badge */}
-                  {isOccupied && items.length > 0 && (
-                    <div style={{ marginTop: "0.32rem" }}>
-                      {allReady ? (
-                        <div
-                          style={{
-                            background: "rgba(16, 185, 129, 0.16)",
-                            border: "1.5px solid #10b981",
-                            borderRadius: "6px",
-                            padding: "3px 6px",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            boxShadow: "0 0 10px rgba(16, 185, 129, 0.25)",
-                          }}
-                        >
-                          <span
-                            style={{
-                              fontSize: "0.72rem",
-                              fontWeight: 900,
-                              color: "var(--success)",
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: "4px",
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            <span
-                              style={{
-                                width: "6px",
-                                height: "6px",
-                                borderRadius: "50%",
-                                background: "#10b981",
-                                display: "inline-block",
-                                flexShrink: 0,
-                              }}
-                              className="pulse-indicator"
-                            />
-                            🔔 Ready to Serve
-                          </span>
-                          <span
-                            style={{
-                              fontSize: "0.64rem",
-                              color: "var(--success)",
-                              fontWeight: 800,
-                              whiteSpace: "nowrap",
-                              flexShrink: 0,
-                            }}
-                          >
-                            Hot!
-                          </span>
-                        </div>
-                      ) : hasCooking ? (
-                        <div
-                          style={{
-                            background: "color-mix(in srgb, var(--accent-saffron) 15%, transparent)",
-                            border: "1px solid var(--accent-saffron)",
-                            borderRadius: "6px",
-                            padding: "3px 6px",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                          }}
-                        >
-                          <span
-                            style={{
-                              fontSize: "0.68rem",
-                              fontWeight: 800,
-                              color: "var(--accent-amber-light)",
-                              display: "flex",
-                              alignItems: "center",
-                              gap: "3px",
-                            }}
-                          >
-                            {readyCount > 0
-                              ? `🔥 Cooking (${readyCount}/${items.length} Ready)`
-                              : "🔥 Cooking in Kitchen"}
-                          </span>
-                        </div>
-                      ) : hasReady ? (
-                        <div
-                          style={{
-                            background: "rgba(16, 185, 129, 0.12)",
-                            border: "1px solid rgba(16, 185, 129, 0.4)",
-                            borderRadius: "6px",
-                            padding: "3px 6px",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                          }}
-                        >
-                          <span
-                            style={{
-                              fontSize: "0.68rem",
-                              fontWeight: 800,
-                              color: "var(--success)",
-                            }}
-                          >
-                            🔔 Dishes Ready ({readyCount}/{items.length})
-                          </span>
-                        </div>
-                      ) : (
-                        <div
-                          style={{
-                            background: "rgba(59, 130, 246, 0.1)",
-                            border: "1px solid rgba(59, 130, 246, 0.3)",
-                            borderRadius: "6px",
-                            padding: "3px 6px",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                          }}
-                        >
-                          <span
-                            style={{
-                              fontSize: "0.68rem",
-                              fontWeight: 700,
-                              color: "var(--info)",
-                            }}
-                          >
-                            📥 Order in Kitchen
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  )}
                 </div>
 
-                {/* Order Status & Financial Snapshot */}
-                <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem", marginTop: "auto" }}>
-                  {isOccupied && hasActiveItems && (
-                    <div style={{ marginTop: "0.05rem" }}>
-                      <div
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          marginBottom: "0.2rem",
+                {/* Compact Uniform Action Buttons */}
+                <div style={{ marginTop: "auto", paddingTop: "0.1rem" }}>
+                  {isOccupied && hasActiveItems ? (
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "minmax(0, 1.22fr) minmax(0, 1fr)",
+                        gap: "0.28rem",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setViewOrdersTableId(table.id);
                         }}
-                      >
-                        <span
-                          style={{
-                            fontSize: "0.68rem",
-                            color: "var(--text-muted)",
-                          }}
-                        >
-                          Items ({totalItemsCount}):
-                        </span>
-                        <span
-                          className="font-mono"
-                          style={{
-                            fontSize: "0.96rem",
-                            fontWeight: 800,
-                            color: "var(--accent-amber-light)",
-                          }}
-                        >
-                          {formatCurrency(subtotal)}
-                        </span>
-                      </div>
-
-                      {/* Compact Item Preview List */}
-                      <div
                         style={{
-                          background: "var(--bg-tertiary)",
+                          width: "100%",
+                          minWidth: 0,
+                          minHeight: "30px",
+                          padding: "0.34rem 0.24rem",
                           borderRadius: "var(--radius-sm)",
-                          padding: "0.25rem 0.45rem",
-                          fontSize: "0.68rem",
+                          background: "rgba(var(--surface-rgb), 0.06)",
                           color: "var(--text-main)",
-                          display: "flex",
-                          flexDirection: "column",
-                          gap: "0.15rem",
+                          border: "1px solid var(--border-subtle)",
+                          fontSize: "0.66rem",
+                          fontWeight: 700,
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          cursor: "pointer",
+                          transition: "all 0.15s ease",
+                        }}
+                        title={`View ${activeItemCount} ordered ${activeItemCount === 1 ? "item" : "items"} for this table`}
+                      >
+                        View Orders ({activeItemCount})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectTable(table.id);
+                        }}
+                        style={{
+                          width: "100%",
+                          minWidth: 0,
+                          minHeight: "30px",
+                          padding: "0.34rem 0.24rem",
+                          borderRadius: "var(--radius-sm)",
+                          background: isBilled
+                            ? "linear-gradient(135deg, color-mix(in srgb, var(--status-billed, #b862ff) 28%, transparent), color-mix(in srgb, var(--status-billed, #b862ff) 12%, transparent))"
+                            : "linear-gradient(135deg, color-mix(in srgb, var(--accent-amber) 28%, transparent), color-mix(in srgb, var(--accent-amber) 12%, transparent))",
+                          color: isBilled ? "var(--status-billed, #b862ff)" : "var(--accent-amber-light)",
+                          border: isBilled ? "1px solid var(--status-billed, #b862ff)" : "1px solid var(--accent-amber)",
+                          fontSize: "0.66rem",
+                          fontWeight: 700,
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          cursor: "pointer",
+                          transition: "all 0.15s ease",
                         }}
                       >
-                        {items.slice(0, 1).map((item, idx) => (
-                          <div
-                            key={idx}
-                            style={{
-                              display: "flex",
-                              justifyContent: "space-between",
-                              gap: "0.3rem",
-                              alignItems: "center",
-                            }}
-                          >
-                            <span
-                              title={`${item.quantity}x ${item.name}`}
-                              style={{
-                                color: "var(--text-muted)",
-                                fontSize: "0.76rem",
-                                overflow: "hidden",
-                                textOverflow: "ellipsis",
-                                whiteSpace: "nowrap",
-                                flex: 1,
-                                minWidth: 0,
-                              }}
-                            >
-                              {item.quantity}x {item.name}
-                            </span>
-                            <span
-                              className="font-mono"
-                              style={{ flexShrink: 0, fontSize: "0.7rem" }}
-                            >
-                              {formatCurrency(item.price * item.quantity)}
-                            </span>
-                          </div>
-                        ))}
-                        {items.length > 1 && (
-                          <div
-                            style={{
-                              color: "var(--text-dim)",
-                              fontSize: "0.64rem",
-                              fontStyle: "italic",
-                            }}
-                          >
-                            + {items.length - 1} more dish
-                            {items.length > 2 ? "es" : ""}...
-                          </div>
-                        )}
-                      </div>
+                        Manage Bill
+                      </button>
                     </div>
+                  ) : (
+                    <button
+                      type="button"
+                      style={{
+                        width: "100%",
+                        minHeight: "30px",
+                        padding: "0.34rem 0.5rem",
+                        borderRadius: "var(--radius-sm)",
+                        background:
+                          table.status === "vacant"
+                            ? "rgba(var(--surface-rgb),0.05)"
+                            : (isBilled
+                              ? "linear-gradient(135deg, color-mix(in srgb, var(--status-billed, #b862ff) 28%, transparent), color-mix(in srgb, var(--status-billed, #b862ff) 12%, transparent))"
+                              : "linear-gradient(135deg, color-mix(in srgb, var(--accent-amber) 28%, transparent), color-mix(in srgb, var(--accent-amber) 12%, transparent))"),
+                        color:
+                          table.status === "vacant"
+                            ? "var(--text-main)"
+                            : (isBilled
+                              ? "var(--status-billed, #b862ff)"
+                              : "var(--accent-amber-light)"),
+                        border:
+                          table.status === "vacant"
+                            ? "1px solid var(--border-subtle)"
+                            : (isBilled
+                              ? "1px solid var(--status-billed, #b862ff)"
+                              : "1px solid var(--accent-amber)"),
+                        fontSize: "0.72rem",
+                        fontWeight: 700,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "0.28rem",
+                        whiteSpace: "nowrap",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <Utensils size={11} color={isBilled ? "var(--status-billed, #b862ff)" : undefined} />
+                      <span>{isBilled ? "Manage Bill" : "Take Order"}</span>
+                      <ChevronRight size={11} />
+                    </button>
                   )}
-
-                  {/* Card Action Button */}
-                  <button
-                    style={{
-                      width: "100%",
-                      marginTop: "auto",
-                      padding: "0.38rem 0.55rem",
-                      borderRadius: "var(--radius-sm)",
-                      background:
-                        table.status === "vacant"
-                          ? "rgba(var(--surface-rgb),0.05)"
-                          : (isBilled
-                            ? "linear-gradient(135deg, color-mix(in srgb, var(--status-billed, #b862ff) 28%, transparent), color-mix(in srgb, var(--status-billed, #b862ff) 12%, transparent))"
-                            : "linear-gradient(135deg, color-mix(in srgb, var(--accent-amber) 28%, transparent), color-mix(in srgb, var(--accent-amber) 12%, transparent))"),
-                      color:
-                        table.status === "vacant"
-                          ? "var(--text-main)"
-                          : (isBilled
-                            ? "var(--status-billed, #b862ff)"
-                            : "var(--accent-amber-light)"),
-                      border:
-                        table.status === "vacant"
-                          ? "1px solid var(--border-subtle)"
-                          : (isBilled
-                            ? "1px solid var(--status-billed, #b862ff)"
-                            : "1px solid var(--accent-amber)"),
-                      fontSize: "0.76rem",
-                      fontWeight: 700,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: "0.3rem",
-                      whiteSpace: "nowrap",
-                      cursor: "pointer",
-                    }}
-                  >
-                    <Utensils size={12} color={isBilled ? "var(--status-billed, #b862ff)" : undefined} />
-                    <span>
-                      {isBilled ? "Manage Bill" : ((!isOccupied || !hasActiveItems) ? "Take Order" : "Manage Bill")}
-                    </span>
-                    <ChevronRight size={12} />
-                  </button>
                 </div>
               </div>
             );
@@ -3083,6 +2915,275 @@ export function TableView({
                     }}
                   >
                     Confirm Seats
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* View Orders Modal for Occupied Tables */}
+      {viewOrdersTable && (() => {
+        const modalItems = (Array.isArray(viewOrdersTable.items) ? viewOrdersTable.items : []).filter(
+          (i) => i && i.status !== "cancelled" && i.kotStatus !== "cancelled",
+        );
+        const modalSubtotal = modalItems.reduce(
+          (sum, item) => sum + (Number(item?.price) || 0) * (Number(item?.quantity) || 1),
+          0,
+        );
+        const modalItemCount = modalItems.reduce((sum, item) => sum + (Number(item?.quantity) || 1), 0);
+        const hasCooking = modalItems.some((i) => String(i.kotStatus || "").toLowerCase() === "cooking");
+        const allReady = modalItems.length > 0 && modalItems.every((i) => ["ready", "served", "completed"].includes(String(i.kotStatus || "").toLowerCase()));
+        const readyCount = modalItems.filter((i) => ["ready", "served", "completed"].includes(String(i.kotStatus || "").toLowerCase())).length;
+        const kitchenLabel = allReady
+          ? "Ready to Serve"
+          : hasCooking
+            ? (readyCount > 0 ? `Cooking (${readyCount}/${modalItems.length} Ready)` : "Cooking in Kitchen")
+            : readyCount > 0
+              ? `Dishes Ready (${readyCount}/${modalItems.length})`
+              : "Order in Kitchen";
+        const kitchenColor = allReady ? "#10b981" : hasCooking ? "var(--accent-amber-light)" : readyCount > 0 ? "#10b981" : "var(--info, #3b82f6)";
+        const kitchenBg = allReady || readyCount > 0
+          ? "rgba(16, 185, 129, 0.14)"
+          : hasCooking
+            ? "color-mix(in srgb, var(--accent-saffron) 15%, transparent)"
+            : "rgba(59, 130, 246, 0.12)";
+        const kitchenBorder = allReady || readyCount > 0
+          ? "rgba(16, 185, 129, 0.4)"
+          : hasCooking
+            ? "color-mix(in srgb, var(--accent-saffron) 45%, transparent)"
+            : "rgba(59, 130, 246, 0.35)";
+
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Orders for ${viewOrdersTable.name || `Table ${viewOrdersTable.id}`}`}
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setViewOrdersTableId(null);
+            }}
+            style={{
+              position: "fixed",
+              inset: 0,
+              zIndex: 1300,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "1rem",
+              background: "rgba(0, 0, 0, 0.65)",
+              backdropFilter: "blur(4px)",
+            }}
+          >
+            <div
+              style={{
+                width: "min(100%, 480px)",
+                maxHeight: "min(82vh, 640px)",
+                display: "flex",
+                flexDirection: "column",
+                overflow: "hidden",
+                borderRadius: "var(--radius-lg)",
+                border: "1px solid var(--border-subtle)",
+                background: "var(--bg-secondary)",
+                color: "var(--text-main)",
+                boxShadow: "0 24px 64px rgba(0, 0, 0, 0.45)",
+              }}
+            >
+              <div
+                style={{
+                  flex: "0 0 auto",
+                  display: "flex",
+                  alignItems: "flex-start",
+                  justifyContent: "space-between",
+                  gap: "0.75rem",
+                  padding: "0.9rem 1rem",
+                  borderBottom: "1px solid var(--border-subtle)",
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
+                    <Eye size={16} color="var(--accent-amber)" />
+                    <h3 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 800 }}>
+                      {viewOrdersTable.name || viewOrdersTable.tableName || viewOrdersTable.tableNumber || `Table ${viewOrdersTable.id}`}
+                    </h3>
+                    {modalItems.length > 0 && (
+                      <span
+                        style={{
+                          fontSize: "0.66rem",
+                          fontWeight: 700,
+                          padding: "2px 7px",
+                          borderRadius: "999px",
+                          color: kitchenColor,
+                          background: kitchenBg,
+                          border: `1px solid ${kitchenBorder}`,
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {kitchenLabel}
+                      </span>
+                    )}
+                  </div>
+                  <p style={{ margin: "0.2rem 0 0", fontSize: "0.76rem", color: "var(--text-muted)" }}>
+                    {viewOrdersTable.section || "Main Hall"} · Server: {viewOrdersTable.server || "Staff"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close order details"
+                  onClick={() => setViewOrdersTableId(null)}
+                  style={{
+                    width: "32px",
+                    height: "32px",
+                    flex: "0 0 auto",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    borderRadius: "8px",
+                    border: "1px solid var(--border-subtle)",
+                    background: "var(--bg-tertiary)",
+                    color: "var(--text-main)",
+                    cursor: "pointer",
+                  }}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div
+                style={{
+                  flex: "1 1 0%",
+                  minHeight: 0,
+                  overflowY: "auto",
+                  padding: "0.8rem 1rem",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "0.5rem",
+                }}
+              >
+                {modalItems.length === 0 ? (
+                  <p style={{ margin: "1rem 0", textAlign: "center", color: "var(--text-muted)", fontSize: "0.86rem" }}>
+                    No active ordered items for this table.
+                  </p>
+                ) : (
+                  modalItems.map((item, idx) => {
+                    const qty = Number(item?.quantity) || 1;
+                    const price = Number(item?.price) || 0;
+                    const kotStatus = String(item?.kotStatus || item?.status || "pending").toLowerCase();
+                    const kotLabel = kotStatus === "ready"
+                      ? "Ready"
+                      : kotStatus === "cooking"
+                        ? "Cooking"
+                        : kotStatus === "served" || kotStatus === "completed"
+                          ? "Served"
+                          : "Pending";
+                    const kotColor = kotStatus === "ready" || kotStatus === "served" || kotStatus === "completed"
+                      ? "#10b981"
+                      : kotStatus === "cooking"
+                        ? "var(--accent-amber-light)"
+                        : "var(--info, #3b82f6)";
+                    return (
+                      <div
+                        key={item.id ?? `${item.name}-${idx}`}
+                        style={{
+                          display: "flex",
+                          alignItems: "flex-start",
+                          justifyContent: "space-between",
+                          gap: "0.65rem",
+                          padding: "0.55rem 0.7rem",
+                          borderRadius: "8px",
+                          border: "1px solid var(--border-subtle)",
+                          background: "var(--bg-tertiary)",
+                        }}
+                      >
+                        <div style={{ minWidth: 0, flex: "1 1 auto" }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }}>
+                            <span
+                              style={{
+                                fontSize: "0.7rem",
+                                fontWeight: 800,
+                                padding: "1px 6px",
+                                borderRadius: "4px",
+                                background: "color-mix(in srgb, var(--accent-amber) 18%, transparent)",
+                                color: "var(--accent-amber-light)",
+                              }}
+                            >
+                              {qty}x
+                            </span>
+                            <strong style={{ fontSize: "0.84rem", overflowWrap: "anywhere" }}>{item.name}</strong>
+                          </div>
+                          {item.notes && (
+                            <div style={{ marginTop: "0.2rem", fontSize: "0.72rem", color: "var(--text-muted)" }}>
+                              Note: {item.notes}
+                            </div>
+                          )}
+                          <div style={{ marginTop: "0.2rem", fontSize: "0.7rem", fontWeight: 700, color: kotColor }}>
+                            {kotLabel}
+                          </div>
+                        </div>
+                        <span
+                          className="font-mono"
+                          style={{ flex: "0 0 auto", fontSize: "0.82rem", fontWeight: 700, color: "var(--text-main)", whiteSpace: "nowrap" }}
+                        >
+                          {formatCurrency(price * qty)}
+                        </span>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              <div
+                style={{
+                  flex: "0 0 auto",
+                  padding: "0.8rem 1rem",
+                  borderTop: "1px solid var(--border-subtle)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "0.65rem",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "0.88rem" }}>
+                  <span style={{ color: "var(--text-muted)" }}>Total ({modalItemCount} {modalItemCount === 1 ? "item" : "items"})</span>
+                  <strong className="font-mono" style={{ fontSize: "1rem", color: "var(--accent-amber-light)" }}>
+                    {formatCurrency(modalSubtotal)}
+                  </strong>
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
+                  <button
+                    type="button"
+                    onClick={() => setViewOrdersTableId(null)}
+                    style={{
+                      padding: "0.5rem 0.75rem",
+                      borderRadius: "8px",
+                      border: "1px solid var(--border-subtle)",
+                      background: "var(--bg-tertiary)",
+                      color: "var(--text-main)",
+                      fontSize: "0.82rem",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const targetId = viewOrdersTable.id;
+                      setViewOrdersTableId(null);
+                      onSelectTable(targetId);
+                    }}
+                    style={{
+                      padding: "0.5rem 0.75rem",
+                      borderRadius: "8px",
+                      border: "none",
+                      background: "linear-gradient(135deg, var(--accent-amber) 0%, var(--accent-saffron) 100%)",
+                      color: "#111827",
+                      fontSize: "0.82rem",
+                      fontWeight: 800,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Manage Bill
                   </button>
                 </div>
               </div>
