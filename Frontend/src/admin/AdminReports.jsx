@@ -1894,7 +1894,7 @@ export function AdminReports({
             </div>
 
             {/* Actions: Period Selector, Custom Date Range, CSV, Print, Fetch */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <div className="reports-toolbar">
               
               {/* Period Dropdown */}
               <div
@@ -1904,13 +1904,13 @@ export function AdminReports({
                   background: "var(--bg-tertiary)",
                   border: "1px solid var(--border-subtle)",
                   borderRadius: "8px",
-                  padding: "0.3rem 0.55rem",
-                  gap: "0.35rem",
-                  height: "32px",
+                  padding: "0 0.65rem",
+                  gap: "0.4rem",
+                  height: "36px",
                   boxSizing: "border-box",
                 }}
               >
-                <Calendar size={13} color="var(--accent-amber)" />
+                <Calendar size={13} color="var(--accent-amber)" style={{ flexShrink: 0 }} />
                 <SearchableSelect
                   value={filterPeriod}
                   onChange={(e) => handleSelectPeriod(e.target.value)}
@@ -1922,9 +1922,8 @@ export function AdminReports({
                     fontSize: "0.76rem",
                     fontWeight: 700,
                     cursor: "pointer",
-                    minWidth: "95px",
-                    minHeight: "unset",
-                    height: "auto",
+                    minWidth: "90px",
+                    height: "100%",
                     whiteSpace: "nowrap",
                     padding: "0",
                   }}
@@ -1960,11 +1959,13 @@ export function AdminReports({
                 style={{
                   display: "flex",
                   alignItems: "center",
-                  gap: "0.35rem",
+                  gap: "0.4rem",
                   background: filterPeriod === "custom" ? "color-mix(in srgb, var(--accent-amber) 12%, transparent)" : "var(--bg-tertiary)",
                   border: filterPeriod === "custom" ? "1.5px solid var(--accent-amber)" : "1px solid var(--border-subtle)",
-                  borderRadius: "9px",
-                  padding: "0.3rem 0.55rem",
+                  borderRadius: "8px",
+                  padding: "0 0.65rem",
+                  height: "36px",
+                  boxSizing: "border-box",
                   transition: "all 0.15s ease",
                 }}
               >
@@ -1972,7 +1973,7 @@ export function AdminReports({
                   onClick={() => {
                     try { startInputRef.current?.showPicker(); } catch {}
                   }}
-                  style={{ cursor: "pointer", display: "flex", alignItems: "center" }}
+                  style={{ cursor: "pointer", display: "flex", alignItems: "center", flexShrink: 0 }}
                   title="Click to select dates"
                 >
                   <Calendar size={13} color="var(--accent-amber)" style={{ flexShrink: 0 }} />
@@ -2003,7 +2004,7 @@ export function AdminReports({
                   }}
                   title="From Date"
                 />
-                <span style={{ fontSize: "0.7rem", color: "var(--text-muted)", fontWeight: 700 }}>to</span>
+                <span style={{ fontSize: "0.7rem", color: "var(--text-muted)", fontWeight: 700, flexShrink: 0 }}>to</span>
                 <input
                   type="date"
                   className="clean-date-input"
@@ -2040,20 +2041,23 @@ export function AdminReports({
                 style={{
                   background: "rgba(16, 185, 129, 0.12)",
                   border: "1.5px solid #10b981",
-                  borderRadius: "9px",
-                  padding: "0.38rem 0.75rem",
+                  borderRadius: "8px",
+                  padding: "0 0.8rem",
+                  height: "36px",
+                  boxSizing: "border-box",
                   color: "#059669",
                   fontSize: "0.75rem",
                   fontWeight: 700,
                   cursor: "pointer",
-                  display: "flex",
+                  display: "inline-flex",
                   alignItems: "center",
                   gap: "0.35rem",
+                  whiteSpace: "nowrap",
                   transition: "all 0.15s ease",
                 }}
                 title="Export report for this period to CSV spreadsheet"
               >
-                <Download size={13} color="#059669" />
+                <Download size={13} color="#059669" style={{ flexShrink: 0 }} />
                 <span style={{ color: "#059669", fontWeight: 700 }}>Export CSV</span>
               </button>
 
@@ -2067,20 +2071,23 @@ export function AdminReports({
                 style={{
                   background: "var(--bg-tertiary)",
                   border: "1px solid var(--border-subtle)",
-                  borderRadius: "9px",
-                  padding: "0.38rem 0.75rem",
+                  borderRadius: "8px",
+                  padding: "0 0.8rem",
+                  height: "36px",
+                  boxSizing: "border-box",
                   color: "var(--text-main)",
                   fontSize: "0.75rem",
                   fontWeight: 700,
                   cursor: "pointer",
-                  display: "flex",
+                  display: "inline-flex",
                   alignItems: "center",
                   gap: "0.35rem",
+                  whiteSpace: "nowrap",
                   transition: "all 0.15s ease",
                 }}
                 title="Print or export full audit report to PDF"
               >
-                <Printer size={13} color="var(--accent-amber)" />
+                <Printer size={13} color="var(--accent-amber)" style={{ flexShrink: 0 }} />
                 <span>Print Report</span>
               </button>
 
@@ -2091,15 +2098,18 @@ export function AdminReports({
                 style={{
                   background: "linear-gradient(135deg, var(--accent-amber) 0%, var(--accent-saffron) 100%)",
                   border: "none",
-                  borderRadius: "9px",
-                  padding: "0.38rem 0.8rem",
+                  borderRadius: "8px",
+                  padding: "0 0.85rem",
+                  height: "36px",
+                  boxSizing: "border-box",
                   color: "#ffffff",
                   fontSize: "0.75rem",
                   fontWeight: 700,
                   cursor: "pointer",
-                  display: "flex",
+                  display: "inline-flex",
                   alignItems: "center",
                   gap: "0.35rem",
+                  whiteSpace: "nowrap",
                   boxShadow: "0 2px 8px color-mix(in srgb, var(--accent-amber) 30%, transparent)",
                   transition: "all 0.15s ease",
                 }}
@@ -2107,6 +2117,7 @@ export function AdminReports({
                 <RefreshCw
                   size={12}
                   style={{
+                    flexShrink: 0,
                     transition: "transform 0.45s ease",
                     transform: isFetching ? "rotate(360deg)" : "none",
                   }}
