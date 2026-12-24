@@ -365,7 +365,9 @@ export function AdminTakeaway({
       // 3. Search query filter
       if (searchQuery.trim()) {
         const query = searchQuery.trim().toLowerCase();
-        const idMatch = String(order.id || "").toLowerCase().includes(query);
+        const idMatch =
+          String(order.id || "").toLowerCase().includes(query) ||
+          String(order.orderNumber || "").toLowerCase().includes(query);
         const nameMatch = String(order.customer || "").toLowerCase().includes(query);
         const phoneMatch = String(order.phone || "").toLowerCase().includes(query);
         if (!idMatch && !nameMatch && !phoneMatch) return false;
@@ -772,7 +774,7 @@ export function AdminTakeaway({
         </div>
 
         {/* Top Right Controls (Date Selector & + New Takeaway Button) */}
-        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
           {/* Date Selector Dropdown */}
           <div className="date-filter-dropdown-container" style={{ position: "relative" }}>
             <button
@@ -822,8 +824,8 @@ export function AdminTakeaway({
                   { label: "Today", value: "today" },
                   { label: "Yesterday", value: "yesterday" },
                   { label: "Last 7 Days", value: "7days" },
-                  { label: "This Month (Oct 2026)", value: "month" },
-                  { label: "01 Oct 2026 – 14 Oct 2026", value: "all" },
+                  { label: "This Month", value: "month" },
+                  { label: "All Dates", value: "all" },
                 ].map((preset) => (
                   <button
                     key={preset.value}
@@ -1217,8 +1219,8 @@ export function AdminTakeaway({
         style={{
           display: "flex",
           alignItems: "center",
+          flexWrap: "wrap",
           gap: "0.6rem",
-          overflowX: "auto",
           paddingBottom: "0.2rem",
         }}
       >
@@ -1244,7 +1246,10 @@ export function AdminTakeaway({
             <button
               key={tab.key}
               type="button"
-              onClick={() => setActiveTabStatus(tab.key)}
+              onClick={() => {
+                setActiveTabStatus(tab.key);
+                setSecondaryStatusFilter(tab.key);
+              }}
               style={{
                 display: "inline-flex",
                 alignItems: "center",
@@ -1324,11 +1329,16 @@ export function AdminTakeaway({
         </div>
 
         {/* Dropdown Filters and Refresh Button */}
-        <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", flexWrap: "wrap" }}>
           {/* Quick Date Select */}
           <select
             value={dateFilter}
-            onChange={(e) => setDateFilter(e.target.value)}
+            onChange={(e) => {
+              const val = e.target.value;
+              setDateFilter(val);
+              const labels = { all: "All Dates", today: "Today", yesterday: "Yesterday", "7days": "Last 7 Days", month: "This Month" };
+              setDateRangeLabel(labels[val] || "All Dates");
+            }}
             style={{
               height: "42px",
               padding: "0 1rem",
@@ -1352,7 +1362,11 @@ export function AdminTakeaway({
           {/* Secondary Status Filter */}
           <select
             value={secondaryStatusFilter}
-            onChange={(e) => setSecondaryStatusFilter(e.target.value)}
+            onChange={(e) => {
+              const val = e.target.value;
+              setSecondaryStatusFilter(val);
+              setActiveTabStatus(val);
+            }}
             style={{
               height: "42px",
               padding: "0 1rem",
@@ -1800,7 +1814,7 @@ export function AdminTakeaway({
             <span style={{ fontWeight: 700, color: "var(--text-main)" }}>
               {filteredOrders.length}
             </span>{" "}
-            orders
+            {filteredOrders.length === 1 ? "order" : "orders"}
           </div>
 
           {/* Pagination buttons */}

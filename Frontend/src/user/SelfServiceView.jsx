@@ -1266,7 +1266,7 @@ export function SelfServiceView({
         const count = menuItems.filter(
           (i) => (i.category || i.categoryName || "").trim().toLowerCase() === cat.toLowerCase()
         ).length;
-        return { value: cat, label: `${cat} (${count})` };
+        return { value: cat, label: `${String(cat || "").toUpperCase()} (${count})` };
       }),
     ],
     [categories, menuItems]

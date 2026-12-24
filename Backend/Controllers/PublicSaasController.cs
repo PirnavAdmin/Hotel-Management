@@ -18,7 +18,8 @@ namespace HMS.Controllers;
 [Tags("Public SaaS")]
 public class PublicSaasController : ControllerBase
 {
-    private static readonly Regex EmailRegex = new(@"^[^\s@]+@[^\s@]+\.[^\s@]+$", RegexOptions.Compiled);
+    private static readonly Regex EmailRegex = new(@"^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$", RegexOptions.Compiled);
+    private static readonly Regex OwnerNameRegex = new(@"^[a-zA-Z\s'\-.]{2,120}$", RegexOptions.Compiled);
     private static readonly Regex IndianMobileRegex = new(@"^[6-9]\d{9}$", RegexOptions.Compiled);
     private static readonly Regex GstinRegex = new(@"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$", RegexOptions.Compiled);
 
@@ -92,8 +93,10 @@ public class PublicSaasController : ControllerBase
         if (orgName.Length < 2) errors["organizationName"] = "Organization name must be at least 2 characters.";
         if (restName.Length < 2) errors["restaurantName"] = "Restaurant name must be at least 2 characters.";
         if (branchName.Length < 2) errors["branchName"] = "Primary branch name must be at least 2 characters.";
-        if (ownerName.Length < 2) errors["ownerName"] = "Owner full name must be at least 2 characters.";
-        if (string.IsNullOrEmpty(email) || !EmailRegex.IsMatch(email)) errors["email"] = "A valid work email is required.";
+        string ownerAlpha = Regex.Replace(ownerName, @"[^a-zA-Z]", string.Empty);
+        if (ownerName.Length < 2 || !OwnerNameRegex.IsMatch(ownerName) || ownerAlpha.Length < 2 || ownerAlpha.ToLowerInvariant().Distinct().Count() < 2 || Regex.IsMatch(ownerAlpha, @"(.)\1{3,}", RegexOptions.IgnoreCase))
+            errors["ownerName"] = "Please enter a valid owner full name (letters only, no repeated single characters).";
+        if (string.IsNullOrEmpty(email) || email.Contains("..", StringComparison.Ordinal) || !EmailRegex.IsMatch(email)) errors["email"] = "A valid work email is required.";
         if (!IndianMobileRegex.IsMatch(phone)) errors["phone"] = "A valid 10-digit Indian mobile number is required.";
         if (password.Length < 8 || !Regex.IsMatch(password, "[A-Za-z]") || !Regex.IsMatch(password, @"\d"))
         {

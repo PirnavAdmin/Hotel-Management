@@ -12,17 +12,17 @@ export function KOTModal({ table, barMenuItems = [], onClose, restaurantName = "
 
   const resolvedRestaurantName = (() => {
     const cleanProp = String(restaurantName || "").trim();
-    if (cleanProp && !/^restaurant$/i.test(cleanProp) && !/bhanu|avsr/i.test(cleanProp)) {
+    if (cleanProp && !/^restaurant$/i.test(cleanProp)) {
       return cleanProp;
     }
     try {
       const saved = JSON.parse(localStorage.getItem("gourmet_pos_settings_v1") || "{}");
       const savedName = String(saved?.restaurantName || "").trim();
-      if (savedName && !/^restaurant$/i.test(savedName) && !/bhanu|avsr/i.test(savedName)) {
+      if (savedName && !/^restaurant$/i.test(savedName)) {
         return savedName;
       }
     } catch {}
-    return "The Rustic Spin";
+    return "Restaurant";
   })();
 
   const resolvedGuests = (() => {

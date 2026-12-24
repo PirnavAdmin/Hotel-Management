@@ -2857,7 +2857,7 @@ export function AdminPortal({
                           />
                           <input
                             type="text"
-                            placeholder="Search dishes to edit, delete..."
+                            placeholder="Search dishes..."
                             value={searchFilter}
                             onChange={(e) => {
                               setSearchFilter(e.target.value);
@@ -3201,8 +3201,9 @@ export function AdminPortal({
                                             overflow: "hidden",
                                           }}
                                         >
-                                          {item.prepTime || ""} •{" "}
-                                          {item.description}
+                                          {[item.prepTime, item.description]
+                                            .filter(Boolean)
+                                            .join(" • ")}
                                         </div>
                                       </div>
                                     </div>
@@ -3474,7 +3475,7 @@ export function AdminPortal({
                               >
                                 {filteredItems.length}
                               </strong>{" "}
-                              items
+                              {filteredItems.length === 1 ? "item" : "items"}
                             </span>
                           </div>
 
@@ -3690,6 +3691,8 @@ export function AdminPortal({
                         display: "flex",
                         justifyContent: "space-between",
                         alignItems: "center",
+                        flexWrap: "wrap",
+                        gap: "0.75rem",
                         padding: "0.2rem 0",
                       }}
                     >
@@ -4505,6 +4508,8 @@ export function AdminPortal({
                         display: "flex",
                         justifyContent: "space-between",
                         alignItems: "center",
+                        flexWrap: "wrap",
+                        gap: "0.75rem",
                         padding: "0.2rem 0",
                       }}
                     >

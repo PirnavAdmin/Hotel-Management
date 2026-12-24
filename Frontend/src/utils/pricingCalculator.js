@@ -92,7 +92,7 @@ export function calculateOrderFinancials(items = [], options = {}) {
   );
 
   // 9. Rounding Rules
-  const roundingMode = String(options.roundingMode || "nearest").toLowerCase();
+  const roundingMode = String(options.roundingMode || "none").toLowerCase();
   let finalPayable = unroundedTotal;
 
   if (roundingMode === "rupee" || roundingMode === "nearest") {

@@ -7,7 +7,12 @@ function isValidFullName(value) {
   const trimmed = String(value ?? "").trim();
   if (!trimmed || /\d/.test(trimmed)) return false;
   const alphaOnly = trimmed.replace(/[^a-zA-Z]/g, "");
-  return FULL_NAME_REGEX.test(trimmed) && alphaOnly.length >= 2;
+  return (
+    FULL_NAME_REGEX.test(trimmed) &&
+    alphaOnly.length >= 2 &&
+    new Set(alphaOnly.toLowerCase()).size >= 2 &&
+    !/(.)\1{3,}/i.test(alphaOnly)
+  );
 }
 
 function isValidEmailAddress(value) {

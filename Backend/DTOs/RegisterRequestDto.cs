@@ -35,8 +35,10 @@ public class RegisterRequestDto
             if (string.IsNullOrWhiteSpace(value)) _phone = string.Empty;
             else
             {
-                var digits = System.Text.RegularExpressions.Regex.Replace(value, @"[^\d]", "");
-                _phone = !string.IsNullOrEmpty(digits) ? digits : value.Trim();
+                var trimmed = value.Trim();
+                bool hasPlus = trimmed.StartsWith('+');
+                var digits = System.Text.RegularExpressions.Regex.Replace(trimmed, @"[^\d]", "");
+                _phone = !string.IsNullOrEmpty(digits) ? (hasPlus ? "+" + digits : digits) : trimmed;
             }
         }
     }
@@ -74,7 +76,7 @@ public class RegisterRequestDto
 
     public string ConfirmPassword
     {
-        get => !string.IsNullOrEmpty(_confirmPassword) ? _confirmPassword : _password;
+        get => _confirmPassword;
         set => _confirmPassword = value ?? string.Empty;
     }
 

@@ -229,8 +229,8 @@
   background: linear-gradient(
     90deg,
     #ffffff 0%,
-    rgba(255, 255, 255, 0.96) 44%,
-    rgba(255, 255, 255, 0.25) 72%,
+    rgba(255, 255, 255, 0.96) 58%,
+    rgba(255, 255, 255, 0.35) 78%,
     rgba(255, 255, 255, 0) 100%
   );
   pointer-events: none;
@@ -249,8 +249,8 @@
   background: linear-gradient(
     90deg,
     #ffffff 0%,
-    rgba(255, 255, 255, 0.96) 44%,
-    rgba(255, 255, 255, 0.25) 72%,
+    rgba(255, 255, 255, 0.96) 58%,
+    rgba(255, 255, 255, 0.35) 78%,
     rgba(255, 255, 255, 0) 100%
   );
   pointer-events: none;
@@ -338,9 +338,13 @@
 }
 .customer-feature-item {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 13px;
   flex: 1;
+  min-width: 0;
+}
+.customer-feature-text {
+  min-width: 0;
 }
 .customer-feature-icon {
   display: flex;
@@ -3339,7 +3343,7 @@
   min-width: 0;
   min-height: 0;
   box-sizing: border-box;
-  grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
   grid-auto-rows: min-content;
   align-content: start;
   gap: 7px;
@@ -3482,11 +3486,12 @@
 
 .pos-takeaway-card-footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 3px;
+  gap: 4px;
   margin-top: 2px;
-  padding: 3px 6px 4px;
+  padding: 4px 6px 5px;
   border-top: 1px solid var(--border-subtle, #f1f5f9);
 }
 
@@ -3519,6 +3524,15 @@
 .pos-takeaway-add-btn:hover {
   filter: brightness(1.08);
   transform: translateY(-1px);
+}
+
+.pos-takeaway-add-btn:disabled {
+  max-width: 100%;
+  opacity: 0.72;
+  cursor: not-allowed;
+  transform: none;
+  filter: none;
+  white-space: nowrap;
 }
 
 .pos-takeaway-qty-stepper {

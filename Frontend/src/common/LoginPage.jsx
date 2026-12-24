@@ -461,10 +461,10 @@ export function LoginPage({
           if (loginResult.success) {
             onLoginSuccess(loginResult.session, 'admin');
           } else {
-            setSuccess('Account created successfully! Please sign in with your credentials.');
+            setError(loginResult.error || 'Account created, but automatic sign-in failed. Please sign in manually.');
             setMode('login');
             setUsername(regUser.trim());
-            setPassword(regPass.trim());
+            setPassword(regPass);
             clearRegForm();
           }
         }, 1000);
@@ -1005,22 +1005,22 @@ export function LoginPage({
               </Fld>
 
               {/* Mobile */}
-              <Fld label="Mobile Number *" icon={<Phone size={13} color="#475569" />} mb="0">
+              <Fld label="Mobile Number *" mb="0">
                 <div style={{ display: 'flex', gap: '4px', width: '100%' }}>
                   <select
                     aria-label="Country code"
                     value={regCountryCode}
                     onChange={e => { setRegCountryCode(e.target.value); setRegMobile(''); setError(''); }}
                     style={{
-                      width: '66px',
+                      width: '68px',
                       flexShrink: 0,
                       height: '38px',
-                      padding: '0 4px',
+                      padding: '0 6px',
                       borderRadius: '8px',
                       border: '1px solid var(--border-card)',
                       background: 'var(--input-bg)',
                       color: 'var(--text-main)',
-                      fontSize: '11.5px',
+                      fontSize: '12px',
                       fontWeight: 600,
                       cursor: 'pointer'
                     }}
@@ -1033,6 +1033,7 @@ export function LoginPage({
                     <option value="+61">+61</option>
                   </select>
                   <input
+                    className="bhanu-phone-input"
                     type="tel"
                     placeholder={regCountryCode === '+91' ? '10-digit mobile' : '7-15 digits'}
                     maxLength={regCountryCode === '+91' ? 10 : 15}

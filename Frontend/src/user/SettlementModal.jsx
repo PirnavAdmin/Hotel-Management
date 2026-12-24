@@ -193,13 +193,11 @@ export function SettlementModal({ table, menuItems = [], onClose, onConfirmPayme
       : 0;
   const taxableAmount = roundCurrency(Math.max(0, subtotal - discountAmount));
   const taxRate = 0.05;
-  const rawTaxAmount = taxableAmount * taxRate;
-  const taxAmount = roundCurrency(rawTaxAmount);
-  const rawServiceChargeAmount = table?.serviceCharge
-    ? taxableAmount * (table.serviceCharge / 100)
+  const taxAmount = roundCurrency(taxableAmount * taxRate);
+  const serviceChargeAmount = table?.serviceCharge
+    ? roundCurrency(taxableAmount * (table.serviceCharge / 100))
     : 0;
-  const serviceChargeAmount = roundCurrency(rawServiceChargeAmount);
-  const grandTotal = roundCurrency(taxableAmount + rawTaxAmount + rawServiceChargeAmount);
+  const grandTotal = roundCurrency(taxableAmount + taxAmount + serviceChargeAmount);
 
   const effectiveCash = (parseFloat(cashTendered) > 0) ? parseFloat(cashTendered) : grandTotal;
   const changeDue = Math.max(0, (parseFloat(effectiveCash) || 0) - grandTotal);
@@ -485,7 +483,7 @@ export function SettlementModal({ table, menuItems = [], onClose, onConfirmPayme
                 <span style={{ color: isLight ? '#cbd5e1' : '#475569' }}>•</span>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
                   <Users size={12} color="var(--text-dim, #64748b)" />
-                  {table.guests || 0} Guests
+                  {(Number(table.guests) > 0 ? Number(table.guests) : (validItems.length > 0 ? 1 : 0))} Guests
                 </span>
                 <span style={{ color: isLight ? '#cbd5e1' : '#475569' }}>•</span>
                 <span>Server: {table.server || '-'}</span>

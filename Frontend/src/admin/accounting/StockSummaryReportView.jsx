@@ -8,7 +8,7 @@ import {
   Package,
   ArrowDownLeft,
   ArrowUpRight,
-  DollarSign,
+  IndianRupee,
   AlertTriangle,
   ChevronDown,
   ChevronLeft,
@@ -515,7 +515,7 @@ export function StockSummaryReportView({ inventoryItems = [], inventoryPurchases
         >
           <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
             <div style={{ width: "38px", height: "38px", borderRadius: "10px", background: "color-mix(in srgb, var(--accent-amber) 12%, transparent)", color: "var(--accent-amber)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-              <DollarSign size={18} />
+              <IndianRupee size={18} />
             </div>
             <div>
               <div style={{ fontSize: "0.72rem", color: "var(--text-muted)", fontWeight: 700 }}>Stock Value</div>

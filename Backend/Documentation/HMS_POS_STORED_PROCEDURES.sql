@@ -49,7 +49,7 @@ BEGIN
     SELECT u.user_id, u.role_id, u.branch_id, u.user_name, u.password, u.password_hash,
            u.full_name, u.email, u.phone, u.pin_code, u.is_active, u.last_login,
            u.created_at, u.updated_at,
-           r.role_id, r.role_name, r.is_active AS role_is_active, r.deleted_at AS role_deleted_at
+           r.role_id AS role_role_id, r.role_name, r.is_active AS role_is_active, r.deleted_at AS role_deleted_at
     FROM `users` u
     LEFT JOIN `roles` r ON u.role_id = r.role_id
     WHERE u.deleted_at IS NULL

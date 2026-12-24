@@ -160,6 +160,8 @@ public class KitchenController : ControllerBase
 
                     ServerName = order.ServerName,
 
+                    Guests = order.Guests,
+
                     CustomerName = order.CustomerName,
 
                     CustomerPhone = order.CustomerPhone,

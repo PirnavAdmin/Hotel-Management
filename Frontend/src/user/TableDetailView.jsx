@@ -2098,15 +2098,13 @@ export function TableDetailView({
   const discountAmount = currentDiscountAmount;
   const taxableAmount = roundCurrency(Math.max(0, subtotal - discountAmount));
   const taxRate = 0.05; // 5% GST (2.5% CGST + 2.5% SGST)
-  const rawTaxAmount = taxableAmount * taxRate;
-  const taxAmount = roundCurrency(rawTaxAmount);
-  const rawServiceChargeAmount = currentServiceCharge
-    ? taxableAmount * (currentServiceCharge / 100)
+  const taxAmount = roundCurrency(taxableAmount * taxRate);
+  const serviceChargeAmount = currentServiceCharge
+    ? roundCurrency(taxableAmount * (currentServiceCharge / 100))
     : 0;
-  const serviceChargeAmount = roundCurrency(rawServiceChargeAmount);
-  const combinedTaxesAndCharges = roundCurrency(rawTaxAmount + rawServiceChargeAmount);
+  const combinedTaxesAndCharges = roundCurrency(taxAmount + serviceChargeAmount);
   const grandTotal = roundCurrency(
-    taxableAmount + rawTaxAmount + rawServiceChargeAmount,
+    taxableAmount + taxAmount + serviceChargeAmount,
   );
 
   // Find quantity of an item already in the table order
@@ -3914,7 +3912,7 @@ export function TableDetailView({
                                         textOverflow: "ellipsis",
                                       }}
                                     >
-                                      • {item.description}
+                                      {item.description}
                                     </div>
                                   )}
                                 </div>

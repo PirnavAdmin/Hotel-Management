@@ -648,7 +648,7 @@ export function TakeawayView({ menuItems = [], menuLoading = false, onCheckout, 
             </div>
             <div className="takeaway-menu-filters">
                     <label className="takeaway-menu-search"><Search size={16} aria-hidden="true"/><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search Menu Items" aria-label="Search menu items"/></label>
-                    <div className="takeaway-menu-category"><SearchableSelect aria-label="Filter menu by category" value={category} onChange={(e) => setCategory(e.target.value)} style={{ minWidth: 0 }}><option value="all">All Categories</option>{categories.map((name) => <option key={name} value={name}>{name}</option>)}</SearchableSelect></div>
+                    <div className="takeaway-menu-category"><SearchableSelect aria-label="Filter menu by category" value={category} onChange={(e) => setCategory(e.target.value)} style={{ minWidth: 0 }}><option value="all">All Categories</option>{categories.map((name) => <option key={name} value={name}>{String(name || "").toUpperCase()}</option>)}</SearchableSelect></div>
                   </div>
             {menuLoading ? <div className="takeaway-menu-grid" role="status" aria-label="Loading menu" style={{ minHeight: "200px" }}>{Array.from({ length: 8 }, (_, index) => <SkeletonMenuCard key={index} />)}</div> : <div className="takeaway-menu-grid app-fade-in">
                     {items.map((item) => {

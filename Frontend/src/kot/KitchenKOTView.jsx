@@ -127,9 +127,9 @@ export function KitchenKOTView({
 
   const effectiveLogo = restaurantLogo || liveSettings.logo || liveSettings.restaurantLogo || "/restaurant-logo.png";
   const effectiveRestaurantName =
-    (restaurantName && restaurantName !== "Restaurant" && !/bhanu|avsr/i.test(restaurantName))
+    (restaurantName && !/^restaurant$/i.test(String(restaurantName).trim()))
       ? restaurantName
-      : (liveSettings.restaurantName && !/bhanu|avsr/i.test(liveSettings.restaurantName) ? liveSettings.restaurantName : "The Rustic Spin");
+      : (liveSettings.restaurantName && !/^restaurant$/i.test(String(liveSettings.restaurantName).trim()) ? liveSettings.restaurantName : "Restaurant");
   const [selectedTableFilter, setSelectedTableFilter] =
     useState(initialTableId); // 'all' or table.id
   const [isTableFilterOpen, setIsTableFilterOpen] = useState(false);
@@ -531,7 +531,7 @@ export function KitchenKOTView({
     } catch {}
   };
 
-  // Safe time parser that handles HH:MM AM/PM, ISO, epoch, and clock strings
+  // Safe time parser that handles HH:MM AM/PM, UTC-naive ISO, full ISO, epoch, and clock strings
   const parseSafeTime = (timeVal) => {
     return getUtcTimestampMilliseconds(timeVal);
   };
@@ -804,7 +804,7 @@ export function KitchenKOTView({
       name: displayName,
       section: isSelfService ? "Self Service" : isTakeaway ? "Takeaway" : (ticket.section || ticket.sectionArea || "Main Hall"),
       server: ticket.serverName || (isSelfService ? "Self Service Kiosk" : isTakeaway ? "Takeaway Counter" : "Server"),
-      guests: Number(ticket.guests ?? ticket.Guests ?? localTable?.guests ?? 0) || (isTakeaway || isSelfService ? 1 : 0),
+      guests: Number(ticket.guests ?? ticket.Guests ?? localTable?.guests ?? 0) || (isTakeaway || isSelfService ? 1 : (Array.isArray(ticket.items) && ticket.items.length > 0 ? 1 : 0)),
       customerName: ticket.customerName || ticket.CustomerName || "",
       customerPhone: ticket.customerPhone || ticket.CustomerPhone || "",
       cookingStartedAt: ticket.cookingStartedAt || ticket.CookingStartedAt || null,
@@ -1730,14 +1730,14 @@ export function KitchenKOTView({
           }
 
           .kot-order-card--compact {
-            padding: 0.4rem 0.55rem;
+            padding: 0.55rem 0.7rem;
           }
 
-          .kot-compact-header { column-gap: 0.3rem; }
-          .kot-compact-leading { grid-template-columns: 66px minmax(0, 1fr); column-gap: 0.3rem; }
-          .kot-compact-status { gap: 0.3rem; font-size: 0.68rem; }
-          .kot-compact-title { font-size: 0.81rem; }
-          .kot-compact-order-number { font-size: 0.66rem; }
+          .kot-compact-header { column-gap: 0.45rem; }
+          .kot-compact-leading { grid-template-columns: 72px minmax(0, 1fr); column-gap: 0.45rem; }
+          .kot-compact-status { gap: 0.3rem; font-size: 0.72rem; }
+          .kot-compact-title { font-size: 0.84rem; }
+          .kot-compact-order-number { font-size: 0.7rem; }
         }
 
         @media (max-width: 560px) {
@@ -3098,9 +3098,8 @@ export function KitchenKOTView({
                               fontFamily: "monospace",
                               marginTop: "4px",
                               marginBottom: "2px",
-                              whiteSpace: "nowrap",
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
+                              whiteSpace: "normal",
+                              overflowWrap: "anywhere",
                             }}
                           >
                             {formatDisplayTime(modalTicket.orderTime)}
@@ -3110,9 +3109,8 @@ export function KitchenKOTView({
                               fontSize: "0.68rem",
                               color: isLightTheme ? "#92400e" : "var(--accent-amber-light)",
                               fontWeight: 700,
-                              whiteSpace: "nowrap",
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
+                              whiteSpace: "normal",
+                              overflowWrap: "anywhere",
                             }}
                           >
                             Kitchen Queue
@@ -3172,9 +3170,8 @@ export function KitchenKOTView({
                               fontFamily: "monospace",
                               marginTop: "4px",
                               marginBottom: "2px",
-                              whiteSpace: "nowrap",
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
+                              whiteSpace: "normal",
+                              overflowWrap: "anywhere",
                             }}
                           >
                             {formatDisplayTime(cookingStartedDisplay)}
@@ -3190,9 +3187,8 @@ export function KitchenKOTView({
                                   ? "#64748b"
                                   : "var(--text-dim)",
                               fontWeight: 700,
-                              whiteSpace: "nowrap",
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
+                              whiteSpace: "normal",
+                              overflowWrap: "anywhere",
                             }}
                           >
                             {isCooking
@@ -3256,9 +3252,8 @@ export function KitchenKOTView({
                               fontFamily: "monospace",
                               marginTop: "4px",
                               marginBottom: "2px",
-                              whiteSpace: "nowrap",
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
+                              whiteSpace: "normal",
+                              overflowWrap: "anywhere",
                             }}
                           >
                             {allServed
@@ -3277,9 +3272,8 @@ export function KitchenKOTView({
                               color: isLightTheme ? "#047857" : "var(--success)",
                               fontWeight: 800,
                               fontFamily: "monospace",
-                              whiteSpace: "nowrap",
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
+                              whiteSpace: "normal",
+                              overflowWrap: "anywhere",
                             }}
                           >
                             {(allServed) &&

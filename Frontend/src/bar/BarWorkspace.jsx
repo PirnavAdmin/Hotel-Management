@@ -4973,7 +4973,7 @@ function BarTablesView({
                   />
                   <input
                     type="text"
-                    placeholder="Search Table #..."
+                    placeholder="Search Table..."
                     value={tableFilters.search}
                     onChange={(e) => updateTableFilter("search", e.target.value)}
                     style={{
@@ -5201,7 +5201,7 @@ function BarTablesView({
                 onClick={() => handleTableSort("name")}
                 style={{ cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "0.3rem" }}
               >
-                <span>Table #</span>
+                <span>Table</span>
                 {tableSortField === "name" && (tableSortDirection === "asc" ? " ▲" : " ▼")}
               </div>
               <div
@@ -7766,8 +7766,11 @@ export function BarWorkspace({
           const created = await apiCreateOrder({ tableId, tableName: table.number, tableNumber: table.number, serverName: table.server || "Server", guests: Number(table.guests) || 1, status: "Active", items: itemPayload });
           if (!created?.success) throw new Error(created?.error || "The shared order could not be created.");
           const data = created.data?.data ?? created.data;
-          orderId = Number(data?.id ?? data?.orderId);
-          if (!Number.isFinite(orderId)) throw new Error("The order API did not return an order ID.");
+          orderId = Number(
+            created.data?.orderId ?? created.data?.OrderId ?? created.data?.id ?? created.data?.Id ??
+            data?.id ?? data?.Id ?? data?.orderId ?? data?.OrderId
+          );
+          if (!Number.isFinite(orderId) || orderId <= 0) throw new Error("The order API did not return an order ID.");
         }
         setPendingBarKot({ orderId, tableId, item: itemPayload[0] });
       }

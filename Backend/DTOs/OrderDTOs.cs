@@ -83,12 +83,7 @@ public class OrderItemInput
 
     public decimal Price { get; set; }
 
-    private int _quantity = 1;
-    public int Quantity
-    {
-        get => _quantity > 0 ? _quantity : 1;
-        set => _quantity = value;
-    }
+    public int Quantity { get; set; } = 1;
 
     public string? Notes { get; set; }
     public bool? IsBarItem { get; set; }

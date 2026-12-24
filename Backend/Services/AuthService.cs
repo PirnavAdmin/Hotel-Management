@@ -71,7 +71,7 @@ public class AuthService
                 return new RegisterResponseDto { Success = false, Message = "Password is required." };
             }
 
-            if (request.Password != request.ConfirmPassword && !string.IsNullOrEmpty(request.ConfirmPassword))
+            if (string.IsNullOrEmpty(request.ConfirmPassword) || request.Password != request.ConfirmPassword)
             {
                 return new RegisterResponseDto { Success = false, Message = "Password and confirm password do not match." };
             }
@@ -103,13 +103,16 @@ public class AuthService
             {
                 return new RegisterResponseDto { Success = false, Message = "Mobile number is required." };
             }
-            if (phoneDigits.Length == 12 && phoneDigits.StartsWith("91"))
+            bool hasExplicitIntlPrefix = rawPhone.StartsWith("+") && !rawPhone.StartsWith("+91");
+            if (!hasExplicitIntlPrefix && phoneDigits.Length == 12 && phoneDigits.StartsWith("91"))
             {
                 phoneDigits = phoneDigits.Substring(2);
             }
-            bool validPhone = phoneDigits.Length == 10
+            bool validPhone = !hasExplicitIntlPrefix && phoneDigits.Length == 10
                 ? Regex.IsMatch(phoneDigits, @"^[6-9]\d{9}$") && phoneDigits.Distinct().Count() >= 2
-                : (!rawPhone.Contains("+91") && phoneDigits.Length >= 8 && phoneDigits.Length <= 15 && !phoneDigits.StartsWith("0") && phoneDigits.Distinct().Count() >= 2);
+                : (hasExplicitIntlPrefix
+                    ? phoneDigits.Length >= 7 && phoneDigits.Length <= 15 && !phoneDigits.StartsWith("0") && phoneDigits.Distinct().Count() >= 2
+                    : (!rawPhone.Contains("+91") && phoneDigits.Length >= 7 && phoneDigits.Length <= 15 && !phoneDigits.StartsWith("0") && phoneDigits.Distinct().Count() >= 2));
             if (!validPhone)
             {
                 return new RegisterResponseDto { Success = false, Message = "Please enter a valid mobile number (e.g. 10-digit Indian mobile starting with 6-9)." };

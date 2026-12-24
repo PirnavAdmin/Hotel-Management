@@ -251,6 +251,11 @@ html:has(.bhanu-login), body:has(.bhanu-login) {
   justify-content: center;
   margin-bottom: 10px;
 }
+@media (min-width: 769px) {
+  .bhanu-login .bhanu-card-brand {
+    display: none;
+  }
+}
 .bhanu-login .bhanu-card-brand .bhanu-brand {
   gap: 10px;
 }
@@ -317,6 +322,7 @@ html:has(.bhanu-login), body:has(.bhanu-login) {
 .bhanu-login .bhanu-input-wrap { position: relative; display: flex; align-items: center; min-width: 0; width: 100%; border: 0; background: transparent; box-shadow: none; }
 .bhanu-login .bhanu-input-icon { display: flex; align-items: center; justify-content: center; position: absolute; left: 12px; top: 50%; transform: translateY(-50%); pointer-events: none; }
 .bhanu-login .bhanu-login-card input { display: block; width: 100%; min-width: 0; height: 38px; padding: 6px 36px !important; border: 1px solid var(--border-card) !important; border-radius: 8px !important; background: var(--input-bg) !important; color: var(--text-main) !important; font-size: 13px !important; font-weight: 500 !important; box-shadow: none; transition: border-color .18s ease, box-shadow .18s ease, background .18s ease; }
+.bhanu-login .bhanu-login-card input.bhanu-phone-input { padding: 6px 10px !important; }
 .bhanu-login .bhanu-login-card input::placeholder { color: var(--text-muted) !important; opacity: 1; }
 .bhanu-login .bhanu-login-card input:focus { border-color: var(--accent-amber) !important; box-shadow: 0 0 0 3px rgba(255,138,0,.15) !important; background: var(--input-focus-bg, #ffffff) !important; }
 .bhanu-login .bhanu-login-card input:focus-visible { outline: none; }

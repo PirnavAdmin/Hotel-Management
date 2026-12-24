@@ -130,8 +130,8 @@ export function ReceiptModal({ table, onClose, onPrint, restaurantSettings = {} 
     storedSettings.restaurantName,
     storedSettings.name,
     storedSettings.restaurant,
-  ].map((value) => normalizeRestaurantName(value)).find((v) => v && !/bhanu|avsr/i.test(v)) || "The Rustic Spin";
-  const restaurantName = String(rawRestaurantName || "The Rustic Spin").trim();
+  ].map((value) => normalizeRestaurantName(value)).find((v) => v && !/^restaurant$/i.test(v)) || "Restaurant";
+  const restaurantName = String(rawRestaurantName || "Restaurant").trim();
   const restaurantTagline = String(
     getCleanTagline(restaurantSettings.tagline) ||
     getCleanTagline(storedSettings.tagline) ||
@@ -405,7 +405,7 @@ export function ReceiptModal({ table, onClose, onPrint, restaurantSettings = {} 
                 color: printFormat === 'thermal' ? '#000000' : '#cbd5e1',
                 transition: 'all 0.15s'
               }}
-              title="80mm Thermal Receipt Paper (Roll Printer)"
+              title="80mm Thermal"
             >
               <ReceiptIcon size={13} />
               <span>80mm Thermal</span>
@@ -1019,7 +1019,7 @@ export function ReceiptModal({ table, onClose, onPrint, restaurantSettings = {} 
                 </div>
                 {(discountAmount > 0 || discountPercent > 0) && (
                   <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 12px', borderBottom: '1px solid #f1f5f9', color: '#16a34a', fontWeight: 700 }}>
-                    <span>Discount ({discountPercent}%)</span>
+                    <span>{discountPercent > 0 ? `Discount (${discountPercent}%)` : "Discount (Fixed ₹)"}</span>
                     <span>-₹{discountAmount.toFixed(2)}</span>
                   </div>
                 )}
@@ -1118,7 +1118,7 @@ export function ReceiptModal({ table, onClose, onPrint, restaurantSettings = {} 
                   Thank You!
                 </div>
                 <div style={{ fontSize: '0.74rem', color: '#64748b', fontWeight: 600, marginTop: '3px' }}>
-                  — Visit Again —
+                  {restaurantSettings.receiptFooter?.trim() || storedSettings.receiptFooter?.trim() || "Please visit us again!"}
                 </div>
               </div>
             </div>

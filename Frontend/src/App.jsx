@@ -3374,14 +3374,14 @@ export function App() {
       sounds.playBell();
       if (hasKitchenItems) {
         setIsKOTOpen(true);
-        triggerKitchenNotification({ tableId, tableName, type: "order_received", title: "📥 KOT Sent", message: `Food order for ${tableName} was sent to the kitchen.` });
+        triggerKitchenNotification({ tableId, tableName, type: "order_received", title: "KOT Sent", message: `Food order for ${tableName} was sent to the kitchen.` });
       }
 
       const routes = [
         hasKitchenItems ? "KOT sent to kitchen" : "",
         hasBarItems ? "BOT sent to bar" : "",
       ].filter(Boolean);
-      showToast(`📥 ${routes.join(" and ")} for ${tableName}.`);
+      showToast(`${routes.join(" and ")} for ${tableName}.`);
 
       // Auto-save customer if entered on order slip
       if (tbl?.customerName || tbl?.customerPhone) {
@@ -3460,6 +3460,7 @@ export function App() {
         }
       } catch (apiErr) {
         console.warn("KOT background API sync failed, preserved locally:", apiErr);
+        showToast(`KOT sync warning for ${tableName}: ${apiErr?.message || "Order could not be synced with server."}`);
       }
     } catch (error) {
       showToast(`KOT dispatch failed for ${tableName}: ${error?.message || "Could not reach the KOT service."}`);
@@ -4249,7 +4250,10 @@ export function App() {
               throw new Error(createResult?.error || createResult?.data?.message || "The backend could not create the order; payment was not submitted.");
             }
             orderData = createResult.data?.data ?? createResult.data;
-            backendOrderId = Number(orderData?.id ?? orderData?.Id) || null;
+            backendOrderId = Number(
+              createResult.data?.orderId ?? createResult.data?.OrderId ?? createResult.data?.id ?? createResult.data?.Id ??
+              orderData?.id ?? orderData?.Id ?? orderData?.orderId ?? orderData?.OrderId
+            ) || null;
           }
         } else if (unsavedItems.length > 0 && backendOrderId) {
           const addItemsResult = await apiAddOrderItems(backendOrderId, unsavedItems.map((item) => ({
@@ -4574,8 +4578,8 @@ export function App() {
     return true;
   };
 
-  const handleUpdateInvoiceDiscount = async (orderId, discountPercent) => {
-    const updateResult = await apiUpdateOrderDiscount(orderId, discountPercent);
+  const handleUpdateInvoiceDiscount = async (orderId, discountPercent, discountAmount = 0) => {
+    const updateResult = await apiUpdateOrderDiscount(orderId, discountPercent, discountAmount);
     if (!updateResult?.success || updateResult.data?.success === false) {
       throw new Error(updateResult?.error || updateResult?.data?.message || "The server could not update this invoice discount.");
     }
@@ -5942,6 +5946,15 @@ export function App() {
       {/* Real-time Kitchen Status Alert Banner (Cooking Started & Cooking Completed) */}
       {activeKitchenAlert && (() => {
         const isCompleted = activeKitchenAlert.type === "cooking_completed";
+        const matchedTbl = tables.find((t) =>
+          String(t.id) === String(activeKitchenAlert.tableId) ||
+          String(t.backendTableId) === String(activeKitchenAlert.tableId) ||
+          `table-${t.id}` === String(activeKitchenAlert.tableId)
+        );
+        const rawLabel = activeKitchenAlert.tableName;
+        const tableLabel = (rawLabel && !/^table\s*\d+$/i.test(rawLabel.trim()))
+          ? rawLabel
+          : (matchedTbl?.name || rawLabel || (activeKitchenAlert.tableId ? `Table ${activeKitchenAlert.tableId}` : "Table"));
         let titleText = getCleanAlertTitle(activeKitchenAlert);
         let messageText = getCleanAlertMessage(activeKitchenAlert);
         if (titleText.includes("()") && tableLabel) {
@@ -5953,15 +5966,6 @@ export function App() {
           messageText = messageText.replace("for (", `for ${tableLabel} (`);
         }
         const timestampText = getCleanAlertTimestamp(activeKitchenAlert);
-        const matchedTbl = tables.find((t) =>
-          String(t.id) === String(activeKitchenAlert.tableId) ||
-          String(t.backendTableId) === String(activeKitchenAlert.tableId) ||
-          `table-${t.id}` === String(activeKitchenAlert.tableId)
-        );
-        const rawLabel = activeKitchenAlert.tableName;
-        const tableLabel = (rawLabel && !/^table\s*\d+$/i.test(rawLabel.trim()))
-          ? rawLabel
-          : (matchedTbl?.name || rawLabel || (activeKitchenAlert.tableId ? `Table ${activeKitchenAlert.tableId}` : "Table"));
 
         return (
           <div

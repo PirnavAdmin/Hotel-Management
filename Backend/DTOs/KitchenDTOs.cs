@@ -23,6 +23,8 @@ public class KotTicketDto
 
     public string ServerName { get; set; } = string.Empty;
 
+    public int Guests { get; set; }
+
     public string? CustomerName { get; set; }
 
     public string? CustomerPhone { get; set; }

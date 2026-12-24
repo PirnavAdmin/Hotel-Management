@@ -302,7 +302,7 @@ function finalizeLoginSession(res, trimmedInput, expectedRole) {
 
 export async function loginUser(usernameOrEmail, password, expectedRole) {
   const trimmedInput = String(usernameOrEmail || '').trim();
-  const res = await apiLogin(trimmedInput, password.trim());
+  const res = await apiLogin(trimmedInput, String(password ?? ''));
   if (res.success && res.data?.requiresMfa && res.data?.mfaChallengeToken) {
     return {
       success: false,

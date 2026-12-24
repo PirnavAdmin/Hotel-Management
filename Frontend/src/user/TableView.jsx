@@ -1835,6 +1835,7 @@ export function TableView({
                       }}
                     >
                       <h3
+                        title={table.name || table.tableName || table.tableNumber || `Table ${table.id}`}
                         style={{
                           fontSize: "1.05rem",
                           fontWeight: 900,
@@ -1853,6 +1854,7 @@ export function TableView({
                         {table.name || table.tableName || table.tableNumber || `Table ${table.id}`}
                       </h3>
                       <span
+                        title={table.section && !/^[\\|/\s]+$/.test(table.section.trim()) ? table.section : "Main Hall"}
                         style={{
                           fontSize: "0.72rem",
                           color: "var(--text-dim)",
@@ -1995,7 +1997,7 @@ export function TableView({
                           ? "1px solid var(--accent-amber)"
                           : "1px solid rgba(var(--surface-rgb),0.06)",
                       borderRadius: "5px",
-                      fontSize: "0.68rem",
+                      fontSize: "0.74rem",
                       transition: "all 0.15s ease",
                     }}
                   >
@@ -2005,12 +2007,13 @@ export function TableView({
                         display: "flex",
                         alignItems: "center",
                         gap: "3px",
-                        fontSize: "0.66rem",
+                        fontSize: "0.72rem",
                       }}
                     >
                       <User size={11} color="var(--text-dim)" /> Server:
                     </span>
                     <strong
+                      title={table.server || "Staff"}
                       style={{
                         color:
                           (serverFilter !== "all" &&
@@ -2060,7 +2063,7 @@ export function TableView({
                           background: "rgba(var(--surface-rgb), 0.06)",
                           color: "var(--text-main)",
                           border: "1px solid var(--border-subtle)",
-                          fontSize: "0.66rem",
+                          fontSize: "0.73rem",
                           fontWeight: 700,
                           whiteSpace: "nowrap",
                           overflow: "hidden",
@@ -2089,7 +2092,7 @@ export function TableView({
                             : "linear-gradient(135deg, color-mix(in srgb, var(--accent-amber) 28%, transparent), color-mix(in srgb, var(--accent-amber) 12%, transparent))",
                           color: isBilled ? "var(--status-billed, #b862ff)" : "var(--accent-amber-light)",
                           border: isBilled ? "1px solid var(--status-billed, #b862ff)" : "1px solid var(--accent-amber)",
-                          fontSize: "0.66rem",
+                          fontSize: "0.73rem",
                           fontWeight: 700,
                           whiteSpace: "nowrap",
                           overflow: "hidden",

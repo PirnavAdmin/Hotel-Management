@@ -333,6 +333,7 @@ public class OrdersController : ControllerBase
                 CustomerPhone = request.CustomerPhone,
                 IdempotencyKey = request.IdempotencyKey ?? request.InvoiceNumber,
                 RequestedDiscountPercent = request.DiscountPercent > 0 ? request.DiscountPercent : null,
+                RequestedDiscountAmount = request.DiscountAmount > 0 ? request.DiscountAmount : null,
                 Items = request.Items?.Select(i => new SelfServiceOrderItemInput
                 {
                     MenuItemId = i.MenuItemId ?? i.Id ?? i.BackendId ?? i.ItemId ?? 0,
@@ -1985,7 +1986,7 @@ public class OrdersController : ControllerBase
         // Self Service orders never incur a service charge.
         bool serviceChargeEnabled = false;
         decimal serviceChargeRate = 0m;
-        string roundingMode = settings?.RoundingMode ?? "nearest";
+        string roundingMode = settings?.RoundingMode ?? "none";
 
         decimal taxableAmount = Math.Max(0m, subtotal - discountAmount);
 
@@ -2205,7 +2206,7 @@ public class OrdersController : ControllerBase
         // Self Service orders never incur a service charge.
         bool serviceChargeEnabled = false;
         decimal serviceChargeRate = 0m;
-        string roundingMode = settings?.RoundingMode ?? "nearest";
+        string roundingMode = settings?.RoundingMode ?? "none";
 
         var activeItems = order.Items.Where(i => i.IsActive && !i.IsDeleted).ToList();
         decimal subtotal = order.Subtotal > 0 ? order.Subtotal : Math.Round(activeItems.Sum(i => i.Price * i.Quantity), 2);
@@ -2269,8 +2270,8 @@ public class OrdersController : ControllerBase
             SpecialInstructions = order.SpecialInstructions,
             IdempotencyKey = order.IdempotencyKey,
             IsDuplicate = isDuplicate,
-            CreatedAt = order.CreatedAt,
-            UpdatedAt = order.UpdatedAt,
+            CreatedAt = DateTime.SpecifyKind(order.CreatedAt, DateTimeKind.Utc),
+            UpdatedAt = order.UpdatedAt.HasValue ? DateTime.SpecifyKind(order.UpdatedAt.Value, DateTimeKind.Utc) : null,
             InvoiceId = linkedInvoice?.InvoiceId,
             InvoiceNumber = linkedInvoice?.InvoiceNumber,
             Items = activeItems.Select(i => new SelfServiceOrderItemResponseDto
@@ -3575,13 +3576,15 @@ public class OrdersController : ControllerBase
             order.Subtotal -
             order.DiscountAmount;
 
-        order.TaxAmount =
-            netSubtotal *
-            (order.TaxPercent / 100m);
+        order.TaxAmount = Math.Round(
+            netSubtotal * (order.TaxPercent / 100m),
+            2,
+            MidpointRounding.AwayFromZero);
 
-        order.ServiceChargeAmount =
-            netSubtotal *
-            (order.ServiceChargePercent / 100m);
+        order.ServiceChargeAmount = Math.Round(
+            netSubtotal * (order.ServiceChargePercent / 100m),
+            2,
+            MidpointRounding.AwayFromZero);
 
         order.GrandTotal =
             Math.Round(
@@ -3589,7 +3592,8 @@ public class OrdersController : ControllerBase
                 order.TaxAmount +
                 order.ServiceChargeAmount +
                 order.TipAmount,
-                2);
+                2,
+                MidpointRounding.AwayFromZero);
     }
 
 
@@ -3858,7 +3862,9 @@ public class OrdersController : ControllerBase
         return Ok(new
         {
             success = true,
-            message = $"Discount updated to {request.DiscountPercent}%.",
+            message = request.DiscountPercent > 0
+                ? $"Discount updated to {order.DiscountPercent}%."
+                : (order.DiscountAmount > 0 ? $"Discount updated to ₹{order.DiscountAmount:0.00}." : "Discount removed."),
             discountPercent = order.DiscountPercent,
             discountAmount = order.DiscountAmount,
             grandTotal = order.GrandTotal
