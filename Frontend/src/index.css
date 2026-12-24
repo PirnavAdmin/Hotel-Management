@@ -236,7 +236,7 @@ body[data-theme="light-bistro"] {
   --text-secondary: #1e293b;
   --text-on-accent: #ffffff;
 
-  --accent-amber: #d97706;
+  --accent-amber: var(--primary, #d97706);
   --accent-amber-light: #9a3412;
   --accent-saffron: #ea580c;
   --accent-amber-glow: rgba(217, 119, 6, 0.2);
