@@ -19,6 +19,7 @@ import { logFormSubmission, logUserAction } from '../utils/logger';
 import { formatCurrency, roundCurrency } from '../utils/formatCurrency';
 import { getBusinessDayKey, getBusinessDayStart, getTodayDateString } from '../utils/invoiceCounter';
 import { useDialogAccessibility } from '../utils/useDialogAccessibility';
+import { formatDateIST, formatTimeIST } from '../utils/dateTime';
 
 export function SettlementModal({ table, menuItems = [], onClose, onConfirmPayment, confirmLabel }) {
   // 'upi' | 'cash'
@@ -225,7 +226,7 @@ export function SettlementModal({ table, menuItems = [], onClose, onConfirmPayme
           (Number(table.capacity) > 0 ? Number(table.capacity) : null) ??
           2,
         capacity: Number(table.capacity) || 4,
-        orderTime: table.orderTime || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        orderTime: table.orderTime || new Date().toISOString(),
         items: validItems.map((item) => ({
           ...item,
           name: item.name,
@@ -246,7 +247,7 @@ export function SettlementModal({ table, menuItems = [], onClose, onConfirmPayme
         status: 'Settled',
         cashTendered: paymentMethod === 'cash' ? ((parseFloat(cashTendered) > 0) ? parseFloat(cashTendered) : grandTotal) : grandTotal,
         changeDue: paymentMethod === 'cash' ? changeDue : 0,
-        settledAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        settledAt: new Date().toISOString(),
         date: getTodayDateString(),
         settledDate: getBusinessDayKey(new Date()),
         idempotencyKey: `pos_settle_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
@@ -491,12 +492,12 @@ export function SettlementModal({ table, menuItems = [], onClose, onConfirmPayme
                 <span style={{ color: isLight ? '#cbd5e1' : '#475569' }}>•</span>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', color: 'var(--accent-amber, var(--accent-amber))', fontWeight: 600 }}>
                   <Calendar size={12} color="var(--accent-amber, var(--accent-amber))" />
-                  {new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+                  {formatDateIST(new Date())}
                 </span>
                 <span style={{ color: isLight ? '#cbd5e1' : '#475569' }}>•</span>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', color: 'var(--accent-amber, var(--accent-amber))', fontWeight: 600 }}>
                   <Clock size={12} color="var(--accent-amber, var(--accent-amber))" />
-                  {table.orderTime || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  {formatTimeIST(table.orderTime || table.createdAt || new Date())}
                 </span>
                 {(table.customerName || table.customer) && (
                   <>

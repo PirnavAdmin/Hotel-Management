@@ -17,6 +17,7 @@ import { formatCurrency, roundCurrency } from '../utils/formatCurrency';
 import { getTodayDateString } from '../utils/invoiceCounter';
 import { formatInvoiceNumber, isSelfServiceOrder } from '../utils/orderDedupe';
 import { printSurface } from '../utils/printSurface';
+import { formatDateTimeIST, formatTimeIST } from '../utils/dateTime';
 
 /**
  * Robust Order Number Formatter
@@ -52,69 +53,14 @@ function normalizeRestaurantName(value, seen = new Set()) {
  * Eliminates ugly raw ISO strings and unnecessary rows
  */
 export function formatThermalDateTime(value, fallbackTime) {
-  if (!value) {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, '0');
-    const d = String(now.getDate()).padStart(2, '0');
-    const hh = String(now.getHours()).padStart(2, '0');
-    const mm = String(now.getMinutes()).padStart(2, '0');
-    const ss = String(now.getSeconds()).padStart(2, '0');
-    return `${y}-${m}-${d} ${hh}:${mm}:${ss}`;
-  }
-
-  let str = String(value).trim();
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/i.test(str)) {
-    if (!str.endsWith('Z') && !/[+-]\d{2}:?\d{2}$/.test(str)) {
-      str += 'Z';
-    }
-  }
-  const dateObj = new Date(str);
-  if (!isNaN(dateObj.getTime())) {
-    const y = dateObj.getFullYear();
-    const m = String(dateObj.getMonth() + 1).padStart(2, '0');
-    const d = String(dateObj.getDate()).padStart(2, '0');
-    const hh = String(dateObj.getHours()).padStart(2, '0');
-    const mm = String(dateObj.getMinutes()).padStart(2, '0');
-    const ss = String(dateObj.getSeconds()).padStart(2, '0');
-    return `${y}-${m}-${d} ${hh}:${mm}:${ss}`;
-  }
-
-  if (fallbackTime && typeof fallbackTime === 'string') {
-    return `${str} ${fallbackTime}`;
-  }
-  return str;
+  return formatDateTimeIST(value || fallbackTime || new Date());
 }
 
 /**
  * Format timestamp cleanly for A4 Tax Invoice (e.g. "12 Nov 2026, 08:47 AM")
  */
 export function formatA4DateTime(value, fallbackTime) {
-  const raw = value || fallbackTime;
-  if (!raw) {
-    const now = new Date();
-    const dateStr = now.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-    const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
-    return `${dateStr}, ${timeStr}`;
-  }
-
-  let str = String(raw).trim();
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/i.test(str)) {
-    if (!str.endsWith('Z') && !/[+-]\d{2}:?\d{2}$/.test(str)) {
-      str += 'Z';
-    }
-  }
-  const dateObj = new Date(str);
-  if (!isNaN(dateObj.getTime())) {
-    const dateStr = dateObj.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-    const timeStr = dateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
-    return `${dateStr}, ${timeStr}`;
-  }
-
-  if (fallbackTime && typeof fallbackTime === 'string') {
-    return `${raw}, ${fallbackTime}`;
-  }
-  return String(raw);
+  return formatDateTimeIST(value || fallbackTime || new Date());
 }
 
 /**
@@ -122,20 +68,7 @@ export function formatA4DateTime(value, fallbackTime) {
  */
 export function formatOrderTimeOnly(value) {
   if (!value) return '';
-  let str = String(value).trim();
-  if (/^\d{1,2}:\d{2}\s*(am|pm)?$/i.test(str)) {
-    return str;
-  }
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/i.test(str)) {
-    if (!str.endsWith('Z') && !/[+-]\d{2}:?\d{2}$/.test(str)) {
-      str += 'Z';
-    }
-  }
-  const dateObj = new Date(str);
-  if (!isNaN(dateObj.getTime())) {
-    return dateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
-  }
-  return str;
+  return formatTimeIST(value);
 }
 
 function amountToWords(amount) {
@@ -316,8 +249,9 @@ export function ReceiptModal({ table, onClose, onPrint, restaurantSettings = {} 
     : "Order unavailable";
 
   // Clean date & time formats
-  const thermalDateTime = formatThermalDateTime(table.date || table.createdAt || table.settledAt, table.orderTime);
-  const a4DateTime = formatA4DateTime(table.date || table.createdAt || table.settledAt, table.orderTime);
+  const receiptTimestamp = table.orderTime || table.createdAt || table.date || table.settledAt;
+  const thermalDateTime = formatThermalDateTime(receiptTimestamp, table.orderTime);
+  const a4DateTime = formatA4DateTime(receiptTimestamp, table.orderTime);
   const orderTimeDisplay = formatOrderTimeOnly(table.orderTime || table.createdAt || table.time) || "—";
 
   // Table & Section display

@@ -619,6 +619,7 @@ public class AppDbContext : DbContext
             entity.Property(k => k.PreparedByChefId).HasColumnName("prepared_by_chef_id");
             entity.Property(k => k.PrintedAt).HasColumnName("printed_at");
             entity.Property(k => k.CompletedAt).HasColumnName("completed_at");
+            entity.Property(k => k.CookingStartedAt).HasColumnName("cooking_started_at");
             entity.Property(k => k.IsActive).HasColumnName("is_active");
             entity.Property(k => k.IsDeleted).HasColumnName("is_deleted");
             entity.Property(k => k.CreatedAt).HasColumnName("created_at");

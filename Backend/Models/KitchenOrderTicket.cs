@@ -34,6 +34,9 @@ public class KitchenOrderTicket
     // kitchen_order_tickets.completed_at
     public DateTime? CompletedAt { get; set; }
 
+    // kitchen_order_tickets.cooking_started_at
+    public DateTime? CookingStartedAt { get; set; }
+
     // kitchen_order_tickets.is_active
     public bool IsActive { get; set; } = true;
 

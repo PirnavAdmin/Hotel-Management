@@ -1738,6 +1738,7 @@ import { ItemDetailModal } from "./ItemDetailModal";
 import { isSameMenuItem, consolidateOrderItems } from "../utils/orderItemMatcher";
 import { isDrinkItem } from "../kot/orderRouting";
 import { getMenuItemImage, handleDishImageError } from "../utils/menuImageHelper";
+import { formatDateIST, formatTimeIST } from "../utils/dateTime";
 import { SkeletonMenuCard, SkeletonText, SkeletonAvatar, SkeletonButton } from "../common/Skeletons";
 import { TruncatedTooltip } from "../common/TruncatedTooltip";
 import { isDrinkCategory } from "../utils/drinkCategoryHelper";
@@ -2921,11 +2922,7 @@ export function TableDetailView({
                   >
                     <Calendar size={13} color="var(--accent-amber)" />
                     <span>
-                      {new Date().toLocaleDateString("en-IN", {
-                        day: "2-digit",
-                        month: "short",
-                        year: "numeric",
-                      })}
+                      {formatDateIST(table.orderTime)}
                     </span>
                   </span>
                   <span style={{ opacity: 0.5 }}>•</span>
@@ -2935,7 +2932,7 @@ export function TableDetailView({
                     color={urgency.dot}
                   />
                   <span>
-                    Seated: <strong>{table.orderTime}</strong>
+                    Seated: <strong>{formatTimeIST(table.orderTime)}</strong>
                   </span>
                   <span style={{ opacity: 0.5 }}>•</span>
                   <span style={{ fontFamily: "monospace", fontWeight: 800 }}>
@@ -4335,11 +4332,7 @@ export function TableDetailView({
                     }}
                   >
                     <Clock size={10} color="var(--accent-amber)" />
-                    {table.orderTime ||
-                      new Date().toLocaleTimeString([], {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
+                    {formatTimeIST(table.orderTime)}
                   </span>
                 </div>
               </div>

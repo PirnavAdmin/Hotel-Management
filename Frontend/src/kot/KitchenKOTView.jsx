@@ -54,6 +54,7 @@ import {
 } from "../utils/timer";
 import { getBusinessDayKey } from "../utils/invoiceCounter";
 import { consolidateOrderItems, isSameMenuItem } from "../utils/orderItemMatcher";
+import { getUtcTimestampMilliseconds, toUtcIsoString } from "../utils/dateTime";
 
 const formatCleanTableNum = (name, id) => {
   if (!name) return String(id ?? "");
@@ -532,24 +533,7 @@ export function KitchenKOTView({
 
   // Safe time parser that handles HH:MM AM/PM, ISO, epoch, and clock strings
   const parseSafeTime = (timeVal) => {
-    if (!timeVal) return Date.now();
-    if (typeof timeVal === "number" && timeVal > 0) return timeVal;
-    const parsed = Date.parse(timeVal);
-    if (Number.isFinite(parsed) && parsed > 0) return parsed;
-    const m = String(timeVal).trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?$/i);
-    if (m) {
-      const d = new Date();
-      let h = parseInt(m[1], 10);
-      const min = parseInt(m[2], 10);
-      const s = m[3] ? parseInt(m[3], 10) : 0;
-      if (m[4]) {
-        h %= 12;
-        if (m[4].toUpperCase() === "PM") h += 12;
-      }
-      d.setHours(h, min, s, 0);
-      return d.getTime();
-    }
-    return Date.now();
+    return getUtcTimestampMilliseconds(timeVal);
   };
 
   const getTicketTimeValue = (ticket) => {
@@ -601,7 +585,7 @@ export function KitchenKOTView({
 
       if (activeStationItems.length === 0) return null;
 
-      const orderTime = table.orderTime || new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const orderTime = table.orderTime || null;
       const tableNorm = normalizeTableLabel(table.name || table.tableName || table.id);
       return {
         id: table.id,
@@ -669,7 +653,8 @@ export function KitchenKOTView({
 
       if (activeStationItems.length === 0) return null;
 
-      const orderTime = order.orderTime || order.settledAt || order.date || new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const orderTime = toUtcIsoString(order.createdAt ?? order.CreatedAt ?? order.orderTime) ||
+        order.orderTime || order.settledAt || order.date || null;
       const orderId = order.id || order.orderId || order.invoiceNo;
       return {
         id: `takeaway-${orderId}`,
@@ -686,7 +671,7 @@ export function KitchenKOTView({
       isPaid: Boolean(order.isPaid ?? order.IsPaid) || ["paid", "settled"].includes(String(order.paymentStatus ?? order.PaymentStatus ?? order.status ?? order.Status ?? "").trim().toLowerCase()),
         ticketType: "active",
         items: activeStationItems,
-        orderTimestamp: parseSafeTime(order.orderTimestamp || order.settledAt || order.date),
+        orderTimestamp: parseSafeTime(order.createdAt || order.CreatedAt || order.orderTimestamp || order.settledAt || order.date),
       };
     })
     .filter(Boolean);
@@ -732,7 +717,8 @@ export function KitchenKOTView({
 
       const orderId = order.orderId ?? order.id;
       const orderNumber = order.orderNumber || `ORD-${orderId}`;
-      const orderTime = order.createdAt || order.orderTime || order.date || new Date().toISOString();
+      const orderTime = toUtcIsoString(order.createdAt || order.CreatedAt || order.orderTime) ||
+        order.createdAt || order.CreatedAt || order.orderTime || order.date || null;
 
       return {
         id: `selfservice-${orderId}`,
@@ -762,7 +748,8 @@ export function KitchenKOTView({
     const orderId = ticket.orderId ?? ticket.OrderId ?? ticket.ticketId ?? ticket.TicketId;
     const backendTableId = ticket.tableId ?? ticket.TableId ?? orderId;
     const ticketName = ticket.tableName || ticket.TableName || "";
-    const orderTime = ticket.orderTime || ticket.OrderTime || ticket.createdAt || ticket.CreatedAt || ticket.orderReceivedAt;
+    const rawOrderTime = ticket.orderTime || ticket.OrderTime || ticket.createdAt || ticket.CreatedAt || ticket.orderReceivedAt;
+    const orderTime = toUtcIsoString(rawOrderTime) || rawOrderTime || null;
     const rawOrderType = ticket.orderType || ticket.OrderType || "";
     const isSelfService =
       String(rawOrderType).toLowerCase() === "selfservice" ||
@@ -820,7 +807,9 @@ export function KitchenKOTView({
       guests: Number(ticket.guests ?? ticket.Guests ?? localTable?.guests ?? 0) || (isTakeaway || isSelfService ? 1 : 0),
       customerName: ticket.customerName || ticket.CustomerName || "",
       customerPhone: ticket.customerPhone || ticket.CustomerPhone || "",
-      orderTime: orderTime || new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      cookingStartedAt: ticket.cookingStartedAt || ticket.CookingStartedAt || null,
+      completedAt: ticket.completedAt || ticket.CompletedAt || null,
+      orderTime,
       priority: isTakeaway || isSelfService ? "urgent" : (ticket.priority || "normal"),
       uniqueKey: isSelfService
         ? `selfservice-${orderId}`
@@ -2803,12 +2792,9 @@ export function KitchenKOTView({
             let cookingStartedDisplay = modalTicket.cookingStartedAt;
             if (!cookingStartedDisplay) {
               if (isCooking) {
-                cookingStartedDisplay = modalTicket.orderTime || "Started";
+                cookingStartedDisplay = "Started";
               } else if (allServed) {
-                cookingStartedDisplay =
-                  modalTicket.cookingStartedAt ||
-                  modalTicket.orderTime ||
-                  "Done";
+                cookingStartedDisplay = "—";
               } else {
                 cookingStartedDisplay = "In Queue";
               }

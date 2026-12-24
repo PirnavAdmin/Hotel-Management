@@ -2,6 +2,7 @@ import React, { useRef } from 'react';
 import { ChefHat, X, Printer } from 'lucide-react';
 import { printSurface } from '../utils/printSurface';
 import { useDialogAccessibility } from '../utils/useDialogAccessibility';
+import { formatDateIST, formatTimeIST } from '../utils/dateTime';
 
 export function KOTModal({ table, barMenuItems = [], onClose, restaurantName = "", restaurantLogo = "" }) {
   const dialogRef = useRef(null);
@@ -155,7 +156,7 @@ export function KOTModal({ table, barMenuItems = [], onClose, restaurantName = "
               Section: {table.section || 'Main Hall'} • Guests: {resolvedGuests}
             </div>
             <div style={{ fontSize: '0.72rem', color: '#475569', marginTop: '3px', fontWeight: 600 }}>
-              Server: {table.server || 'Staff'} • Date: {new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} • Time: {new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              Server: {table.server || 'Staff'} • Date: {formatDateIST(table.orderTime || table.createdAt)} • Time: {formatTimeIST(table.orderTime || table.createdAt)}
             </div>
           </div>
 

@@ -48,6 +48,7 @@ import QRCode from "../utils/qrCode";
 import { formatCurrency } from "../utils/formatCurrency";
 import { getTableSortNumber, compareTablesNaturally } from "../utils/tableSortHelper";
 import { formatDisplayTime } from "../utils/timer";
+import { formatDateTimeIST } from "../utils/dateTime";
 const LoginManagement = lazy(() => import("./LoginManagement").then((m) => ({ default: m.LoginManagement })));
 import { ProfileDropdown } from "../common/ProfileDropdown";
 import { CustomCreatableDropdown } from "../common/CustomCreatableDropdown";
@@ -6846,7 +6847,7 @@ export function AdminPortal({
                           const order = orderDetails;
                           const items = Array.isArray(order.items) ? order.items : Array.isArray(order.Items) ? order.Items : [];
                           const dateValue = order.createdAt ?? order.CreatedAt ?? order.orderTime ?? order.OrderTime;
-                          const dateText = dateValue ? new Date(dateValue).toLocaleString() : "—";
+                          const dateText = formatDateTimeIST(dateValue);
                           const value = (...keys) => keys.map((key) => order[key]).find((item) => item !== undefined && item !== null && item !== "");
                           const metadata = [
                             ["Order ID", value("orderId", "OrderId", "id", "Id") ?? orderDetailsTarget.orderId ?? "—"],

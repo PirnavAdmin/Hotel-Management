@@ -33,6 +33,10 @@ public class KotTicketDto
 
     public DateTime OrderTime { get; set; }
 
+    public DateTime? CookingStartedAt { get; set; }
+
+    public DateTime? CompletedAt { get; set; }
+
     public string TicketStatus { get; set; } = "Queued";
 
     public List<OrderItemDto> Items { get; set; } = new();

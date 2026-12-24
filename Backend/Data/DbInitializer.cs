@@ -1093,6 +1093,7 @@ public static class DbInitializer
             }
 
             // Verify kitchen_order_tickets schema
+            EnsureColumnExists(conn, "kitchen_order_tickets", "cooking_started_at", "DATETIME NULL");
             try { _ = context.KitchenOrderTickets.AsNoTracking().Take(1).ToList(); }
             catch
             {
@@ -1604,6 +1605,7 @@ public static class DbInitializer
                 `prepared_by_chef_id` BIGINT NULL,
                 `printed_at` DATETIME NULL,
                 `completed_at` DATETIME NULL,
+                `cooking_started_at` DATETIME NULL,
                 `is_active` TINYINT(1) NOT NULL DEFAULT 1,
                 `is_deleted` TINYINT(1) NOT NULL DEFAULT 0,
                 `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,

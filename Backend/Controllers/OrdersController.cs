@@ -1616,7 +1616,7 @@ public class OrdersController : ControllerBase
                 stationName = station?.StationName ?? "Main Kitchen",
                 kotBatch = nextBatch,
                 status = kot.Status,
-                orderTime = order.CreatedAt,
+                orderTime = DateTime.SpecifyKind(order.CreatedAt, DateTimeKind.Utc),
                 items = unsentItems.Select(MapToOrderItemDto).ToList()
             };
 
@@ -2677,7 +2677,7 @@ public class OrdersController : ControllerBase
                 stationName = station?.StationName ?? "Main Kitchen",
                 kotBatch = nextBatch,
                 status = kot.Status,
-                orderTime = order.CreatedAt,
+                orderTime = DateTime.SpecifyKind(order.CreatedAt, DateTimeKind.Utc),
                 items = unsentKitchenItems.Select(MapToOrderItemDto).ToList()
             };
 
@@ -3667,10 +3667,12 @@ public class OrdersController : ControllerBase
                 order.BarBotNumber,
 
             SettledAt =
-                order.SettledAt,
+                order.SettledAt.HasValue
+                    ? DateTime.SpecifyKind(order.SettledAt.Value, DateTimeKind.Utc)
+                    : null,
 
             CreatedAt =
-                order.CreatedAt,
+                DateTime.SpecifyKind(order.CreatedAt, DateTimeKind.Utc),
 
             Items = order.Items
                 .Where(i => i.IsActive && !i.IsDeleted && !string.Equals(i.KotStatus, "Cancelled", StringComparison.OrdinalIgnoreCase))

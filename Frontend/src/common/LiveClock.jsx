@@ -1,5 +1,6 @@
 import React, { memo, useEffect, useState } from "react";
 import { Calendar, Clock } from "lucide-react";
+import { RESTAURANT_TIME_ZONE } from "../utils/dateTime";
 
 /**
  * Isolated 1-second live clock so parent headers, dashboards, and large views
@@ -19,12 +20,14 @@ export const LiveClock = memo(function LiveClock({
 
   if (variant === "admin") {
     const formattedDate = now.toLocaleDateString("en-GB", {
+      timeZone: RESTAURANT_TIME_ZONE,
       weekday: "short",
       day: "2-digit",
       month: "short",
       year: "numeric",
     });
-    const formattedTime = now.toLocaleTimeString([], {
+    const formattedTime = now.toLocaleTimeString("en-IN", {
+      timeZone: RESTAURANT_TIME_ZONE,
       hour: "2-digit",
       minute: "2-digit",
       second: "2-digit",
@@ -57,6 +60,7 @@ export const LiveClock = memo(function LiveClock({
         <Calendar size={14} color="var(--accent-amber)" />
         <span>
           {now.toLocaleDateString(locale, {
+            timeZone: RESTAURANT_TIME_ZONE,
             weekday: "short",
             day: "2-digit",
             month: "short",
@@ -79,7 +83,8 @@ export const LiveClock = memo(function LiveClock({
           className="pulse-indicator"
         />
         <span>
-          {now.toLocaleTimeString([], {
+          {now.toLocaleTimeString(locale, {
+            timeZone: RESTAURANT_TIME_ZONE,
             hour: "2-digit",
             minute: "2-digit",
             second: "2-digit",

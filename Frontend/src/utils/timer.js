@@ -1,4 +1,9 @@
 // Utilities for Live Restaurant Clocks & Dining Elapsed Timers
+import {
+  formatTimeIST,
+  parseUtcTimestamp,
+  RESTAURANT_TIME_ZONE,
+} from "./dateTime";
 
 const parseComponents = (str) => {
   const match = String(str).match(/(?:^|\s)(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?$/i);
@@ -31,28 +36,32 @@ const parseTimestampToMs = (val) => {
 
   const isIso = /^\d{4}-\d{2}-\d{2}/.test(raw);
   if (isIso) {
-    let isoStr = raw;
-    if (!isoStr.includes('T') && /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(isoStr)) {
-      isoStr = isoStr.replace(/\s+/, 'T');
-    }
-    if (!isoStr.endsWith('Z') && !/[+-]\d{2}:?\d{2}$/.test(isoStr)) {
-      isoStr += 'Z';
-    }
-    const d = new Date(isoStr);
-    if (!Number.isNaN(d.getTime())) {
+    const d = parseUtcTimestamp(raw);
+    if (d && !Number.isNaN(d.getTime())) {
       return d.getTime();
     }
   }
 
   const comps = parseComponents(raw);
   if (comps) {
-    const d = new Date();
-    d.setHours(comps.hours, comps.minutes, comps.seconds, 0);
-    return d.getTime();
+    const todayInRestaurantTime = new Intl.DateTimeFormat("en-CA", {
+      timeZone: RESTAURANT_TIME_ZONE,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(new Date());
+    const parts = Object.fromEntries(todayInRestaurantTime.map(({ type, value }) => [type, value]));
+    return Date.UTC(
+      Number(parts.year),
+      Number(parts.month) - 1,
+      Number(parts.day),
+      comps.hours,
+      comps.minutes,
+      comps.seconds,
+    ) - (5 * 60 + 30) * 60 * 1000;
   }
 
-  const parsed = new Date(raw);
-  return Number.isNaN(parsed.getTime()) ? null : parsed.getTime();
+  return null;
 };
 
 export function parseTimeToSeconds(timeStr, endTimeStr = null) {
@@ -131,23 +140,9 @@ export function formatDisplayTime(raw) {
   if (["in queue", "started", "done", "ready", "pending", "waiting", "active", "cooked"].includes(str.toLowerCase())) {
     return str;
   }
-  if (/^\d{1,2}:\d{2}\s*(?:AM|PM)$/i.test(str)) {
-    return str.toUpperCase();
+  const formatted = formatTimeIST(str);
+  if (formatted !== "—") {
+    return formatted;
   }
-  if (/^\d{1,2}:\d{2}:\d{2}\s*(?:AM|PM)$/i.test(str)) {
-    const parts = str.split(' ');
-    const timeParts = parts[0].split(':');
-    return (timeParts[0] + ':' + timeParts[1] + (parts[1] ? ' ' + parts[1] : '')).toUpperCase();
-  }
-  let isoStr = str;
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/i.test(isoStr)) {
-    if (!isoStr.endsWith('Z') && !/[+-]\d{2}:\d{2}$/.test(isoStr)) {
-      isoStr += 'Z';
-    }
-  }
-  const d = new Date(isoStr);
-  if (!Number.isNaN(d.getTime())) {
-    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
-  }
-  return str.replace(/T/g, ' ').replace(/\.\d+.*$/g, '').trim();
+  return /^\d{4}-\d{2}-\d{2}/.test(str) ? "—" : str.replace(/T/g, " ").trim();
 }

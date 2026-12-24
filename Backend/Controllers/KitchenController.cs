@@ -71,10 +71,14 @@ public class KitchenController : ControllerBase
             .Select(item => item.KotId!.Value)
             .Distinct()
             .ToList();
-        var kotCreatedAt = await _context.KitchenOrderTickets
+        var kotTimes = await _context.KitchenOrderTickets
             .AsNoTracking()
             .Where(ticket => kotIds.Contains(ticket.Id) && ticket.IsActive && !ticket.IsDeleted)
-            .ToDictionaryAsync(ticket => ticket.Id, ticket => ticket.CreatedAt);
+            .ToDictionaryAsync(ticket => ticket.Id, ticket => new
+            {
+                ticket.CookingStartedAt,
+                ticket.CompletedAt
+            });
         var deletedTableIds = await _context.DiningTables.AsNoTracking()
             .Where(d => d.IsDeleted || !d.IsActive)
             .Select(d => d.Id)
@@ -117,11 +121,7 @@ public class KitchenController : ControllerBase
             {
                 var batchItems = batch.ToList();
                 var batchKotId = batchItems.First().KotId;
-                var orderTime = batchItems.Min(item => item.CreatedAt);
-                if (batchKotId.HasValue && kotCreatedAt.TryGetValue(batchKotId.Value, out var createdAt))
-                {
-                    orderTime = createdAt;
-                }
+                kotTimes.TryGetValue(batchKotId.GetValueOrDefault(), out var kotTime);
 
                 string overallStatus = "ready";
 
@@ -168,7 +168,15 @@ public class KitchenController : ControllerBase
 
                     KotBatch = batch.Key,
 
-                    OrderTime = DateTime.SpecifyKind(orderTime, DateTimeKind.Utc),
+                    OrderTime = DateTime.SpecifyKind(order.CreatedAt, DateTimeKind.Utc),
+
+                    CookingStartedAt = kotTime?.CookingStartedAt.HasValue == true
+                        ? DateTime.SpecifyKind(kotTime.CookingStartedAt.Value, DateTimeKind.Utc)
+                        : null,
+
+                    CompletedAt = kotTime?.CompletedAt.HasValue == true
+                        ? DateTime.SpecifyKind(kotTime.CompletedAt.Value, DateTimeKind.Utc)
+                        : null,
 
                     TicketStatus = overallStatus,
 
@@ -286,11 +294,16 @@ public class KitchenController : ControllerBase
                 else if (ticketItems.Any(i => string.Equals(i.KotStatus, "cooking", StringComparison.OrdinalIgnoreCase)))
                 {
                     kitchenTicket.Status = "Cooking";
+                    kitchenTicket.CookingStartedAt ??= transitionTime;
                     kitchenTicket.CompletedAt = null;
                 }
                 else
                 {
                     kitchenTicket.Status = "Queued";
+                    if (ticketItems.All(i => string.Equals(i.KotStatus, "queued", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        kitchenTicket.CookingStartedAt = null;
+                    }
                     kitchenTicket.CompletedAt = null;
                 }
                 kitchenTicket.UpdatedAt = transitionTime;
@@ -422,10 +435,11 @@ public class KitchenController : ControllerBase
                  i.KotStatus == "cooking"))
             .ToList();
 
+        var transitionTime = DateTime.UtcNow;
         foreach (var item in itemsToUpdate)
         {
             item.KotStatus = "cooking";
-            item.UpdatedAt = DateTime.UtcNow;
+            item.UpdatedAt = transitionTime;
         }
 
         var kotTickets = await _context.KitchenOrderTickets
@@ -434,7 +448,9 @@ public class KitchenController : ControllerBase
         foreach (var kt in kotTickets)
         {
             kt.Status = "Cooking";
-            kt.UpdatedAt = DateTime.UtcNow;
+            kt.CookingStartedAt ??= transitionTime;
+            kt.CompletedAt = null;
+            kt.UpdatedAt = transitionTime;
         }
 
         await _context.SaveChangesAsync();
@@ -536,10 +552,11 @@ public class KitchenController : ControllerBase
                  i.KotStatus == "cooking"))
             .ToList();
 
+        var transitionTime = DateTime.UtcNow;
         foreach (var item in itemsToUpdate)
         {
             item.KotStatus = "ready";
-            item.UpdatedAt = DateTime.UtcNow;
+            item.UpdatedAt = transitionTime;
         }
 
         var kotTickets = await _context.KitchenOrderTickets
@@ -548,8 +565,8 @@ public class KitchenController : ControllerBase
         foreach (var kt in kotTickets)
         {
             kt.Status = "Ready";
-            kt.CompletedAt = DateTime.UtcNow;
-            kt.UpdatedAt = DateTime.UtcNow;
+            kt.CompletedAt ??= transitionTime;
+            kt.UpdatedAt = transitionTime;
         }
 
         await _context.SaveChangesAsync();

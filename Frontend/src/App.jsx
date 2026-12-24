@@ -29,6 +29,7 @@ import { LoginPage } from "./common/LoginPage";
 import { ErrorBoundary } from "./common/ErrorBoundary";
 import { sounds } from "./utils/audio";
 import { parseTimeToSeconds, formatElapsedTimer } from "./utils/timer";
+import { getUtcTimestampMilliseconds, toUtcIsoString } from "./utils/dateTime";
 import { setSession, logoutUser, fetchCurrentAuthUser, isTokenExpired } from "./utils/auth";
 import { resolvePostLoginRoute } from "./utils/saasValidation";
 import {
@@ -157,7 +158,7 @@ const mergeActiveDiningOrders = (tables, orders) => {
     if (!(Number(tableId) > 0)) return;
     const key = String(tableId);
     const existing = orderByTableId.get(key);
-    const timestamp = (value) => new Date(value?.createdAt ?? value?.CreatedAt ?? 0).getTime() || 0;
+    const timestamp = (value) => getUtcTimestampMilliseconds(value?.createdAt ?? value?.CreatedAt);
     if (!existing || timestamp(order) > timestamp(existing)) orderByTableId.set(key, order);
   });
 
@@ -212,7 +213,7 @@ const mergeActiveDiningOrders = (tables, orders) => {
     const selectedSeats = tableSeats.length > 0
       ? tableSeats
       : (guests > 0 ? Array.from({ length: guests }, (_, i) => `S${i + 1}`) : []);
-    const createdAt = order.createdAt ?? order.CreatedAt;
+    const createdAt = toUtcIsoString(order.createdAt ?? order.CreatedAt) ?? order.createdAt ?? order.CreatedAt;
     return {
       ...table,
       status: orderStatus === "billed" ? "billed" : "occupied",
@@ -223,7 +224,7 @@ const mergeActiveDiningOrders = (tables, orders) => {
       activeOrderId: order.id ?? order.Id,
       backendOrderId: order.id ?? order.Id,
       orderTime: createdAt,
-      orderTimestamp: new Date(createdAt).getTime() || null,
+      orderTimestamp: getUtcTimestampMilliseconds(createdAt) || null,
       subtotal: Number(order.subtotal ?? order.Subtotal) || 0,
       discountPercent: Number(order.discountPercent ?? order.DiscountPercent) || 0,
       discountAmount: Number(order.discountAmount ?? order.DiscountAmount) || 0,
@@ -3011,19 +3012,15 @@ export function App() {
           ];
         }
 
+        const orderTime = t.orderTime || new Date().toISOString();
         const updated = {
           ...t,
           kotSent: newItems.length > 0 && newItems.every((i) => i.kotSent),
           items: newItems,
           status: t.status === "vacant" ? "occupied" : t.status,
           guests: newItems.length > 0 ? Math.max(1, Number(t.guests) || Number(t.occupiedChairs) || 1) : 0,
-          orderTime:
-            t.orderTime ||
-            new Date().toLocaleTimeString([], {
-              hour: "2-digit",
-              minute: "2-digit",
-            }),
-          orderTimestamp: t.orderTimestamp || Date.now(),
+          orderTime,
+          orderTimestamp: t.orderTimestamp || getUtcTimestampMilliseconds(orderTime) || Date.now(),
           completedAt: null,
           completedDuration: null,
         };
@@ -3343,13 +3340,12 @@ export function App() {
 
       // Optimistically update table locally immediately so KOT is instantly sent
       const submittedIds = new Set(unsentItems.map((item) => String(item.id ?? item.menuItemId ?? item.name)));
-      const nowTimeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       const targetUpdatedTable = {
         ...tbl,
         kotSent: true,
         status: tbl.status === "vacant" ? "occupied" : tbl.status,
-        orderTime: tbl.orderTime || nowTimeStr,
-        orderTimestamp: tbl.orderTimestamp || Date.now(),
+        orderTime: tbl.orderTime || null,
+        orderTimestamp: tbl.orderTimestamp || null,
         items: (tbl.items || []).map((item) => {
           if (!submittedIds.has(String(item.id ?? item.menuItemId ?? item.name))) return item;
           const existingStatus = String(item.kotStatus || "").toLowerCase();
@@ -3402,6 +3398,7 @@ export function App() {
         const orderResult = await apiGetOrderForTable(backendTableId);
         let orderData = orderResult?.data && Object.prototype.hasOwnProperty.call(orderResult.data, "data") ? orderResult.data.data : orderResult?.data;
         let backendOrderId = Number(orderData?.id ?? orderData?.Id ?? orderData?.orderId ?? orderData?.OrderId ?? tbl?.backendOrderId ?? tbl?.activeOrderId) || null;
+        let canonicalOrderTime = toUtcIsoString(orderData?.createdAt ?? orderData?.CreatedAt) || null;
         let newItems = unsentItems.filter((item) => !item.kotPendingServer);
         if (!newItems.length && !backendOrderId) newItems = unsentItems;
 
@@ -3431,12 +3428,32 @@ export function App() {
           }
           if (createResult?.success) {
             orderData = createResult.data?.data ?? createResult.data ?? orderData;
+            canonicalOrderTime = toUtcIsoString(orderData?.createdAt ?? orderData?.CreatedAt) || canonicalOrderTime;
             backendOrderId = Number(
               createResult.data?.orderId ?? orderData?.id ?? orderData?.Id ?? orderData?.orderId ?? orderData?.OrderId ?? backendOrderId,
             ) || null;
           }
         }
         if (backendOrderId) {
+          if (canonicalOrderTime) {
+            const canonicalTimestamp = getUtcTimestampMilliseconds(canonicalOrderTime);
+            const timestampedTables = tables.map((table) =>
+              String(table.id) === dispatchKey
+                ? { ...table, orderTime: canonicalOrderTime, orderTimestamp: canonicalTimestamp }
+                : table,
+            );
+            setTables(timestampedTables);
+            try {
+              const nextJson = JSON.stringify(timestampedTables);
+              localStorage.setItem(STORAGE_KEY_TABLES, nextJson);
+              lastPushedTablesJsonRef.current = nextJson;
+              pushGlobalSync({ [STORAGE_KEY_TABLES]: timestampedTables });
+              broadcastSync("SYNC_TABLES", timestampedTables);
+              window.dispatchEvent(new CustomEvent("avsr-tables-updated", { detail: timestampedTables }));
+            } catch (error) {
+              console.warn("[Orders] Could not persist canonical order timestamp:", error);
+            }
+          }
           await apiSendOrderKot(backendOrderId);
         } else {
           throw new Error("The backend did not return an order ID for KOT dispatch.");
@@ -4697,7 +4714,7 @@ export function App() {
         return {
           ...table,
           status: ["vacant", "available"].includes(String(table.status).toLowerCase()) ? "occupied" : table.status,
-          orderTime: table.orderTime || new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+          orderTime: table.orderTime || new Date(now).toISOString(),
           orderTimestamp: table.orderTimestamp || now,
           activeOrderId: orderId,
           backendOrderId: orderId,
