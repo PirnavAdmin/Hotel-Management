@@ -1410,7 +1410,10 @@ function OrderCard({ order, onReprintReceipt }) {
           <span>•</span>
           <span>Server: <strong>{order.server || "Staff unavailable"}</strong></span>
           <span>•</span>
-          <span>{(Array.isArray(order.items) ? order.items : []).reduce((sum, item) => sum + Number(item.quantity || item.qty || 1), 0)} items</span>
+          <span>{(() => {
+            const qty = (Array.isArray(order.items) ? order.items : []).reduce((sum, item) => sum + Number(item.quantity || item.qty || 1), 0);
+            return `${qty} ${qty === 1 ? "item" : "items"}`;
+          })()}</span>
         </div>
       </div>
 

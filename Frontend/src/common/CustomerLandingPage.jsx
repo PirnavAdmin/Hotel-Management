@@ -697,7 +697,7 @@ export function CustomerLandingPage({
   const taxRate = 0.05; // 5% GST
   const taxes =
     itemsSubtotal > 0
-      ? Math.round((itemsSubtotal + packingCharges) * taxRate)
+      ? Math.round(((itemsSubtotal + packingCharges) * taxRate + Number.EPSILON) * 100) / 100
       : 0;
   const discount = couponApplied ? couponDiscount : 0;
   const totalAmount = Math.max(

@@ -3285,8 +3285,11 @@ export function TableDetailView({
               paddingBottom: "3.5rem",
             }}
           >
-            {[{ id: "all", name: orderMode === "bar" ? "All Drinks" : "All Items", icon: orderMode === "bar" ? "Coffee" : "Utensils" }, ...Array.from(new Map((activeMenuItems || []).filter((item) => item.category).map((item) => [item.category, { id: item.category, name: item.category, icon: orderMode === "bar" ? "Coffee" : "Utensils" }])).values())].map((category) => {
-              const isSelected = selectedCategory === category.id;
+            {[{ id: "all", name: orderMode === "bar" ? "All Drinks" : "All Items", icon: orderMode === "bar" ? "Coffee" : "Utensils" }, ...Array.from(new Map((activeMenuItems || []).filter((item) => item.category && String(item.category).trim()).map((item) => {
+              const catName = String(item.category).trim();
+              return [catName.toLowerCase(), { id: catName, name: catName, icon: orderMode === "bar" ? "Coffee" : "Utensils" }];
+            })).values())].map((category) => {
+              const isSelected = String(selectedCategory || "").trim().toLowerCase() === String(category.id || "").trim().toLowerCase();
               const IconComp = CATEGORY_ICONS[category.icon] || Utensils;
 
               return (
@@ -3927,9 +3930,10 @@ export function TableDetailView({
                                 color: "var(--text-main)",
                                 fontWeight: 600,
                                 fontSize: "0.82rem",
+                                textTransform: "uppercase",
                               }}
                             >
-                              {item.category || "-"}
+                              {item.category ? String(item.category).toUpperCase() : "-"}
                             </td>
 
                             {/* Dietary */}

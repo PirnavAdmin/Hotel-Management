@@ -53,7 +53,7 @@ public class DeliveryController : ControllerBase
         {
             var ordNum = $"ORD-DEL-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}";
             resolvedOrderId = await _spService.ExecuteSqlScalarAsync<long>(
-                "INSERT INTO restaurant_orders (order_number, outlet_id, order_type, guests_count, order_status, is_active, is_deleted, created_at) VALUES (@num, 1, 'Delivery', 1, 'Active', 1, 0, NOW()); SELECT LAST_INSERT_ID();",
+                "INSERT INTO restaurant_orders (order_number, outlet_id, order_type, guests_count, order_status, is_active, is_deleted, created_at) VALUES (@num, 1, 'Delivery', 1, 'Active', 1, 0, UTC_TIMESTAMP()); SELECT LAST_INSERT_ID();",
                 new Dictionary<string, object?> { { "num", ordNum } });
         }
 

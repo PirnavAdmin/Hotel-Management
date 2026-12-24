@@ -1812,7 +1812,7 @@ export function AdminInventory({ menuItems = [], onUpdateMenuItem, inventory: sh
                     borderRadius: "20px",
                   }}
                 >
-                  {inventory.length} items
+                  {inventory.length} {inventory.length === 1 ? "item" : "items"}
                 </span>
               </div>
               <p

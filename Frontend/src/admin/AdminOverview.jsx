@@ -1011,7 +1011,7 @@ export function AdminOverview({
             </div>
           </div>
           <div style={{ fontSize: "1.15rem", fontWeight: 800, color: lowStockItems.length > 0 ? "var(--danger)" : "var(--text-main)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-            {inventoryList.length} Items
+            {inventoryList.length} {inventoryList.length === 1 ? "Item" : "Items"}
           </div>
           <div
             style={{

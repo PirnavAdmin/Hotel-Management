@@ -138,7 +138,7 @@ public class KotService
         try
         {
             await _spService.ExecuteSqlNonQueryAsync(
-                "UPDATE restaurant_tables SET status = 'occupied', updated_at = NOW() WHERE (table_id = @tid AND @tid > 0) OR table_number = @tname OR table_name = @tname;",
+                "UPDATE restaurant_tables SET status = 'occupied', updated_at = UTC_TIMESTAMP() WHERE (table_id = @tid AND @tid > 0) OR table_number = @tname OR table_name = @tname;",
                 new Dictionary<string, object?> { { "tid", tableId ?? 0 }, { "tname", dto.TableName.Trim() } });
         }
         catch { }
@@ -258,13 +258,13 @@ public class KotService
             if (pendingCount == 0)
             {
                 await _spService.ExecuteSqlNonQueryAsync(
-                    "UPDATE kot_orders SET order_status = 'PREPARATION COMPLETED', updated_at = NOW() WHERE order_id = @oid AND UPPER(order_status) NOT IN ('SERVED', 'CANCELLED');",
+                    "UPDATE kot_orders SET order_status = 'PREPARATION COMPLETED', updated_at = UTC_TIMESTAMP() WHERE order_id = @oid AND UPPER(order_status) NOT IN ('SERVED', 'CANCELLED');",
                     new Dictionary<string, object?> { { "oid", orderId } });
             }
             else if (cleanStatus == "IN PREP")
             {
                 await _spService.ExecuteSqlNonQueryAsync(
-                    "UPDATE kot_orders SET order_status = 'IN PREPARATION', updated_at = NOW() WHERE order_id = @oid AND UPPER(order_status) = 'PENDING';",
+                    "UPDATE kot_orders SET order_status = 'IN PREPARATION', updated_at = UTC_TIMESTAMP() WHERE order_id = @oid AND UPPER(order_status) = 'PENDING';",
                     new Dictionary<string, object?> { { "oid", orderId } });
             }
         }
@@ -360,7 +360,7 @@ public class KotService
         }
 
         var insertSql = @"INSERT INTO kot_order_items (order_id, menu_item_id, dish_name, quantity, item_status, created_at, updated_at)
-                          VALUES (@oid, @mid, @dname, @qty, 'PENDING', NOW(), NOW());
+                          VALUES (@oid, @mid, @dname, @qty, 'PENDING', UTC_TIMESTAMP(), UTC_TIMESTAMP());
                           SELECT LAST_INSERT_ID();";
 
         var parameters = new Dictionary<string, object?>
@@ -376,7 +376,7 @@ public class KotService
         try
         {
             await _spService.ExecuteSqlNonQueryAsync(
-                "UPDATE kot_orders SET total_items = (SELECT COUNT(*) FROM kot_order_items WHERE order_id = @oid), updated_at = NOW() WHERE order_id = @oid;",
+                "UPDATE kot_orders SET total_items = (SELECT COUNT(*) FROM kot_order_items WHERE order_id = @oid), updated_at = UTC_TIMESTAMP() WHERE order_id = @oid;",
                 new Dictionary<string, object?> { { "oid", orderId } });
         }
         catch { }
@@ -401,7 +401,7 @@ public class KotService
         if (cleanStatus == "PREPARATION COMPLETED" || cleanStatus == "COMPLETED") cleanStatus = "READY";
 
         await _spService.ExecuteSqlNonQueryAsync(
-            "UPDATE kot_order_items SET item_status = @status, updated_at = NOW() WHERE order_item_id = @id;",
+            "UPDATE kot_order_items SET item_status = @status, updated_at = UTC_TIMESTAMP() WHERE order_item_id = @id;",
             new Dictionary<string, object?> { { "status", cleanStatus }, { "id", itemId } });
 
         try
@@ -413,13 +413,13 @@ public class KotService
             if (pendingCount == 0)
             {
                 await _spService.ExecuteSqlNonQueryAsync(
-                    "UPDATE kot_orders SET order_status = 'PREPARATION COMPLETED', updated_at = NOW() WHERE order_id = @oid AND UPPER(order_status) NOT IN ('SERVED', 'CANCELLED');",
+                    "UPDATE kot_orders SET order_status = 'PREPARATION COMPLETED', updated_at = UTC_TIMESTAMP() WHERE order_id = @oid AND UPPER(order_status) NOT IN ('SERVED', 'CANCELLED');",
                     new Dictionary<string, object?> { { "oid", orderId.Value } });
             }
             else if (cleanStatus == "IN PREP")
             {
                 await _spService.ExecuteSqlNonQueryAsync(
-                    "UPDATE kot_orders SET order_status = 'IN PREPARATION', updated_at = NOW() WHERE order_id = @oid AND UPPER(order_status) = 'PENDING';",
+                    "UPDATE kot_orders SET order_status = 'IN PREPARATION', updated_at = UTC_TIMESTAMP() WHERE order_id = @oid AND UPPER(order_status) = 'PENDING';",
                     new Dictionary<string, object?> { { "oid", orderId.Value } });
             }
         }
@@ -461,7 +461,7 @@ public class KotService
         try
         {
             await _spService.ExecuteSqlNonQueryAsync(
-                "UPDATE kot_orders SET total_items = (SELECT COUNT(*) FROM kot_order_items WHERE order_id = @oid), updated_at = NOW() WHERE order_id = @oid;",
+                "UPDATE kot_orders SET total_items = (SELECT COUNT(*) FROM kot_order_items WHERE order_id = @oid), updated_at = UTC_TIMESTAMP() WHERE order_id = @oid;",
                 new Dictionary<string, object?> { { "oid", targetOrderId } });
         }
         catch { }
@@ -541,7 +541,7 @@ public class KotService
 
     private static KotOrderResponseDto MapOrderFromReader(DbDataReader reader)
     {
-        var receivedAt = reader.GetDateTime(reader.GetOrdinal("order_received_at"));
+        var receivedAt = DateTime.SpecifyKind(reader.GetDateTime(reader.GetOrdinal("order_received_at")), DateTimeKind.Utc);
         var tableIdOrd = reader.GetOrdinal("table_id");
 
         return new KotOrderResponseDto
@@ -611,7 +611,7 @@ public class KotService
         try
         {
             var ord = reader.GetOrdinal(column);
-            return reader.IsDBNull(ord) ? null : reader.GetDateTime(ord);
+            return reader.IsDBNull(ord) ? null : DateTime.SpecifyKind(reader.GetDateTime(ord), DateTimeKind.Utc);
         }
         catch { return null; }
     }

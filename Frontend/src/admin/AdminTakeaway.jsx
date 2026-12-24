@@ -1550,7 +1550,7 @@ export function AdminTakeaway({
                             whiteSpace: "nowrap",
                           }}
                         >
-                          {order.itemsCount} Items
+                          {order.itemsCount} {Number(order.itemsCount) === 1 ? "Item" : "Items"}
                         </span>
                       </td>
                       <td style={{ padding: "0.65rem 0.85rem", borderBottom: "1px solid var(--border-card)", textAlign: "right", fontWeight: 700, color: "var(--text-main)", verticalAlign: "middle", whiteSpace: "nowrap" }}>
