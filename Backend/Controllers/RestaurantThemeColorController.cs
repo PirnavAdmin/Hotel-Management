@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Security.Claims;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -25,6 +27,18 @@ namespace HMS.Controllers;
 public sealed class RestaurantThemeColorController : ControllerBase
 {
     private static readonly Regex HexColorPattern = new(@"^#[0-9a-fA-F]{6}$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly HashSet<string> ThemeUpdateAllowedRoles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Admin",
+        "SuperAdmin",
+        "Super Admin",
+        "PlatformSuperAdmin",
+        "RestaurantOwner",
+        "RestaurantAdmin",
+        "BranchManager",
+        "Branch Manager",
+        "Manager"
+    };
 
     private readonly RestaurantThemeColorService _themeService;
     private readonly IRealtimeSyncService _realtimeSync;
@@ -128,7 +142,7 @@ public sealed class RestaurantThemeColorController : ControllerBase
     {
         try
         {
-            if (!HasAdminRole())
+            if (!CanUpdateTheme())
             {
                 _logger.LogWarning("Unauthorized theme update attempt by user '{User}'.", User.Identity?.Name);
                 return StatusCode(StatusCodes.Status403Forbidden, new
@@ -264,6 +278,21 @@ public sealed class RestaurantThemeColorController : ControllerBase
             }
         }
         return string.Equals(role, "admin", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private bool CanUpdateTheme()
+    {
+        var roleClaimTypes = new[] { ClaimTypes.Role, "roleName", "role" };
+        if (roleClaimTypes
+            .SelectMany(roleClaimType => User.FindAll(roleClaimType))
+            .Any(claim => ThemeUpdateAllowedRoles.Contains(claim.Value.Trim())))
+        {
+            return true;
+        }
+
+        return User.FindAll("permissions")
+            .Concat(User.FindAll("permission"))
+            .Any(claim => string.Equals(claim.Value.Trim(), "settings.edit", StringComparison.OrdinalIgnoreCase));
     }
 
     private bool TryGetRestaurantId(out long restaurantId)
