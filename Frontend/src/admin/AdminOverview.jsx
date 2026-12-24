@@ -423,6 +423,7 @@ export function AdminOverview({
     <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
       <style>{`
         @media (max-width: 1180px) { .admin-overview-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; } }
+        @media (max-width: 900px) { .tenant-workspace-overview { grid-template-columns: minmax(0, 1fr) !important; } }
         @media (max-width: 820px) { .admin-overview-sales { grid-template-columns: minmax(0, 1fr) !important; } .admin-overview-week-summary { border-left: 0 !important; border-top: 1px solid var(--border-subtle); padding: .75rem 0 0 !important; } }
         @media (max-width: 560px) { .admin-overview-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } }
       `}</style>

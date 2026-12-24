@@ -26,17 +26,23 @@ export function TenantWorkspaceOverview({ currentSession }) {
 
   return (
     <section
+      className="tenant-workspace-overview"
       aria-label="Role-based dashboard and subscription entitlements"
       style={{
         display: "grid",
-        gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
+        gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
         gap: 14,
         marginBottom: 18,
+        width: "100%",
+        minWidth: 0,
+        boxSizing: "border-box",
       }}
     >
       <div
         style={{
           padding: 16,
+          minWidth: 0,
+          boxSizing: "border-box",
           borderRadius: 12,
           background: "var(--bg-card)",
           border: "1px solid var(--border-subtle)",
@@ -51,8 +57,8 @@ export function TenantWorkspaceOverview({ currentSession }) {
         </div>
         {!hasPerms ? (
           <div style={{ fontSize: 12, color: "var(--text-main)", background: "rgba(245,158,11,0.14)", border: "1px solid rgba(217,119,6,0.35)", padding: "8px 10px", borderRadius: 8, lineHeight: 1.45 }}>
-            Granular backend permission claims are not yet emitted in the JWT; permission-gated
-            SaaS widgets remain locked until backend claims are active.
+            No granular permission claims are present in this session. Role-gated widgets remain
+            unavailable until permissions are assigned and a fresh token is issued.
           </div>
         ) : (
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
@@ -80,6 +86,8 @@ export function TenantWorkspaceOverview({ currentSession }) {
       <div
         style={{
           padding: 16,
+          minWidth: 0,
+          boxSizing: "border-box",
           borderRadius: 12,
           background: "var(--bg-card)",
           border: "1px solid var(--border-subtle)",

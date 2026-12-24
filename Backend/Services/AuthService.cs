@@ -1342,24 +1342,16 @@ public class AuthService
                     }
                 }
 
-                if (_dbContext.Database.IsRelational())
-                {
-                    permissions = _spService.ExecuteQueryAsync(
-                        "sp_saas_GetUserJwtPermissions",
-                        r => r.GetString(0),
-                        new Dictionary<string, object?> { { "p_role_id", user.RoleId } })
-                        .GetAwaiter()
-                        .GetResult();
-                }
-                else
-                {
-                    permissions = _dbContext.RolePermissions
-                        .AsNoTracking()
-                        .Where(rp => rp.RoleId == user.RoleId && rp.IsGranted)
-                        .Select(rp => rp.PermissionKey)
-                        .Distinct()
-                        .ToList();
-                }
+                // RolePermissions stores permission keys directly in every supported provider.
+                // The legacy relational stored procedure expects a separate permissions table
+                // and permission_id column, so it returns no claims for the current schema.
+                permissions = _dbContext.RolePermissions
+                    .AsNoTracking()
+                    .Where(rp => rp.RoleId == user.RoleId && rp.IsGranted)
+                    .Select(rp => rp.PermissionKey)
+                    .Where(permissionKey => permissionKey != null && permissionKey != "")
+                    .Distinct()
+                    .ToList();
             }
             catch { }
         }
