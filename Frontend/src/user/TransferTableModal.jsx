@@ -63,7 +63,7 @@ export function TransferTableModal({ sourceTable, allTables, onClose, onConfirmT
         {/* Content */}
         <div style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-            Select an empty table to move <strong>{sourceTable.name}'s</strong> active bill ({sourceTable.items.length} items):
+            Select an empty table to move <strong>{sourceTable.name}'s</strong> active bill ({sourceTable.items.length} {sourceTable.items.length === 1 ? "item" : "items"}):
           </p>
 
           <div className="transfer-table-choice-grid" style={{ display: 'grid', gap: '0.65rem', maxHeight: '240px', overflowY: 'auto' }}>

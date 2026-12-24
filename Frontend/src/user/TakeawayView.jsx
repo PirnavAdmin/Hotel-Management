@@ -643,7 +643,7 @@ export function TakeawayView({ menuItems = [], menuLoading = false, onCheckout, 
                   <button type="button" onClick={() => setHistoryOpen(true)} className="takeaway-secondary-button"><History size={16}/> Order History</button>
                   <button type="button" onClick={() => setPaidOrdersOpen(true)} className="takeaway-secondary-button"><ClipboardList size={16}/> Paid Takeaway Orders{takeawayOrders.length > 0 && <span style={{ color: "var(--accent-amber-light)" }}>({takeawayOrders.length})</span>}</button>
                 </div>
-                <div className="takeaway-cart-summary"><ShoppingBag size={18}/><strong>{count} items</strong><span style={{ color: "var(--accent-amber-light)" }}>₹{total.toFixed(2)}</span></div>
+                <div className="takeaway-cart-summary"><ShoppingBag size={18}/><strong>{count} {count === 1 ? "item" : "items"}</strong><span style={{ color: "var(--accent-amber-light)" }}>₹{total.toFixed(2)}</span></div>
               </div>
             </div>
             <div className="takeaway-menu-filters">

@@ -1,6 +1,23 @@
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
 const INDIAN_MOBILE_REGEX = /^[6-9]\d{9}$/;
 const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
+const FULL_NAME_REGEX = /^[a-zA-Z\s'-.]{2,100}$/;
+
+function isValidFullName(value) {
+  const trimmed = String(value ?? "").trim();
+  if (!trimmed || /\d/.test(trimmed)) return false;
+  const alphaOnly = trimmed.replace(/[^a-zA-Z]/g, "");
+  return FULL_NAME_REGEX.test(trimmed) && alphaOnly.length >= 2;
+}
+
+function isValidEmailAddress(value) {
+  const trimmed = String(value ?? "").trim();
+  return Boolean(trimmed) && !trimmed.includes("..") && EMAIL_REGEX.test(trimmed);
+}
+
+function hasRepeatedDigitsOnly(digits) {
+  return digits.length > 0 && new Set(digits).size < 2;
+}
 
 /**
  * Normalize phone input by stripping formatting spaces, hyphens, parentheses, and leading +91 / 0.
@@ -63,26 +80,31 @@ export function validateRestaurantRegistration(values = {}) {
   if (trim("branchName").length < 2) {
     errors.branchName = "Primary branch name must be at least 2 characters.";
   }
-  if (trim("ownerName").length < 2) {
-    errors.ownerName = "Owner full name must be at least 2 characters.";
+  const ownerName = trim("ownerName");
+  if (!ownerName) {
+    errors.ownerName = "Owner full name is required.";
+  } else if (!isValidFullName(ownerName)) {
+    errors.ownerName = "Enter a valid full name using alphabetic characters only (spaces, hyphens, and apostrophes allowed).";
   }
 
   const email = trim("email");
   if (!email) {
     errors.email = "Work email is required.";
-  } else if (!EMAIL_REGEX.test(email)) {
+  } else if (!isValidEmailAddress(email)) {
     errors.email = "Enter a valid email address.";
   }
 
   const phoneDigits = normalizePhone(values.phone);
   if (!phoneDigits) {
     errors.phone = "Phone number is required.";
-  } else if (!INDIAN_MOBILE_REGEX.test(phoneDigits)) {
+  } else if (!INDIAN_MOBILE_REGEX.test(phoneDigits) || hasRepeatedDigitsOnly(phoneDigits)) {
     errors.phone = "Enter a valid 10-digit Indian mobile number (starting with 6-9, optional +91).";
   }
 
   const password = String(values.password ?? "");
-  if (password.length < 8) {
+  if (!password || /^\s+$/.test(password)) {
+    errors.password = "Password is required.";
+  } else if (password.length < 8) {
     errors.password = "Password must be at least 8 characters.";
   } else if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) {
     errors.password = "Password must include at least one letter and one number.";
@@ -122,8 +144,11 @@ export function validateDemoRequest(values = {}) {
   const errors = {};
   const trim = (k) => String(values[k] ?? "").trim();
 
-  if (trim("name").length < 2) {
+  const name = trim("name");
+  if (!name) {
     errors.name = "Your name is required.";
+  } else if (!isValidFullName(name)) {
+    errors.name = "Enter a valid name using alphabetic characters only (spaces, hyphens, and apostrophes allowed).";
   }
   if (trim("restaurantOrOrg").length < 2) {
     errors.restaurantOrOrg = "Restaurant or organization name is required.";
@@ -132,14 +157,14 @@ export function validateDemoRequest(values = {}) {
   const email = trim("email");
   if (!email) {
     errors.email = "Work email is required.";
-  } else if (!EMAIL_REGEX.test(email)) {
+  } else if (!isValidEmailAddress(email)) {
     errors.email = "Enter a valid email address.";
   }
 
   const phoneDigits = normalizePhone(values.phone);
   if (!phoneDigits) {
     errors.phone = "Phone number is required.";
-  } else if (!INDIAN_MOBILE_REGEX.test(phoneDigits)) {
+  } else if (!INDIAN_MOBILE_REGEX.test(phoneDigits) || hasRepeatedDigitsOnly(phoneDigits)) {
     errors.phone = "Enter a valid 10-digit Indian mobile number (starting with 6-9, optional +91).";
   }
 

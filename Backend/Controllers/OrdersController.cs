@@ -542,7 +542,7 @@ public class OrdersController : ControllerBase
                 try
                 {
                     await _spService.ExecuteSqlNonQueryAsync(
-                        "INSERT INTO dining_tables (dining_table_id, section_id, table_number, seating_capacity, status, is_active, is_deleted, created_at, updated_at, branch_id, outlet_id) VALUES (@tid, 1, @tnum, @cap, @stat, 1, 0, NOW(), NOW(), @bid, 1) ON DUPLICATE KEY UPDATE table_number = VALUES(table_number);",
+                        "INSERT INTO dining_tables (dining_table_id, section_id, table_number, seating_capacity, status, is_active, is_deleted, created_at, updated_at, branch_id, outlet_id) VALUES (@tid, 1, @tnum, @cap, @stat, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP(), @bid, 1) ON DUPLICATE KEY UPDATE table_number = VALUES(table_number);",
                         new Dictionary<string, object?> { { "tid", restTable.TableId }, { "tnum", restTable.TableNumber }, { "cap", restTable.CapacityChairs }, { "stat", restTable.Status }, { "bid", restTable.BranchId } });
                 }
                 catch { }
@@ -1580,7 +1580,7 @@ public class OrdersController : ControllerBase
                 var note = $"Self Service: {order.OrderNumber}" +
                            (!string.IsNullOrWhiteSpace(order.CustomerName) ? $" ({order.CustomerName})" : "");
                 var rawSql = "INSERT INTO kitchen_orders (kot_number, order_id, branch_id, batch_number, status, priority, special_notes, created_at) " +
-                             "VALUES ({0}, {1}, {2}, {3}, 'queued', 'normal', {4}, NOW()) " +
+                             "VALUES ({0}, {1}, {2}, {3}, 'queued', 'normal', {4}, UTC_TIMESTAMP()) " +
                              "ON DUPLICATE KEY UPDATE status = 'queued'";
                 await _context.Database.ExecuteSqlRawAsync(rawSql, kot.KotNumber, order.Id, order.BranchId ?? order.OutletId, nextBatch, note);
             }
@@ -2727,7 +2727,7 @@ public class OrdersController : ControllerBase
             try
             {
                 var insertBotSql = @"INSERT INTO bar_order_tickets (bot_number, order_id, bar_counter_id, batch_number, status, priority, special_notes, created_at)
-                                     VALUES (@bnum, @oid, 1, @batch, 'queued', 'normal', @notes, NOW());
+                                     VALUES (@bnum, @oid, 1, @batch, 'queued', 'normal', @notes, UTC_TIMESTAMP());
                                      SELECT LAST_INSERT_ID();";
                 botId = await _spService.ExecuteSqlScalarAsync<long>(insertBotSql, new Dictionary<string, object?>
                 {
@@ -2944,7 +2944,7 @@ public class OrdersController : ControllerBase
             try
             {
                 await _context.Database.ExecuteSqlRawAsync(
-                    "UPDATE restaurant_tables SET status = 'billed', updated_at = NOW() WHERE table_id = {0}",
+                    "UPDATE restaurant_tables SET status = 'billed', updated_at = UTC_TIMESTAMP() WHERE table_id = {0}",
                     order.TableId.Value);
             }
             catch { }

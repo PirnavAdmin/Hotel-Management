@@ -1,4 +1,5 @@
 import { sanitizeDishName } from "./sanitizeDishName";
+import { roundCurrency } from "./formatCurrency";
 
 const normalize = (value) => String(value ?? "").trim().toLocaleLowerCase();
 
@@ -376,7 +377,7 @@ export function dedupeOrders(orders = []) {
     const orderSubtotal = Number(rawOrder.subtotal) > 0 ? Number(rawOrder.subtotal) : itemsTotal;
     const discountAmount = Number(rawOrder.discountAmount || 0);
     const taxableAmount = Math.max(0, orderSubtotal - discountAmount);
-    const taxAmount = Number(rawOrder.taxAmount) || Math.round(taxableAmount * 0.05);
+    const taxAmount = Number(rawOrder.taxAmount) || roundCurrency(taxableAmount * 0.05);
     const orderGrandTotal = Number(rawOrder.grandTotal ?? rawOrder.total ?? rawOrder.totalAmount) > 0
       ? Number(rawOrder.grandTotal ?? rawOrder.total ?? rawOrder.totalAmount)
       : (orderSubtotal > 0 ? (taxableAmount + taxAmount) : 0);

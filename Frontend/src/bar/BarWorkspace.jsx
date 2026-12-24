@@ -768,7 +768,7 @@ function SharedBarInventory({ inventory, loading, error, onRefresh, onRecordInve
                     borderRadius: "20px",
                   }}
                 >
-                  {validBeverages.length} items
+                  {validBeverages.length} {validBeverages.length === 1 ? "item" : "items"}
                 </span>
               </div>
               <p
@@ -3176,7 +3176,7 @@ function BarDrinksMenu({
                   borderRadius: "16px",
                 }}
               >
-                {filteredDrinks.length} items
+                {filteredDrinks.length} {filteredDrinks.length === 1 ? "item" : "items"}
               </span>
             </div>
             <p
@@ -8569,7 +8569,7 @@ export function BarWorkspace({
               </div>
             </div>
             <div style={{ fontSize: "1.15rem", fontWeight: 800, color: (overviewData ? overviewData.lowStockItems > 0 : lowStockBeverages.length > 0) ? "var(--danger)" : "var(--text-main)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-              {(overviewData?.totalInventoryItems ?? inventoryRows.length)} Items
+              {(overviewData?.totalInventoryItems ?? inventoryRows.length)} {(overviewData?.totalInventoryItems ?? inventoryRows.length) === 1 ? "Item" : "Items"}
             </div>
             <div style={{ fontSize: "0.66rem", color: (overviewData ? overviewData.lowStockItems > 0 : lowStockBeverages.length > 0) ? "var(--danger)" : "var(--text-muted)", fontWeight: 600, marginTop: "2px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
               {overviewData ? (overviewData.lowStockItems > 0 ? "⚠️ " + overviewData.lowStockItems + " Low Stock" : "All stock healthy") : (lowStockBeverages.length > 0 ? "⚠️ " + lowStockBeverages.length + " Low Stock" : "All stock healthy")}

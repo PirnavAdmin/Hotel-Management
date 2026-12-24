@@ -2748,7 +2748,7 @@ export function AdminPortal({
                                 borderRadius: "16px",
                               }}
                             >
-                              {filteredItems.length} items
+                              {filteredItems.length} {filteredItems.length === 1 ? "item" : "items"}
                             </span>
                           </div>
                           <p

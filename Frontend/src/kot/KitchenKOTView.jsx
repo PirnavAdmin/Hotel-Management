@@ -2332,7 +2332,7 @@ export function KitchenKOTView({
                             fontWeight: 700,
                           }}
                         >
-                          {itemCount} items
+                          {itemCount} {itemCount === 1 ? "item" : "items"}
                         </span>
                       )}
                     </button>

@@ -1,5 +1,6 @@
 import React, { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { Eye, EyeOff } from "lucide-react";
 import "../../styles/publicSaas.css";
 import PirnavBrandMark, { PIRNAV_BRAND } from "../../components/public/PirnavBrandMark";
 import { apiRegisterRestaurant } from "../../api/saasPublicApi";
@@ -84,6 +85,8 @@ export default function RestaurantRegisterPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submitResult, setSubmitResult] = useState(null);
   const [approvedSubmission, setApprovedSubmission] = useState(null);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const submittingRef = useRef(false);
 
   const passwordStrength = getPasswordStrength(form.password);
@@ -350,16 +353,41 @@ export default function RestaurantRegisterPage() {
                   <label className="saas-label" htmlFor="reg-password">
                     Password *
                   </label>
-                  <input
-                    id="reg-password"
-                    type="password"
-                    className="saas-input"
-                    value={form.password}
-                    onChange={handleChange("password")}
-                    placeholder="Min 8 chars, letters + numbers"
-                    autoComplete="new-password"
-                    aria-invalid={Boolean(errors.password)}
-                  />
+                  <div style={{ position: "relative" }}>
+                    <input
+                      id="reg-password"
+                      type={showPassword ? "text" : "password"}
+                      className="saas-input"
+                      style={{ paddingRight: "2.5rem" }}
+                      value={form.password}
+                      onChange={handleChange("password")}
+                      placeholder="Min 8 chars, letters + numbers"
+                      autoComplete="new-password"
+                      aria-invalid={Boolean(errors.password)}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      aria-pressed={showPassword}
+                      style={{
+                        position: "absolute",
+                        right: "10px",
+                        top: "50%",
+                        transform: "translateY(-50%)",
+                        background: "none",
+                        border: "none",
+                        color: "var(--text-dim, #64748b)",
+                        cursor: "pointer",
+                        padding: "4px",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
                   {form.password && (
                     <span
                       style={{
@@ -385,16 +413,41 @@ export default function RestaurantRegisterPage() {
                   <label className="saas-label" htmlFor="reg-confirm-password">
                     Confirm Password *
                   </label>
-                  <input
-                    id="reg-confirm-password"
-                    type="password"
-                    className="saas-input"
-                    value={form.confirmPassword}
-                    onChange={handleChange("confirmPassword")}
-                    placeholder="Re-enter password"
-                    autoComplete="new-password"
-                    aria-invalid={Boolean(errors.confirmPassword)}
-                  />
+                  <div style={{ position: "relative" }}>
+                    <input
+                      id="reg-confirm-password"
+                      type={showConfirmPassword ? "text" : "password"}
+                      className="saas-input"
+                      style={{ paddingRight: "2.5rem" }}
+                      value={form.confirmPassword}
+                      onChange={handleChange("confirmPassword")}
+                      placeholder="Re-enter password"
+                      autoComplete="new-password"
+                      aria-invalid={Boolean(errors.confirmPassword)}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmPassword((prev) => !prev)}
+                      aria-label={showConfirmPassword ? "Hide confirm password" : "Show confirm password"}
+                      aria-pressed={showConfirmPassword}
+                      style={{
+                        position: "absolute",
+                        right: "10px",
+                        top: "50%",
+                        transform: "translateY(-50%)",
+                        background: "none",
+                        border: "none",
+                        color: "var(--text-dim, #64748b)",
+                        cursor: "pointer",
+                        padding: "4px",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      {showConfirmPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
                   {errors.confirmPassword && (
                     <span className="saas-field-error">{errors.confirmPassword}</span>
                   )}

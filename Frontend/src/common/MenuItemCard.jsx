@@ -3,6 +3,7 @@ import { Clock, Flame, Minus, Plus, Sparkles, Utensils } from "lucide-react";
 import { formatCurrency } from "../utils/formatCurrency";
 import { getMenuItemImage, handleDishImageError } from "../utils/menuImageHelper";
 import MenuItemVisual from "./MenuItemVisual";
+import { TruncatedTooltip } from "./TruncatedTooltip";
 import "./MenuItemCard.css";
 
 /** Shared menu card used by both Dine In and Takeaway. Cart actions stay owned by each screen. */
@@ -77,13 +78,23 @@ export function MenuItemCard({
               </span>
             )}
           </div>
-          <p
-            className="pos-menu-card-description"
-            title={item?.description || undefined}
-            {...descriptionProps}
-          >
-            {item?.description || " "}
-          </p>
+          {descriptionProps && Object.keys(descriptionProps).length > 0 ? (
+            <p
+              className="pos-menu-card-description"
+              title={item?.description || undefined}
+              {...descriptionProps}
+            >
+              {item?.description || " "}
+            </p>
+          ) : (
+            <TruncatedTooltip
+              className="pos-menu-card-description"
+              label={item?.description || ""}
+              tabIndex={item?.description ? 0 : undefined}
+            >
+              {item?.description || " "}
+            </TruncatedTooltip>
+          )}
         </div>
 
         <div className="pos-menu-card-footer">

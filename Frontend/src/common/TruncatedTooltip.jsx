@@ -20,7 +20,12 @@ export function TruncatedTooltip({ children, className, style, label, ...props }
 
   const showIfTruncated = useCallback((isTouch = false) => {
     const target = targetRef.current;
-    if (!target || !fullText || target.scrollWidth <= target.clientWidth + 1) return;
+    if (
+      !target ||
+      !fullText ||
+      (target.scrollWidth <= target.clientWidth + 1 &&
+        target.scrollHeight <= target.clientHeight + 1)
+    ) return;
     window.clearTimeout(hideTimerRef.current);
     window.clearTimeout(exitTimerRef.current);
     const rect = target.getBoundingClientRect();
