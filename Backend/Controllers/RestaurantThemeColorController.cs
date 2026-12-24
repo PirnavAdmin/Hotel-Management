@@ -54,7 +54,7 @@ public sealed class RestaurantThemeColorController : ControllerBase
 
     [HttpGet]
     [Authorize]
-    [ProducesResponseType(typeof(object), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(RestaurantThemeColorEnvelope), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(object), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(object), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(object), StatusCodes.Status500InternalServerError)]
@@ -81,17 +81,21 @@ public sealed class RestaurantThemeColorController : ControllerBase
             string? resolvedColor = saved?.AccentColor;
             if (string.IsNullOrWhiteSpace(resolvedColor))
             {
-                var setting = await _db.RestaurantSettings.AsNoTracking().FirstOrDefaultAsync(s => s.RestaurantId == restaurantId.ToString() || s.Id == (int)restaurantId);
+                var restaurantKey = $"restaurant_{restaurantId}";
+                var restaurantIdText = restaurantId.ToString();
+                var setting = await _db.RestaurantSettings.AsNoTracking()
+                    .FirstOrDefaultAsync(s => s.RestaurantId == restaurantKey || s.RestaurantId == restaurantIdText || s.Id == (int)restaurantId);
                 if (!string.IsNullOrWhiteSpace(setting?.AccentColor))
                 {
                     resolvedColor = setting.AccentColor;
                 }
             }
 
-            return Ok(new
+            return Ok(new RestaurantThemeColorEnvelope
             {
-                success = true,
-                data = new RestaurantThemeColorResponse
+                Success = true,
+                Message = "Restaurant theme retrieved successfully.",
+                Data = new RestaurantThemeColorResponse
                 {
                     RestaurantId = restaurantId,
                     AccentColor = resolvedColor ?? defaultColor,
@@ -115,7 +119,7 @@ public sealed class RestaurantThemeColorController : ControllerBase
 
     [HttpPut]
     [Authorize]
-    [ProducesResponseType(typeof(object), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(RestaurantThemeColorEnvelope), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(object), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(object), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(object), StatusCodes.Status403Forbidden)]
@@ -162,7 +166,10 @@ public sealed class RestaurantThemeColorController : ControllerBase
             // Also keep restaurant_settings table in sync if it exists
             try
             {
-                var rSetting = await _db.RestaurantSettings.FirstOrDefaultAsync(s => s.RestaurantId == restaurantId.ToString() || s.Id == (int)restaurantId);
+                var restaurantKey = $"restaurant_{restaurantId}";
+                var restaurantIdText = restaurantId.ToString();
+                var rSetting = await _db.RestaurantSettings.FirstOrDefaultAsync(s =>
+                    s.RestaurantId == restaurantKey || s.RestaurantId == restaurantIdText || s.Id == (int)restaurantId);
                 if (rSetting != null)
                 {
                     rSetting.AccentColor = saved.AccentColor;
@@ -204,11 +211,11 @@ public sealed class RestaurantThemeColorController : ControllerBase
                 _logger.LogWarning(syncEx, "Non-blocking error publishing realtime theme update event.");
             }
 
-            return Ok(new
+            return Ok(new RestaurantThemeColorEnvelope
             {
-                success = true,
-                message = "Restaurant theme updated successfully",
-                data = new RestaurantThemeColorResponse
+                Success = true,
+                Message = "Restaurant theme updated successfully",
+                Data = new RestaurantThemeColorResponse
                 {
                     RestaurantId = restaurantId,
                     AccentColor = saved.AccentColor,
@@ -238,14 +245,25 @@ public sealed class RestaurantThemeColorController : ControllerBase
 
     private bool HasAdminRole()
     {
-        var role = User.FindFirstValue(ClaimTypes.Role) ?? User.FindFirstValue("roleName") ?? User.FindFirstValue("role");
-        return User.IsInRole("Admin") ||
-               User.IsInRole("admin") ||
-               User.IsInRole("SuperAdmin") ||
-               User.IsInRole("Super Admin") ||
-               string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(role, "SuperAdmin", StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(role, "Super Admin", StringComparison.OrdinalIgnoreCase);
+        var role = (User.FindFirstValue(ClaimTypes.Role) ?? User.FindFirstValue("roleName") ?? User.FindFirstValue("role") ?? string.Empty).Trim();
+        var allowedRoles = new[]
+        {
+            "Admin",
+            "SuperAdmin",
+            "Super Admin",
+            "PlatformSuperAdmin",
+            "RestaurantOwner",
+            "Branch Manager",
+            "Manager"
+        };
+        foreach (var allowed in allowedRoles)
+        {
+            if (User.IsInRole(allowed) || string.Equals(role, allowed, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return string.Equals(role, "admin", StringComparison.OrdinalIgnoreCase);
     }
 
     private bool TryGetRestaurantId(out long restaurantId)

@@ -1,4 +1,5 @@
 import { getSavedTheme, applyTheme, normalizeTheme } from './utils/theme';
+import { applyAccent } from './utils/accentColor';
 import { getSession } from './utils/auth';
 import { getScopedSettingsKey } from './utils/branding';
 import React, { useState, useEffect, useRef, useCallback, Suspense, lazy } from "react";
@@ -750,7 +751,11 @@ export function App() {
         selectedQrId: cleanServer.selectedQrId || local.selectedQrId || "qr-1",
       };
 
-      // Theme preference is local to this browser; use the app default until selected.
+      // Apply shared restaurant accent color whenever the backend payload includes one.
+      if (cleanServer.accentColor && /^#[\da-f]{6}$/i.test(String(cleanServer.accentColor))) {
+        const normalizedAccent = applyAccent(cleanServer.accentColor);
+        window.dispatchEvent(new CustomEvent("accent-synchronized", { detail: normalizedAccent }));
+      }
 
       try { localStorage.setItem(getRestaurantSettingsKey(), JSON.stringify(merged)); } catch {}
       if (active) {
@@ -764,8 +769,8 @@ export function App() {
       settingsRefreshPromise = (async () => {
         try {
           const res = await apiGetRestaurantSettings();
-          const serverData = res?.data || res?.settings;
-          if (serverData && active && (serverData.restaurantName || serverData.logo || serverData.restaurantLogo)) {
+          const serverData = res?.data?.data ?? res?.data?.Data ?? res?.data ?? res?.settings;
+          if (serverData && active && (serverData.restaurantName || serverData.logo || serverData.restaurantLogo || serverData.accentColor)) {
             applySharedSettings(serverData);
             return;
           }

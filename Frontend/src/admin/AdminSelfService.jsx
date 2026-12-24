@@ -441,12 +441,12 @@ export function AdminSelfService({
               width: "44px",
               height: "44px",
               borderRadius: "12px",
-              background: "linear-gradient(135deg, var(--info, #38bdf8), #0284c7)",
+              background: "var(--primary-gradient, var(--primary))",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              color: "#ffffff",
-              boxShadow: "0 4px 14px rgba(56, 189, 248, 0.35)",
+              color: "var(--primary-foreground, #ffffff)",
+              boxShadow: "0 4px 14px color-mix(in srgb, var(--primary) 35%, transparent)",
             }}
           >
             <Smartphone size={22} />
@@ -460,11 +460,11 @@ export function AdminSelfService({
                 style={{
                   fontSize: "0.72rem",
                   fontWeight: 800,
-                  background: "rgba(56, 189, 248, 0.15)",
-                  color: "var(--info, #38bdf8)",
+                  background: "var(--primary-soft)",
+                  color: "var(--primary)",
                   padding: "2px 8px",
                   borderRadius: "12px",
-                  border: "1px solid rgba(56, 189, 248, 0.35)",
+                  border: "1px solid color-mix(in srgb, var(--primary) 35%, transparent)",
                 }}
               >
                 {filteredOrders.length} orders
@@ -645,11 +645,11 @@ export function AdminSelfService({
               width: "40px",
               height: "40px",
               borderRadius: "10px",
-              background: "rgba(56, 189, 248, 0.15)",
+              background: "var(--primary-soft)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              color: "var(--info, #38bdf8)",
+              color: "var(--primary)",
             }}
           >
             <Smartphone size={20} />
@@ -683,11 +683,11 @@ export function AdminSelfService({
               width: "40px",
               height: "40px",
               borderRadius: "10px",
-              background: "color-mix(in srgb, var(--accent-amber) 15%, transparent)",
+              background: "var(--primary-soft)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              color: "var(--accent-amber)",
+              color: "var(--primary)",
             }}
           >
             <IndianRupee size={20} />
@@ -721,11 +721,11 @@ export function AdminSelfService({
               width: "40px",
               height: "40px",
               borderRadius: "10px",
-              background: "rgba(16, 185, 129, 0.15)",
+              background: "var(--primary-soft)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              color: "var(--success)",
+              color: "var(--primary)",
             }}
           >
             <CheckCircle2 size={20} />
@@ -759,11 +759,11 @@ export function AdminSelfService({
               width: "40px",
               height: "40px",
               borderRadius: "10px",
-              background: "rgba(99, 102, 241, 0.15)",
+              background: "var(--primary-soft)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              color: "var(--accent-indigo)",
+              color: "var(--primary)",
             }}
           >
             <FileText size={20} />
@@ -786,20 +786,13 @@ export function AdminSelfService({
         }}
       >
         <div
+          className="search-box"
           style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "0.45rem",
-            padding: "0 0.75rem",
-            height: "38px",
-            background: "var(--bg-tertiary)",
-            border: "1px solid var(--border-card)",
-            borderRadius: "8px",
             flex: "1 1 240px",
             maxWidth: "380px",
           }}
         >
-          <Search size={15} color="var(--text-muted)" />
+          <Search size={15} color="var(--text-muted)" style={{ flexShrink: 0 }} />
           <input
             type="text"
             placeholder="Search order #, invoice #, customer, dish..."
@@ -807,14 +800,6 @@ export function AdminSelfService({
             onChange={(e) => {
               setSearchTerm(e.target.value);
               setCurrentPage(1);
-            }}
-            style={{
-              width: "100%",
-              border: "none",
-              background: "transparent",
-              outline: "none",
-              color: "var(--text-main)",
-              fontSize: "0.8rem",
             }}
           />
         </div>
@@ -964,23 +949,9 @@ export function AdminSelfService({
                           borderRadius: "20px",
                           fontSize: "0.68rem",
                           fontWeight: 800,
-                          background: rawMethod.includes("UPI")
-                            ? "rgba(56, 189, 248, 0.15)"
-                            : rawMethod.includes("CARD")
-                              ? "rgba(99, 102, 241, 0.15)"
-                              : "rgba(16, 185, 129, 0.15)",
-                          color: rawMethod.includes("UPI")
-                            ? "var(--info, #38bdf8)"
-                            : rawMethod.includes("CARD")
-                              ? "var(--accent-indigo)"
-                              : "var(--success)",
-                          border: `1px solid ${
-                            rawMethod.includes("UPI")
-                              ? "rgba(56, 189, 248, 0.3)"
-                              : rawMethod.includes("CARD")
-                                ? "rgba(99, 102, 241, 0.3)"
-                                : "rgba(16, 185, 129, 0.3)"
-                          }`,
+                          background: "var(--primary-soft)",
+                          color: "var(--primary)",
+                          border: "1px solid color-mix(in srgb, var(--primary) 30%, transparent)",
                         }}
                       >
                         {rawMethod.includes("CARD") ? (
@@ -1085,9 +1056,9 @@ export function AdminSelfService({
                               disabled={updatingStatusOrderId === orderId}
                               title="Customer collected order at counter"
                               style={{
-                                background: "rgba(56, 189, 248, 0.16)",
-                                border: "1px solid #0284c7",
-                                color: "#0284c7",
+                                background: "var(--primary-soft)",
+                                border: "1px solid var(--primary)",
+                                color: "var(--primary)",
                                 borderRadius: "6px",
                                 padding: "4px 9px",
                                 fontSize: "0.72rem",
@@ -1108,9 +1079,9 @@ export function AdminSelfService({
                           onClick={() => setDetailOrder(order)}
                           title="View Order Details"
                           style={{
-                            background: "color-mix(in srgb, var(--accent-amber) 10%, transparent)",
-                            border: "1px solid var(--accent-amber)",
-                            color: "var(--accent-amber-light)",
+                            background: "var(--primary-soft)",
+                            border: "1px solid var(--primary)",
+                            color: "var(--primary)",
                             borderRadius: "6px",
                             padding: "4px 8px",
                             fontSize: "0.72rem",
@@ -1131,9 +1102,9 @@ export function AdminSelfService({
                             onClick={() => setSelectedReceipt(order)}
                             title="View / Print / PDF Official Invoice"
                             style={{
-                              background: "rgba(99, 102, 241, 0.12)",
-                              border: "1px solid var(--accent-indigo)",
-                              color: "var(--accent-indigo)",
+                              background: "var(--primary-soft)",
+                              border: "1px solid var(--primary)",
+                              color: "var(--primary)",
                               borderRadius: "6px",
                               padding: "4px 8px",
                               fontSize: "0.72rem",

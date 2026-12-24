@@ -1,4 +1,5 @@
 export const ACCENT_STORAGE_KEY = "gourmet_pos_accent_v1";
+export const DEFAULT_ACCENT_COLOR = "#f59e0b";
 
 export const ACCENT_COLORS = [
   { id: "orange", name: "Orange", value: "#f59e0b", light: "#b45309", gradientEnd: "#ea580c" },
@@ -16,9 +17,9 @@ export function getSavedAccent() {
     const saved = localStorage.getItem(ACCENT_STORAGE_KEY);
     if (saved && /^#[\da-f]{6}$/i.test(saved)) return saved.toLowerCase();
     const preset = ACCENT_COLORS.find((color) => color.id === saved);
-    return preset?.value || "#f59e0b";
+    return preset?.value || DEFAULT_ACCENT_COLOR;
   } catch {
-    return "#f59e0b"
+    return DEFAULT_ACCENT_COLOR;
   }
 }
 
@@ -34,9 +35,13 @@ export function applyAccent(value, { persist = true } = {}) {
 }
 
 export function updateAccentVariables(value, theme = typeof document !== "undefined" ? document.documentElement.dataset.theme : "royal-saffron") {
-  const hex = /^#[\da-f]{6}$/i.test(value) ? value.toLowerCase() : "#f59e0b";
-  const gradientEnd = mixHex(hex, "#000000", 0.12);
+  const hex = /^#[\da-f]{6}$/i.test(value) ? value.toLowerCase() : DEFAULT_ACCENT_COLOR;
   const hsl = hexToHsl(hex);
+  const hoverHex = hslToHex(hsl.h, hsl.s, Math.max(18, hsl.l - (theme === "light-bistro" ? 8 : 10)));
+  const darkHex = hslToHex(hsl.h, hsl.s, Math.max(18, hsl.l - 24));
+  const lightHex = hslToHex(hsl.h, hsl.s, Math.min(94, hsl.l + 24));
+  const gradientEnd = hslToHex(hsl.h, hsl.s, Math.max(18, hsl.l - 8));
+  const rgbTriplet = hex.match(/[\da-f]{2}/gi).map((part) => parseInt(part, 16)).join(", ");
   // Accent identity is independent of light/dark mode. Keep the chosen HEX
   // intact; derived states provide contrast in each mode.
   const active = hex;
@@ -58,11 +63,17 @@ export function updateAccentVariables(value, theme = typeof document !== "undefi
     root.dataset.accent = hex;
     if (document.body) document.body.dataset.accent = hex;
     root.style.setProperty("--accent-primary", hex);
+    root.style.setProperty("--primary", hex);
+    root.style.setProperty("--primary-soft", `color-mix(in srgb, ${hex} 15%, transparent)`);
+    root.style.setProperty("--primary-hover", hoverHex);
+    root.style.setProperty("--primary-dark", darkHex);
+    root.style.setProperty("--primary-rgb", rgbTriplet);
+    root.style.setProperty("--primary-foreground", contrast);
     root.style.setProperty("--color-primary", hex);
-    root.style.setProperty("--color-primary-hover", hslToHex(hsl.h, hsl.s, Math.max(18, hsl.l - (theme === "light-bistro" ? 8 : 10))));
+    root.style.setProperty("--color-primary-hover", hoverHex);
     root.style.setProperty("--color-primary-active", hslToHex(hsl.h, hsl.s, Math.max(16, hsl.l - 15)));
-    root.style.setProperty("--color-primary-light", hslToHex(hsl.h, hsl.s, Math.min(94, hsl.l + 24)));
-    root.style.setProperty("--color-primary-dark", hslToHex(hsl.h, hsl.s, Math.max(18, hsl.l - 24)));
+    root.style.setProperty("--color-primary-light", lightHex);
+    root.style.setProperty("--color-primary-dark", darkHex);
     root.style.setProperty("--color-accent", hex);
     root.style.setProperty("--color-background", "var(--bg-primary)");
     root.style.setProperty("--color-surface", "var(--bg-secondary)");
@@ -76,14 +87,13 @@ export function updateAccentVariables(value, theme = typeof document !== "undefi
     root.style.setProperty("--accent-gradient-start", active);
     root.style.setProperty("--accent-gradient-end", gradientEnd);
     root.style.setProperty("--accent-active", active);
-    root.style.setProperty("--accent-light", hslToHex(hsl.h, hsl.s, Math.min(94, hsl.l + 24)));
-    root.style.setProperty("--accent-dark", hslToHex(hsl.h, hsl.s, Math.max(18, hsl.l - 24)));
-    root.style.setProperty("--accent-hover", hslToHex(hsl.h, hsl.s, Math.max(18, hsl.l - (theme === "light-bistro" ? 8 : 10))));
+    root.style.setProperty("--accent-light", lightHex);
+    root.style.setProperty("--accent-dark", darkHex);
+    root.style.setProperty("--accent-hover", hoverHex);
     root.style.setProperty("--accent-secondary", mixHex(hex, hslToHex((hsl.h + 24) % 360, hsl.s, hsl.l), 0.35));
-    root.style.setProperty("--accent-gradient-end", hslToHex(hsl.h, hsl.s, Math.max(18, hsl.l - 8)));
     root.style.setProperty("--accent-active-border", `${active}b3`);
     root.style.setProperty("--accent-active-glow", `${hex}59`);
-    root.style.setProperty("--accent-rgb", active.match(/[\da-f]{2}/gi).map((part) => parseInt(part, 16)).join(", "));
+    root.style.setProperty("--accent-rgb", rgbTriplet);
     root.style.setProperty("--accent-on", contrast);
     root.style.setProperty("--accent-surface", `color-mix(in srgb, ${hex} 14%, var(--bg-secondary))`);
     root.style.setProperty("--accent-surface-hover", `color-mix(in srgb, ${hex} 22%, var(--bg-secondary))`);

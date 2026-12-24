@@ -561,7 +561,7 @@ export function AdminOverview({
               height: "32px",
             }}
           >
-            <Receipt size={14} color="#3b82f6" />
+            <Receipt size={14} color="var(--primary)" />
             <span>Invoices</span>
           </button>
         </div>
@@ -640,7 +640,7 @@ export function AdminOverview({
           <div style={{ fontSize: "0.68rem", fontWeight: 750, color: "var(--text-muted)", textTransform: "uppercase" }}>
             Total Self Service Orders
           </div>
-          <div style={{ fontSize: "1.25rem", fontWeight: 850, color: "var(--info, #38bdf8)", marginTop: "2px" }}>
+          <div style={{ fontSize: "1.25rem", fontWeight: 850, color: "var(--primary)", marginTop: "2px" }}>
             {totalSelfServiceOrders}
           </div>
           <div style={{ fontSize: "0.64rem", color: pendingSelfServiceCount > 0 ? "#f59e0b" : "var(--text-dim)", marginTop: "1px", fontWeight: pendingSelfServiceCount > 0 ? 700 : 400 }}>
@@ -688,7 +688,7 @@ export function AdminOverview({
           <div style={{ fontSize: "0.68rem", fontWeight: 750, color: "var(--text-muted)", textTransform: "uppercase" }}>
             Self Service Revenue
           </div>
-          <div style={{ fontSize: "1.25rem", fontWeight: 850, color: "var(--info, #38bdf8)", marginTop: "2px" }}>
+          <div style={{ fontSize: "1.25rem", fontWeight: 850, color: "var(--primary)", marginTop: "2px" }}>
             {formatCurrency(selfServiceRevenue)}
           </div>
           <div style={{ fontSize: "0.64rem", color: "var(--text-dim)", marginTop: "1px" }}>
@@ -1504,7 +1504,7 @@ export function AdminOverview({
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-            <Receipt size={17} color="#3b82f6" />
+            <Receipt size={17} color="var(--primary)" />
             <h3
               style={{
                 fontSize: "0.94rem",
@@ -1519,8 +1519,8 @@ export function AdminOverview({
               style={{
                 fontSize: "0.68rem",
                 fontWeight: 700,
-                background: "rgba(59, 130, 246, 0.15)",
-                color: "#3b82f6",
+                background: "var(--primary-soft)",
+                color: "var(--primary)",
                 padding: "2px 7px",
                 borderRadius: "10px",
               }}
@@ -1534,7 +1534,7 @@ export function AdminOverview({
             style={{
               background: "transparent",
               border: "none",
-              color: "#3b82f6",
+              color: "var(--primary)",
               fontSize: "0.74rem",
               fontWeight: 700,
               cursor: "pointer",
@@ -1651,9 +1651,9 @@ export function AdminOverview({
                           borderRadius: "4px",
                           fontSize: "0.68rem",
                           fontWeight: 700,
-                          background: mode === "CASH" ? "rgba(16, 185, 129, 0.12)" : "rgba(59, 130, 246, 0.12)",
-                          color: mode === "CASH" ? "var(--success)" : "#3b82f6",
-                          border: mode === "CASH" ? "1px solid rgba(16, 185, 129, 0.3)" : "1px solid rgba(59, 130, 246, 0.3)",
+                          background: mode === "CASH" ? "rgba(16, 185, 129, 0.12)" : "var(--primary-soft)",
+                          color: mode === "CASH" ? "var(--success)" : "var(--primary)",
+                          border: mode === "CASH" ? "1px solid rgba(16, 185, 129, 0.3)" : "1px solid rgba(var(--primary-rgb), 0.3)",
                         }}
                       >
                         {mode === "CASH" ? <Banknote size={10} /> : <Smartphone size={10} />}

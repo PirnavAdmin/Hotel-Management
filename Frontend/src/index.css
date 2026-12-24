@@ -47,6 +47,13 @@ body[data-theme="royal-saffron"] {
   --accent-saffron: #ff6b35;
   --accent-amber-glow: rgba(245, 158, 11, 0.35);
 
+  --primary: var(--accent-active, var(--accent-amber, #f59e0b));
+  --primary-soft: color-mix(in srgb, var(--primary) 15%, transparent);
+  --primary-hover: color-mix(in srgb, var(--primary) 88%, #000000);
+  --primary-dark: color-mix(in srgb, var(--primary) 72%, #000000);
+  --primary-rgb: 245, 158, 11;
+  --primary-foreground: var(--accent-on, #ffffff);
+
   --status-vacant: #10b981;
   --status-vacant-bg: rgba(16, 185, 129, 0.18);
   --status-occupied: #f59e0b;
@@ -156,6 +163,12 @@ body[data-theme][data-accent] {
   --border-focus: var(--accent-active-border);
   --primary-gradient: linear-gradient(135deg, var(--accent-gradient-start), var(--accent-gradient-end));
   --color-primary: var(--accent-primary);
+  --primary: var(--accent-primary);
+  --primary-soft: color-mix(in srgb, var(--accent-primary) 15%, transparent);
+  --primary-hover: var(--accent-hover);
+  --primary-dark: var(--accent-dark);
+  --primary-rgb: var(--accent-rgb, 245, 158, 11);
+  --primary-foreground: var(--accent-on, #ffffff);
   --color-primary-hover: var(--accent-hover);
   --color-primary-active: var(--accent-dark);
   --color-primary-light: var(--accent-light);
@@ -1544,4 +1557,49 @@ button:not(:disabled):active {
   margin: 0 !important;
   height: 100% !important;
   line-height: 1 !important;
+}
+
+/* Unified search bar container (no nested input box) */
+.search-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  background-color: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+.search-box:focus-within {
+  background-color: #ffffff;
+  border-color: color-mix(in srgb, var(--accent-amber, #f59e0b) 65%, #94a3b8);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-amber, #f59e0b) 18%, transparent);
+}
+.search-box > svg {
+  flex-shrink: 0;
+}
+.search-box input {
+  width: 100%;
+  min-width: 0;
+  padding: 0 !important;
+  margin: 0;
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  color: var(--text-main);
+  font-size: 0.82rem;
+  line-height: 1.25;
+}
+:root:not([data-theme="light-bistro"]) .search-box {
+  background-color: var(--bg-tertiary);
+  border-color: var(--border-card, var(--border-subtle));
+}
+:root:not([data-theme="light-bistro"]) .search-box:focus-within {
+  background-color: var(--bg-secondary);
+  border-color: var(--accent-amber);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-amber) 20%, transparent);
 }

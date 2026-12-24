@@ -1,7 +1,7 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
-import { apiClient } from "../api/apiConfig";
-import { applyAccent } from "../utils/accentColor";
+import { apiGetRestaurantTheme } from "../api/settingsApi";
+import { ACCENT_STORAGE_KEY, applyAccent } from "../utils/accentColor";
 import {
   startRealtimeSession,
   stopRealtimeSession,
@@ -65,7 +65,7 @@ export function RealTimeProvider({ children }) {
     let inFlight = null;
     const refreshRestaurantTheme = () => {
       if (inFlight) return inFlight;
-      inFlight = apiClient("/api/v1/settings/theme")
+      inFlight = apiGetRestaurantTheme()
         .then((response) => {
           if (!active || !response?.success) return;
           const body = response.data?.data ?? response.data?.Data ?? response.data;
@@ -108,13 +108,23 @@ export function RealTimeProvider({ children }) {
       window.dispatchEvent(new CustomEvent("accent-synchronized", { detail: normalized }));
     };
 
+    const handleCrossTabAccent = (event) => {
+      if (event?.key !== ACCENT_STORAGE_KEY || !event.newValue) return;
+      if (/^#[\da-f]{6}$/i.test(event.newValue)) {
+        const normalized = applyAccent(event.newValue, { persist: false });
+        window.dispatchEvent(new CustomEvent("accent-synchronized", { detail: normalized }));
+      }
+    };
+
     const unsubscribe = subscribeToRealtimeEvents(handleThemeEvent);
     window.addEventListener("avsr:realtime-reconnected", refreshRestaurantTheme);
+    window.addEventListener("storage", handleCrossTabAccent);
     refreshRestaurantTheme();
     return () => {
       active = false;
       unsubscribe();
       window.removeEventListener("avsr:realtime-reconnected", refreshRestaurantTheme);
+      window.removeEventListener("storage", handleCrossTabAccent);
     };
   }, [token, authVersion]);
 

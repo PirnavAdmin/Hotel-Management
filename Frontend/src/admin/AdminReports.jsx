@@ -2393,7 +2393,7 @@ export function AdminReports({
                       gap: '0.4rem',
                     }}
                   >
-                    <Smartphone size={15} color="#38bdf8" />
+                    <Smartphone size={15} color="var(--primary)" />
                     <span>Payment Channel Distribution</span>
                   </h3>
 

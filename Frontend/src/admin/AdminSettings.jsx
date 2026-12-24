@@ -22,8 +22,8 @@ import {
 import { UpiOtpVerificationModal } from "../common/UpiOtpVerificationModal";
 import { getUsers } from "../utils/auth";
 import { processLogoImage, detectImageBgColor } from "../utils/logoHelper";
-import { applyAccent, getSavedAccent, hexToHsl, hexToHsv, hsvToHex } from "../utils/accentColor";
-import { apiClient } from "../api/apiConfig";
+import { applyAccent, DEFAULT_ACCENT_COLOR, getSavedAccent, hexToHsl, hexToHsv, hsvToHex } from "../utils/accentColor";
+import { apiGetRestaurantTheme, apiUpdateRestaurantTheme } from "../api/settingsApi";
 
 const DEFAULT_PAYMENT_QRS = [
   {
@@ -160,6 +160,30 @@ export function AdminSettings({
     };
     window.addEventListener("accent-synchronized", handleSynchronizedAccent);
     return () => window.removeEventListener("accent-synchronized", handleSynchronizedAccent);
+  }, []);
+
+  // Hydrate the picker directly from GET /api/v1/settings/theme on mount so
+  // stale localStorage never masks the backend restaurant theme color.
+  useEffect(() => {
+    const token = typeof localStorage !== "undefined" ? localStorage.getItem("avsr_jwt_token") : "";
+    if (!token) return undefined;
+    let active = true;
+    apiGetRestaurantTheme()
+      .then((response) => {
+        if (!active || !response?.success) return;
+        const body = response.data?.data ?? response.data?.Data ?? response.data;
+        const accent = body?.accentColor ?? body?.AccentColor;
+        if (/^#[\da-f]{6}$/i.test(String(accent || ""))) {
+          const normalized = applyAccent(accent);
+          savedAccentRef.current = normalized;
+          setSavedAccent(normalized);
+          setSelectedAccent(normalized);
+          setHexInput(normalized);
+          setHue(hexToHsl(normalized).h);
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {
@@ -669,50 +693,28 @@ export function AdminSettings({
       isUserConfigured: true,
     };
 
-    // 1. LocalStorage with quota protection (never block save)
-    try {
-      localStorage.setItem(
-        getScopedSettingsKey(getSession() || {}),
-        JSON.stringify(settingsToSave),
-      );
-    } catch (storageErr) {
-      console.warn("Storage quota warning, clearing non-critical keys:", storageErr);
-      try {
-        localStorage.removeItem("gourmet_pos_inventory_deductions_v1");
-        const lean = { ...settingsToSave, restaurantLogo: undefined };
-        localStorage.setItem(getScopedSettingsKey(getSession() || {}), JSON.stringify(lean));
-      } catch {}
-    }
-
-    try {
-      window.dispatchEvent(new Event("storage"));
-      window.dispatchEvent(new Event("restaurant-settings-updated"));
-      window.dispatchEvent(new CustomEvent("avsr-settings-updated", { detail: settingsToSave }));
-    } catch {}
-
-    // 2. Save the restaurant-wide accent through its dedicated endpoint. The
-    // request is made once, from the existing Save Changes action.
+    // 1. Save the restaurant-wide accent through PUT /api/v1/settings/theme first.
     let saveFailed = false;
-    if (selectedAccent !== savedAccentRef.current) {
+    let nextSavedAccent = savedAccentRef.current;
+    const accentChanged = selectedAccent.toLowerCase() !== String(savedAccentRef.current || "").toLowerCase();
+    if (accentChanged) {
       try {
-        const themeResponse = await apiClient("/api/v1/settings/theme", {
-          method: "PUT",
-          body: JSON.stringify({ accentColor: selectedAccent }),
-        });
+        const themeResponse = await apiUpdateRestaurantTheme(selectedAccent);
         const themeBody = themeResponse?.data?.data ?? themeResponse?.data?.Data ?? themeResponse?.data;
         const savedHex = themeBody?.accentColor ?? themeBody?.AccentColor ?? selectedAccent;
         if (!themeResponse?.success || !/^#[\da-f]{6}$/i.test(String(savedHex || ""))) {
-          // If dedicated theme endpoint returned a failure, do not falsely report success.
-          // Keep user's chosen color in the preview picker rather than reverting to black.
+          // Do not falsely report success or overwrite localStorage when the server rejects the save.
           saveFailed = true;
           setSaveError(themeResponse?.error || "Theme color could not be saved to server.");
         } else {
           const normalized = applyAccent(savedHex);
+          nextSavedAccent = normalized;
           savedAccentRef.current = normalized;
           setSavedAccent(normalized);
           setSelectedAccent(normalized);
           setHexInput(normalized);
           setHue(hexToHsl(normalized).h);
+          window.dispatchEvent(new CustomEvent("accent-synchronized", { detail: normalized }));
         }
       } catch (themeError) {
         saveFailed = true;
@@ -720,24 +722,49 @@ export function AdminSettings({
       }
     }
 
-    // 3. Existing restaurant settings save (one call, same handler).
+    // 2. Existing restaurant settings save (one call, same handler).
+    const payloadToPersist = {
+      ...settingsToSave,
+      accentColor: nextSavedAccent,
+    };
     if (onSaveSettings) {
       try {
-        const syncRes = await onSaveSettings(settingsToSave);
+        const syncRes = await onSaveSettings(payloadToPersist);
         if (syncRes && syncRes.success === false) {
           saveFailed = true;
-          setSaveError(syncRes.error || "Failed to sync settings to server.");
+          setSaveError((prev) => prev || syncRes.error || "Failed to sync settings to server.");
         }
       } catch (syncErr) {
         console.warn("Server sync error:", syncErr);
         saveFailed = true;
-        setSaveError(syncErr?.message || "Server connection error while saving.");
+        setSaveError((prev) => prev || syncErr?.message || "Server connection error while saving.");
       }
     }
 
+    // 3. Persist locally and broadcast only after backend save succeeds.
     if (!saveFailed) {
-      setLastSavedSettings(settingsToSave);
-      setSettings(settingsToSave);
+      try {
+        localStorage.setItem(
+          getScopedSettingsKey(getSession() || {}),
+          JSON.stringify(payloadToPersist),
+        );
+      } catch (storageErr) {
+        console.warn("Storage quota warning, clearing non-critical keys:", storageErr);
+        try {
+          localStorage.removeItem("gourmet_pos_inventory_deductions_v1");
+          const lean = { ...payloadToPersist, restaurantLogo: undefined };
+          localStorage.setItem(getScopedSettingsKey(getSession() || {}), JSON.stringify(lean));
+        } catch {}
+      }
+
+      try {
+        window.dispatchEvent(new Event("storage"));
+        window.dispatchEvent(new Event("restaurant-settings-updated"));
+        window.dispatchEvent(new CustomEvent("avsr-settings-updated", { detail: payloadToPersist }));
+      } catch {}
+
+      setLastSavedSettings(payloadToPersist);
+      setSettings(payloadToPersist);
       setSavedSuccess(true);
       setTimeout(() => setSavedSuccess(false), 2500);
     }
@@ -817,6 +844,22 @@ export function AdminSettings({
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+            {saveError && (
+              <div
+                role="alert"
+                style={{
+                  background: "rgba(239, 68, 68, 0.12)",
+                  border: "1px solid rgba(239, 68, 68, 0.35)",
+                  color: "var(--danger)",
+                  padding: "6px 12px",
+                  borderRadius: "10px",
+                  fontSize: "0.78rem",
+                  fontWeight: 700,
+                }}
+              >
+                {saveError}
+              </div>
+            )}
             {savedSuccess && (
               <div
                 style={{
@@ -1002,10 +1045,11 @@ export function AdminSettings({
                 </label>
                 <div className="accent-picker-actions">
                   <button type="button" onClick={() => {
-                    const reset = applyAccent("#f59e0b", { persist: false });
+                    const reset = applyAccent(DEFAULT_ACCENT_COLOR, { persist: false });
                     setSelectedAccent(reset);
                     setHexInput(reset);
                     setHue(hexToHsl(reset).h);
+                    setSaveError("");
                   }}>Reset</button>
                 </div>
               </div>
