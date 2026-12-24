@@ -270,8 +270,8 @@ body[data-theme="light-bistro"] {
 }
 
 [data-theme="light-bistro"] .pos-mobile-cart-bar {
-  background: linear-gradient(135deg, #d97706 0%, #ea580c 100%) !important;
-  color: #ffffff !important;
+  background: linear-gradient(135deg, var(--primary, #d97706) 0%, var(--primary-dark, #ea580c) 100%) !important;
+  color: var(--primary-foreground, #ffffff) !important;
 }
 
 [data-theme="light-bistro"] .pos-mobile-cart-bar * {
