@@ -1930,7 +1930,8 @@ export function TableView({
                         }
                       />
                       {isOccupied && !isBilled && (() => {
-                        const elapsed = formatElapsed(table.orderTime || table.cookingStartedAt || table.openedAt || table.createdAt);
+                        const rawTs = table.orderTime || table.cookingStartedAt || table.openedAt || table.createdAt || table.orderTimestamp || table.updatedAt || table.seatedAt;
+                        const elapsed = formatElapsed(rawTs || nowMs);
                         if (!elapsed) return null;
                         return (
                           <span
@@ -2823,7 +2824,7 @@ export function TableView({
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                         <span style={{ color: "var(--text-dim)" }}>Assigned Server:</span>
                         <span style={{ color: "var(--text-main)", fontWeight: 700 }}>
-                          {selectedSeatTable.server || selectedSeatTable.waiter || "Vikram S."}
+                          {selectedSeatTable.server || selectedSeatTable.waiter || "Unassigned"}
                         </span>
                       </div>
                     </div>
