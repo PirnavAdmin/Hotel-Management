@@ -1,3 +1,9 @@
+-- WARNING: OBSOLETE — DO NOT RUN ON PRODUCTION OR CURRENT ENVIRONMENTS.
+-- This legacy script redefines `sp_DeleteMenuCategory` with only 1 parameter (`p_name`),
+-- breaking branch isolation required by MenuItemService.cs.
+-- Use `Backend/Migrations/Phase3_96_MenuAndTablesBranchIsolation.sql` instead
+-- (2-parameter signature: `p_name`, `p_branch_id`).
+--
 -- SQL Migration to support complete soft-delete and fix data reappearance after refresh
 
 DROP PROCEDURE IF EXISTS `sp_DeleteSupplier`;
