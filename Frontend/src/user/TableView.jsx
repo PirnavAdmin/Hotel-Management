@@ -938,6 +938,35 @@ export function TableView({
     }
   }, [propTheme]);
 
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [itemsModalTable, setItemsModalTable] = useState(null);
+
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    if (!itemsModalTable) return undefined;
+    const onKey = (e) => {
+      if (e.key === "Escape") setItemsModalTable(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [itemsModalTable]);
+
+  const formatElapsed = (startIso) => {
+    if (!startIso) return null;
+    const start = new Date(startIso).getTime();
+    if (Number.isNaN(start)) return null;
+    const totalSec = Math.max(0, Math.floor((nowMs - start) / 1000));
+    const hrs = Math.floor(totalSec / 3600);
+    const mins = Math.floor((totalSec % 3600) / 60);
+    const secs = totalSec % 60;
+    const pad = (n) => String(n).padStart(2, "0");
+    return hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+  };
+
   useEffect(() => {
     const handleThemeChange = (e) => {
       const th =
@@ -1900,6 +1929,27 @@ export function TableView({
                           table.status !== "vacant" ? "pulse-indicator" : ""
                         }
                       />
+                      {isOccupied && !isBilled && (() => {
+                        const elapsed = formatElapsed(table.orderTime || table.cookingStartedAt || table.openedAt || table.createdAt);
+                        if (!elapsed) return null;
+                        return (
+                          <span
+                            style={{
+                              fontSize: "0.68rem",
+                              fontWeight: 700,
+                              fontVariantNumeric: "tabular-nums",
+                              padding: "1px 6px",
+                              borderRadius: "999px",
+                              background: "var(--primary-soft, rgba(10, 151, 245, 0.14))",
+                              color: "var(--primary, #0a97f5)",
+                              border: "1px solid color-mix(in srgb, var(--primary, #0a97f5) 35%, transparent)",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {elapsed}
+                          </span>
+                        );
+                      })()}
                     </div>
                   </div>
 
@@ -3199,6 +3249,84 @@ export function TableView({
           </div>
         );
       })()}
+
+      {itemsModalTable && (
+        <div
+          onClick={() => setItemsModalTable(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 9999,
+            background: "rgba(0,0,0,0.55)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 16,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: "var(--bg-card, #111827)",
+              color: "var(--text-main, #f9fafb)",
+              borderRadius: 14,
+              width: "100%",
+              maxWidth: 480,
+              maxHeight: "82vh",
+              overflowY: "auto",
+              padding: 18,
+              border: "1px solid var(--border-color, #374151)",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "var(--primary, #0a97f5)" }}>
+                {itemsModalTable.name || `Table ${itemsModalTable.tableNumber || itemsModalTable.id}`} — Ordered Items
+              </h3>
+              <button
+                type="button"
+                onClick={() => setItemsModalTable(null)}
+                style={{ background: "transparent", border: "none", color: "inherit", cursor: "pointer", fontSize: 18, fontWeight: 700 }}
+                aria-label="Close"
+              >
+                ×
+              </button>
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {(itemsModalTable.items || []).map((item, idx) => {
+                const qty = Number(item.qty || item.quantity || 1);
+                const price = Number(item.price || item.unitPrice || 0);
+                return (
+                  <div
+                    key={item.id || idx}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "flex-start",
+                      gap: 10,
+                      padding: 10,
+                      borderRadius: 10,
+                      border: "1px solid var(--border-color, #374151)",
+                      fontSize: 13,
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontWeight: 600 }}>{item.name || item.itemName} × {qty}</div>
+                      {(item.kotStatus || item.notes) && (
+                        <div style={{ fontSize: 11, opacity: 0.75 }}>
+                          {[item.kotStatus, item.notes].filter(Boolean).join(" • ")}
+                        </div>
+                      )}
+                    </div>
+                    <div style={{ fontWeight: 700, whiteSpace: "nowrap" }}>
+                      ₹{(qty * price).toFixed(2)}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
