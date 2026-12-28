@@ -1,4 +1,5 @@
 import { getSavedTheme, applyTheme, normalizeTheme } from './utils/theme';
+import { MyAttendanceModal } from './components/MyAttendanceModal';
 import { applyAccent } from './utils/accentColor';
 import { getSession } from './utils/auth';
 import { getScopedSettingsKey } from './utils/branding';
@@ -1030,6 +1031,7 @@ export function App() {
 
   // Navigation & Table Selection ('tables' | 'order' | 'kot')
   const [activeView, setActiveView] = useState("tables");
+  const [isMyAttendanceOpen, setIsMyAttendanceOpen] = useState(false);
   const [activeKotStation, setActiveKotStation] = useState("kitchen");
   const currentSession = getSession() || {};
   const selectedTableStorageKey = `pirnav_selected_table_${currentSession?.organizationId || "0"}_${currentSession?.restaurantId || "0"}_${currentSession?.branchId || "0"}`;
@@ -6307,6 +6309,11 @@ export function App() {
         />
       )}
       </Suspense>
+      <MyAttendanceModal
+        isOpen={isMyAttendanceOpen}
+        onClose={() => setIsMyAttendanceOpen(false)}
+        currentSession={currentSession}
+      />
     </div>
   );
 }
