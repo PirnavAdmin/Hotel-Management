@@ -6314,6 +6314,29 @@ export function App() {
         />
       )}
       </Suspense>
+      {currentSession && (
+        <button
+          type="button"
+          onClick={() => setIsMyAttendanceOpen(true)}
+          style={{
+            position: "fixed",
+            bottom: 16,
+            right: 16,
+            zIndex: 9990,
+            padding: "8px 14px",
+            borderRadius: 999,
+            border: "1px solid color-mix(in srgb, var(--primary, #0a97f5) 45%, transparent)",
+            background: "var(--primary, #0a97f5)",
+            color: "var(--primary-foreground, #ffffff)",
+            fontWeight: 700,
+            fontSize: 12,
+            cursor: "pointer",
+            boxShadow: "0 4px 14px rgba(0,0,0,0.25)",
+          }}
+        >
+          My Attendance
+        </button>
+      )}
       <MyAttendanceModal
         isOpen={isMyAttendanceOpen}
         onClose={() => setIsMyAttendanceOpen(false)}
