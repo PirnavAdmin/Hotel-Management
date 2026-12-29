@@ -6381,10 +6381,12 @@ export function App() {
       </Suspense>
       {(() => {
         const hasToken = typeof localStorage !== "undefined" && Boolean(localStorage.getItem("avsr_jwt_token"));
+        const isAdminRoute = location.pathname.startsWith("/admin") || location.pathname.startsWith("/super-admin");
         const isStaffAuthenticated = Boolean(
           hasToken &&
           currentSession &&
           (currentSession.userId || currentSession.id || currentSession.role) &&
+          !isAdminRoute &&
           !["/features", "/product", "/pricing", "/book-demo", "/about", "/contact", "/login", "/staff-login", "/register-restaurant", "/forgot-password"].includes(location.pathname)
         );
         if (!isStaffAuthenticated) return null;

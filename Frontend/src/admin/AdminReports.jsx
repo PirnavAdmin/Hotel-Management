@@ -1003,15 +1003,15 @@ export function AdminReports({
 
               <!-- Company & Header Info Block matching pattern -->
               <tr>
-                <td colspan="4" style="font-size: 10pt; font-weight: bold; padding: 6px 6px 2px 6px;">Company Name: <span style="font-weight: normal;">AVSR FOOD COURT (Fine Dining &amp; POS)</span></td>
-                <td colspan="3" style="font-size: 10pt; font-weight: bold; padding: 6px 6px 2px 6px;">Email ID: <span style="font-weight: normal;">admin@avsrfoodcourt.com</span></td>
+                <td colspan="4" style="font-size: 10pt; font-weight: bold; padding: 6px 6px 2px 6px;">Company Name: <span style="font-weight: normal;">${restaurantSettings?.restaurantName || "Restaurant POS"}</span></td>
+                <td colspan="3" style="font-size: 10pt; font-weight: bold; padding: 6px 6px 2px 6px;">Email ID: <span style="font-weight: normal;">${restaurantSettings?.email || ""}</span></td>
               </tr>
               <tr>
-                <td colspan="4" style="font-size: 10pt; font-weight: bold; padding: 2px 6px;">Address: <span style="font-weight: normal;">Food Court Campus, Main Road</span></td>
+                <td colspan="4" style="font-size: 10pt; font-weight: bold; padding: 2px 6px;">Address: <span style="font-weight: normal;">${restaurantSettings?.address || ""}</span></td>
                 <td colspan="3" style="font-size: 10pt; font-weight: bold; padding: 2px 6px;">Department: <span style="font-weight: normal;">${isBarMode ? "Bar &amp; Beverages" : "Fine Dining &amp; Food Court"}</span></td>
               </tr>
               <tr>
-                <td colspan="4" style="font-size: 10pt; font-weight: bold; padding: 2px 6px;">Phone No.: <span style="font-weight: normal;">+91 98765 43210</span></td>
+                <td colspan="4" style="font-size: 10pt; font-weight: bold; padding: 2px 6px;">Phone No.: <span style="font-weight: normal;">${restaurantSettings?.phone || ""}</span></td>
                 <td colspan="3" style="font-size: 10pt; font-weight: bold; padding: 2px 6px;">Created By: <span style="font-weight: normal;">Admin</span></td>
               </tr>
               <tr>
@@ -1297,14 +1297,14 @@ export function AdminReports({
               
               <!-- Company & Header Info Block matching pattern -->
               <tr>
-                <td colspan="5" style="font-size: 10pt; font-weight: bold; padding: 6px 6px 2px 6px;">Company Name: <span style="font-weight: normal;">AVSR FOOD COURT (Fine Dining &amp; POS)</span></td>
-                <td colspan="4" style="font-size: 10pt; font-weight: bold; padding: 6px 6px 2px 6px;">Email ID: <span style="font-weight: normal;">admin@avsrfoodcourt.com</span></td>
+                <td colspan="5" style="font-size: 10pt; font-weight: bold; padding: 6px 6px 2px 6px;">Company Name: <span style="font-weight: normal;">${restaurantSettings?.restaurantName || "Restaurant POS"}</span></td>
+                <td colspan="4" style="font-size: 10pt; font-weight: bold; padding: 6px 6px 2px 6px;">Email ID: <span style="font-weight: normal;">${restaurantSettings?.email || ""}</span></td>
               </tr>
               <tr>
-                <td colspan="9" style="font-size: 10pt; font-weight: bold; padding: 2px 6px;">Address: <span style="font-weight: normal;">Food Court Campus, Main Road</span></td>
+                <td colspan="9" style="font-size: 10pt; font-weight: bold; padding: 2px 6px;">Address: <span style="font-weight: normal;">${restaurantSettings?.address || ""}</span></td>
               </tr>
               <tr>
-                <td colspan="5" style="font-size: 10pt; font-weight: bold; padding: 2px 6px;">Phone No.: <span style="font-weight: normal;">+91 98765 43210</span></td>
+                <td colspan="5" style="font-size: 10pt; font-weight: bold; padding: 2px 6px;">Phone No.: <span style="font-weight: normal;">${restaurantSettings?.phone || ""}</span></td>
                 <td colspan="4" style="font-size: 10pt; font-weight: bold; padding: 2px 6px;">Created By: <span style="font-weight: normal;">Admin</span></td>
               </tr>
               <tr>
@@ -1563,15 +1563,15 @@ export function AdminReports({
 
               <!-- Company & Client Info Block matching pattern -->
               <tr>
-                <td colspan="7" style="font-size: 10pt; font-weight: bold; padding: 6px 6px 2px 6px;">Company Name: <span style="font-weight: normal;">AVSR FOOD COURT (Fine Dining &amp; POS)</span></td>
-                <td colspan="5" style="font-size: 10pt; font-weight: bold; padding: 6px 6px 2px 6px;">Email ID: <span style="font-weight: normal;">admin@avsrfoodcourt.com</span></td>
+                <td colspan="7" style="font-size: 10pt; font-weight: bold; padding: 6px 6px 2px 6px;">Company Name: <span style="font-weight: normal;">${restaurantSettings?.restaurantName || "Restaurant POS"}</span></td>
+                <td colspan="5" style="font-size: 10pt; font-weight: bold; padding: 6px 6px 2px 6px;">Email ID: <span style="font-weight: normal;">${restaurantSettings?.email || ""}</span></td>
               </tr>
               <tr>
-                <td colspan="7" style="font-size: 10pt; font-weight: bold; padding: 2px 6px;">Address: <span style="font-weight: normal;">Food Court Campus, Main Road</span></td>
+                <td colspan="7" style="font-size: 10pt; font-weight: bold; padding: 2px 6px;">Address: <span style="font-weight: normal;">${restaurantSettings?.address || ""}</span></td>
                 <td colspan="5" style="font-size: 10pt; font-weight: bold; padding: 2px 6px;">Scope: <span style="font-weight: normal;">Settled Dining &amp; Takeaway Tickets</span></td>
               </tr>
               <tr>
-                <td colspan="7" style="font-size: 10pt; font-weight: bold; padding: 2px 6px;">Phone No.: <span style="font-weight: normal;">+91 98765 43210</span></td>
+                <td colspan="7" style="font-size: 10pt; font-weight: bold; padding: 2px 6px;">Phone No.: <span style="font-weight: normal;">${restaurantSettings?.phone || ""}</span></td>
                 <td colspan="5" style="font-size: 10pt; font-weight: bold; padding: 2px 6px;">Created By: <span style="font-weight: normal;">Admin</span></td>
               </tr>
               <tr>
