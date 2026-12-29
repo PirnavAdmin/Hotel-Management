@@ -1043,7 +1043,7 @@
   height: 20px;
   border-radius: 999px;
   background: var(--accent-saffron);
-  color: #ffffff;
+  color: var(--on-primary, var(--accent-on, #ffffff));
   font-size: 11px;
   font-weight: 800;
   display: flex;
@@ -1172,7 +1172,7 @@
 .customer-cat-pill.is-active {
   background: linear-gradient(135deg, var(--accent-amber) 0%, var(--accent-saffron) 100%);
   border-color: var(--accent-saffron);
-  color: #ffffff;
+  color: var(--on-primary, var(--accent-on, #ffffff));
   box-shadow: 0 4px 14px color-mix(in srgb, var(--accent-saffron) 45%, transparent);
 }
 
@@ -1280,7 +1280,7 @@
 }
 .customer-add-btn:hover {
   background: var(--accent-saffron);
-  color: #ffffff;
+  color: var(--on-primary, var(--accent-on, #ffffff));
 }
 
 .customer-stepper {
@@ -1302,7 +1302,7 @@
   border-radius: 50%;
   border: none;
   background: var(--accent-saffron);
-  color: #ffffff;
+  color: var(--on-primary, var(--accent-on, #ffffff));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1363,7 +1363,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #ffffff;
+  color: var(--on-primary, var(--accent-on, #ffffff));
 }
 .customer-bottom-cart-count {
   position: absolute;
@@ -1390,7 +1390,7 @@
   align-items: center;
   gap: 8px;
   background: linear-gradient(135deg, var(--accent-amber) 0%, var(--accent-saffron) 100%);
-  color: #ffffff;
+  color: var(--on-primary, var(--accent-on, #ffffff));
   border: none;
   border-radius: 999px;
   padding: 12px 24px;
@@ -1527,7 +1527,7 @@
 .customer-coupon-apply-btn {
   background: var(--accent-saffron);
   border: none;
-  color: #ffffff;
+  color: var(--on-primary, var(--accent-on, #ffffff));
   border-radius: 6px;
   padding: 5px 12px;
   font-size: 0.78rem;
@@ -1594,7 +1594,7 @@
   width: 100%;
   margin-top: 14px;
   background: linear-gradient(135deg, var(--accent-amber) 0%, var(--accent-saffron) 100%);
-  color: #ffffff;
+  color: var(--on-primary, var(--accent-on, #ffffff));
   border: none;
   border-radius: 7px;
   padding: 9px 14px;
@@ -1920,7 +1920,7 @@
 }
 .customer-proc-step.is-active .customer-proc-circle {
   background: var(--accent-saffron);
-  color: #ffffff;
+  color: var(--on-primary, var(--accent-on, #ffffff));
 }
 .customer-proc-step.is-active {
   color: var(--accent-saffron);
@@ -2164,7 +2164,7 @@
   align-items: center;
   gap: 5px;
   background: linear-gradient(135deg, var(--accent-amber) 0%, var(--accent-saffron) 100%);
-  color: #ffffff;
+  color: var(--on-primary, var(--accent-on, #ffffff));
   border: none;
   padding: 7px 14px;
   border-radius: 7px;
@@ -2685,7 +2685,7 @@
   padding: 0 4px;
   border: 1.5px solid #140d07;
   background: var(--accent-saffron);
-  color: #ffffff;
+  color: var(--on-primary, var(--accent-on, #ffffff));
   font-size: 10px;
   line-height: 1;
   font-weight: 850;
@@ -2745,7 +2745,7 @@
   border: 2px solid #140d07;
   border-radius: 999px;
   background: var(--accent-saffron);
-  color: #fff;
+  color: var(--on-primary, var(--accent-on, #ffffff));
   font-size: 10px;
   font-weight: 800;
   line-height: 1;
@@ -2999,7 +2999,7 @@
   font-size: 0.62rem;
   font-weight: 800;
   background: var(--accent-amber);
-  color: #000;
+  color: var(--on-primary, var(--accent-on, #ffffff));
   padding: 1px 5px;
   border-radius: 3px;
   margin-left: 2px;
@@ -3306,7 +3306,7 @@
 .pos-category-strip-btn.is-active {
   background: var(--accent-amber, var(--accent-amber));
   border-color: var(--accent-amber, var(--accent-amber));
-  color: #000000;
+  color: var(--on-primary, var(--accent-on, #ffffff));
   font-weight: 800;
   box-shadow: 0 2px 8px color-mix(in srgb, var(--accent-amber) 35%, transparent);
 }
@@ -3330,7 +3330,7 @@
 
 .pos-dietary-btn.is-active {
   background: var(--accent-amber, var(--accent-amber));
-  color: #000000;
+  color: var(--on-primary, var(--accent-on, #ffffff));
   border-color: var(--accent-amber, var(--accent-amber));
   font-weight: 800;
 }
@@ -3510,7 +3510,7 @@
   min-height: 21px;
   border-radius: 4px;
   background: linear-gradient(135deg, var(--accent-amber) 0%, var(--accent-saffron) 100%);
-  color: #ffffff;
+  color: var(--on-primary, var(--accent-on, #ffffff));
   font-weight: 800;
   font-size: 0.65rem;
   border: none;
@@ -3551,7 +3551,7 @@
   border-radius: 3px;
   border: none;
   background: var(--accent-amber, var(--accent-amber));
-  color: #000;
+  color: var(--on-primary, var(--accent-on, #ffffff));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3593,7 +3593,7 @@
   margin-top: 0.8rem;
   padding: 0.45rem 1rem;
   background: var(--accent-amber, var(--accent-amber));
-  color: #000000;
+  color: var(--on-primary, var(--accent-on, #ffffff));
   border: none;
   border-radius: 6px;
   font-size: 0.82rem;
@@ -3904,7 +3904,7 @@
   width: 100%;
   margin-top: 0.5rem;
   background: linear-gradient(135deg, var(--accent-amber) 0%, var(--accent-saffron) 100%);
-  color: #ffffff;
+  color: var(--on-primary, var(--accent-on, #ffffff));
   border: none;
   border-radius: 6px;
   padding: 0.65rem 1rem;
@@ -4023,7 +4023,7 @@
   top: -5px;
   right: -5px;
   background: var(--accent-saffron);
-  color: #ffffff;
+  color: var(--on-primary, var(--accent-on, #ffffff));
   font-size: 0.62rem;
   font-weight: 850;
   border-radius: 999px;
@@ -4293,7 +4293,7 @@
   height: 26px;
   border-radius: 50%;
   background: linear-gradient(135deg, var(--accent-amber), var(--accent-amber));
-  color: #ffffff;
+  color: var(--on-primary, var(--accent-on, #ffffff));
   font-size: 12.5px;
   font-weight: 800;
   display: flex;
@@ -4337,7 +4337,7 @@
   height: 34px;
   border-radius: 50%;
   background: linear-gradient(135deg, var(--accent-amber), var(--accent-saffron));
-  color: #ffffff;
+  color: var(--on-primary, var(--accent-on, #ffffff));
   font-size: 14px;
   font-weight: 800;
   display: flex;

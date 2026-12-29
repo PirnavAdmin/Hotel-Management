@@ -8715,7 +8715,7 @@ export function AdminPortal({
                         .tagline { font-size: 13px; color: #64748b; margin-bottom: 20px; }
                         .qr-box { margin: 16px auto; }
                         .qr-box img { width: 230px; height: 230px; display: block; margin: 0 auto; }
-                        .table-badge { display: inline-block; background: var(--accent-saffron); color: #fff; font-size: 16px; font-weight: 800; padding: 6px 20px; border-radius: 20px; margin-top: 14px; text-transform: uppercase; }
+                        .table-badge { display: inline-block; background: var(--accent-saffron); color: var(--on-primary, var(--accent-on, #ffffff)); font-size: 16px; font-weight: 800; padding: 6px 20px; border-radius: 20px; margin-top: 14px; text-transform: uppercase; }
                         .instruction { font-size: 13px; font-weight: 600; color: #475569; margin-top: 14px; line-height: 1.4; }
                         .instruction span { color: var(--accent-saffron); font-weight: 700; }
                         @media print { body { padding: 0; } .card { border: 2px solid #000; box-shadow: none; } }

@@ -1473,7 +1473,7 @@ export function KitchenKOTView({
       <style>{`
         .kot-start-cooking-button {
           background: var(--accent-amber);
-          color: #ffffff;
+          color: var(--on-primary, var(--accent-on, #ffffff));
           font-weight: 600;
           font-size: 0.78rem;
           line-height: 1.2;
@@ -1483,7 +1483,7 @@ export function KitchenKOTView({
 
         .kot-start-cooking-button:hover {
           background: var(--accent-saffron);
-          color: #ffffff;
+          color: var(--on-primary, var(--accent-on, #ffffff));
           box-shadow: 0 2px 6px rgba(194, 65, 12, 0.28);
         }
 
@@ -1498,14 +1498,14 @@ export function KitchenKOTView({
 
         .kot-start-cooking-button:disabled {
           background: var(--accent-amber);
-          color: #ffffff;
+          color: var(--on-primary, var(--accent-on, #ffffff));
           cursor: not-allowed;
           opacity: 0.7;
         }
 
         .kot-start-cooking-button > *,
         .kot-start-cooking-button svg {
-          color: #ffffff !important;
+          color: var(--on-primary, var(--accent-on, #ffffff)) !important;
         }
 
         .kot-start-cooking-button svg {

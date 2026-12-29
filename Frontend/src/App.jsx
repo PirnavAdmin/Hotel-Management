@@ -6321,7 +6321,7 @@ export function App() {
           style={{
             position: "fixed",
             bottom: 16,
-            left: 16,
+            right: 16,
             zIndex: 9990,
             padding: "8px 14px",
             borderRadius: 999,

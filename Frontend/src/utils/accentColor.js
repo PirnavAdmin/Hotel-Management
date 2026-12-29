@@ -1,6 +1,15 @@
 export const ACCENT_STORAGE_KEY = "gourmet_pos_accent_v1";
 export const DEFAULT_ACCENT_COLOR = "#f59e0b";
 
+export function getContrastForeground(hex) {
+  const normalizedHex = /^#[\da-f]{6}$/i.test(String(hex || ""))
+    ? String(hex).toLowerCase()
+    : DEFAULT_ACCENT_COLOR;
+  const [red, green, blue] = normalizedHex.match(/[\da-f]{2}/gi).map((part) => parseInt(part, 16));
+  const yiqBrightness = (red * 299 + green * 587 + blue * 114) / 1000;
+  return yiqBrightness >= 150 ? "#111827" : "#ffffff";
+}
+
 export const ACCENT_COLORS = [
   { id: "orange", name: "Orange", value: "#f59e0b", light: "#b45309", gradientEnd: "#ea580c" },
   { id: "blue", name: "Blue", value: "#3b82f6", light: "#1d4ed8", gradientEnd: "#2563eb" },
@@ -45,11 +54,7 @@ export function updateAccentVariables(value, theme = typeof document !== "undefi
   // Accent identity is independent of light/dark mode. Keep the chosen HEX
   // intact; derived states provide contrast in each mode.
   const active = hex;
-  const luminance = relativeLuminance(active);
-  const lightContrast = 1.05 / (luminance + 0.05);
-  const darkLuminance = relativeLuminance("#0f172a");
-  const darkContrast = (luminance + 0.05) / (darkLuminance + 0.05);
-  const contrast = darkContrast >= lightContrast ? "#0f172a" : "#ffffff";
+  const contrast = getContrastForeground(active);
   if (typeof document !== "undefined") {
     const root = document.documentElement;
     let themeColorMeta = document.querySelector('meta[name="theme-color"]');
@@ -69,6 +74,7 @@ export function updateAccentVariables(value, theme = typeof document !== "undefi
     root.style.setProperty("--primary-dark", darkHex);
     root.style.setProperty("--primary-rgb", rgbTriplet);
     root.style.setProperty("--primary-foreground", contrast);
+    root.style.setProperty("--on-primary", contrast);
     root.style.setProperty("--color-primary", hex);
     root.style.setProperty("--color-primary-hover", hoverHex);
     root.style.setProperty("--color-primary-active", hslToHex(hsl.h, hsl.s, Math.max(16, hsl.l - 15)));
