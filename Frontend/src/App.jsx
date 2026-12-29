@@ -6382,13 +6382,8 @@ export function App() {
       )}
       </Suspense>
       {(() => {
-        const hasToken = typeof localStorage !== "undefined" && Boolean(localStorage.getItem("avsr_jwt_token"));
-        const isStaffAuthenticated = Boolean(
-          hasToken &&
-          currentSession &&
-          (currentSession.userId || currentSession.id || currentSession.role) &&
-          !["/", "/features", "/product", "/pricing", "/book-demo", "/about", "/contact", "/login", "/staff-login", "/register-restaurant", "/forgot-password"].includes(location.pathname)
-        );
+        const isPublicRoute = ["/", "/features", "/product", "/pricing", "/book-demo", "/about", "/contact", "/login", "/staff-login", "/register-restaurant", "/forgot-password"].includes(location.pathname);
+        const isStaffAuthenticated = Boolean(currentSession && !isPublicRoute);
         if (!isStaffAuthenticated) return null;
         return (
           <>
