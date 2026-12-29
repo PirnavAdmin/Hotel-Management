@@ -548,7 +548,7 @@ export function AdminSidebar({
             }}
           >
             <span style={{ color: "var(--text-main)", letterSpacing: "0.2px" }}>
-              {liveName || "AVSR FOOD COURT"}
+              {liveName || "Restaurant POS"}
             </span>
           </div>
           <div
