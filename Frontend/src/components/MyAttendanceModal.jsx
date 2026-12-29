@@ -101,6 +101,7 @@ export function MyAttendanceModal({ isOpen, onClose, currentSession }) {
               {r}
             </button>
           ))}
+          {range === "day" && (
           <div style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap" }}>
             {!activeShift ? (
               <button
@@ -129,6 +130,7 @@ export function MyAttendanceModal({ isOpen, onClose, currentSession }) {
               </>
             )}
           </div>
+          )}
         </div>
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 10, marginBottom: 14 }}>
