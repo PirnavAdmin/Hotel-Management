@@ -191,6 +191,28 @@ body[data-theme="light-bistro"][data-accent] {
   --accent-amber-light: var(--accent-dark);
 }
 
+/* Keep shared text roles subtly tinted by the selected accent while preserving
+   the contrast of the active light or dark surface palette. */
+:root[data-theme="light-bistro"][data-accent],
+body[data-theme="light-bistro"][data-accent] {
+  --text-main: color-mix(in srgb, var(--accent-dark) 18%, #0f172a);
+  --text-primary: var(--text-main);
+  --text-muted: color-mix(in srgb, var(--accent-dark) 12%, #1e293b);
+  --text-secondary: var(--text-muted);
+  --text-dim: color-mix(in srgb, var(--accent-dark) 10%, #334155);
+  --text-on-accent: var(--accent-on, #ffffff);
+}
+
+:root[data-theme="royal-saffron"][data-accent],
+body[data-theme="royal-saffron"][data-accent] {
+  --text-main: color-mix(in srgb, var(--accent-light) 12%, #ffffff);
+  --text-primary: var(--text-main);
+  --text-muted: color-mix(in srgb, var(--accent-light) 10%, #cbd5e1);
+  --text-secondary: var(--text-muted);
+  --text-dim: color-mix(in srgb, var(--accent-light) 8%, #94a3b8);
+  --text-on-accent: var(--accent-on, #ffffff);
+}
+
 /* Accent override for legacy inline orange primary action gradients. */
 button[style*="linear-gradient"][style*="var(--accent-amber)"],
 button[style*="linear-gradient"][style*="var(--accent-amber)"],

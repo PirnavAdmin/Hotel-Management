@@ -1596,7 +1596,7 @@ export function TableView({
                   background: isSelected
                     ? "var(--accent-amber)"
                     : "var(--bg-tertiary)",
-                  color: isSelected ? "#000000" : "var(--text-dim)",
+                  color: isSelected ? "var(--accent-on, #ffffff)" : "var(--text-dim)",
                   fontSize: "0.72rem",
                   padding: "1px 6px",
                   borderRadius: "10px",
