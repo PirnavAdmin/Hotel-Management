@@ -3116,7 +3116,6 @@ export function TableView({
                   padding: "0.8rem 1rem",
                   display: "flex",
                   flexDirection: "column",
-                  gap: "0.5rem",
                 }}
               >
                 {modalItems.length === 0 ? (
@@ -3128,16 +3127,12 @@ export function TableView({
                     const qty = Number(item?.quantity) || 1;
                     const price = Number(item?.price) || 0;
                     const kotStatus = String(item?.kotStatus || item?.status || "pending").toLowerCase();
-                    const kotLabel = kotStatus === "ready"
-                      ? "Ready"
-                      : kotStatus === "cooking"
-                        ? "Cooking"
-                        : kotStatus === "served" || kotStatus === "completed"
-                          ? "Served"
-                          : "Pending";
-                    const kotColor = kotStatus === "ready" || kotStatus === "served" || kotStatus === "completed"
+                    const isReady = ["ready", "served", "completed"].includes(kotStatus);
+                    const isPreparing = ["cooking", "mixing", "preparing"].includes(kotStatus);
+                    const kotLabel = isReady ? "Ready" : isPreparing ? "Preparing" : "Pending";
+                    const kotColor = isReady
                       ? "#10b981"
-                      : kotStatus === "cooking"
+                      : isPreparing
                         ? "var(--accent-amber-light)"
                         : "var(--info, #3b82f6)";
                     return (
@@ -3147,44 +3142,35 @@ export function TableView({
                           display: "flex",
                           alignItems: "flex-start",
                           justifyContent: "space-between",
-                          gap: "0.65rem",
-                          padding: "0.55rem 0.7rem",
-                          borderRadius: "8px",
-                          border: "1px solid var(--border-subtle)",
-                          background: "var(--bg-tertiary)",
+                          gap: "0.75rem",
+                          padding: "0.65rem 0",
+                          borderBottom: idx < modalItems.length - 1 ? "1px solid var(--border-subtle)" : "none",
                         }}
                       >
                         <div style={{ minWidth: 0, flex: "1 1 auto" }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }}>
-                            <span
-                              style={{
-                                fontSize: "0.7rem",
-                                fontWeight: 800,
-                                padding: "1px 6px",
-                                borderRadius: "4px",
-                                background: "color-mix(in srgb, var(--accent-amber) 18%, transparent)",
-                                color: "var(--accent-amber-light)",
-                              }}
-                            >
-                              {qty}x
-                            </span>
-                            <strong style={{ fontSize: "0.84rem", overflowWrap: "anywhere" }}>{item.name}</strong>
+                          <strong style={{ fontSize: "0.84rem", overflowWrap: "anywhere" }}>{item.name}</strong>
+                          <div style={{ marginTop: "0.2rem", fontSize: "0.7rem", fontWeight: 700, color: kotColor }}>
+                            {kotLabel}
                           </div>
                           {item.notes && (
                             <div style={{ marginTop: "0.2rem", fontSize: "0.72rem", color: "var(--text-muted)" }}>
                               Note: {item.notes}
                             </div>
                           )}
-                          <div style={{ marginTop: "0.2rem", fontSize: "0.7rem", fontWeight: 700, color: kotColor }}>
-                            {kotLabel}
-                          </div>
                         </div>
-                        <span
+                        <div
                           className="font-mono"
-                          style={{ flex: "0 0 auto", fontSize: "0.82rem", fontWeight: 700, color: "var(--text-main)", whiteSpace: "nowrap" }}
+                          style={{
+                            display: "flex",
+                            alignItems: "baseline",
+                            gap: "0.4rem",
+                            flex: "0 0 auto",
+                            whiteSpace: "nowrap",
+                          }}
                         >
-                          {formatCurrency(price * qty)}
-                        </span>
+                          <span style={{ fontSize: "0.76rem", color: "var(--text-muted)" }}>{qty} ×</span>
+                          <strong style={{ fontSize: "0.82rem", color: "var(--text-main)" }}>{formatCurrency(price)}</strong>
+                        </div>
                       </div>
                     );
                   })
