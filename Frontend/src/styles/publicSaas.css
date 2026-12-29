@@ -10,11 +10,11 @@
  */
 
 .saas-page {
-  --pirnav-teal: #0b7286;
-  --pirnav-teal-deep: #074c59;
-  --pirnav-teal-mid: #148ea1;
-  --pirnav-teal-light: #6dc7d3;
-  --pirnav-teal-soft: #dff4f6;
+  --pirnav-teal: var(--accent-primary, #0b7286);
+  --pirnav-teal-deep: var(--accent-dark, #074c59);
+  --pirnav-teal-mid: var(--accent-secondary, #148ea1);
+  --pirnav-teal-light: var(--accent-light, #6dc7d3);
+  --pirnav-teal-soft: color-mix(in srgb, var(--pirnav-teal) 13%, #ffffff);
   --pirnav-navy: #102238;
   --pirnav-bg: #f8fbff;
   --pirnav-bg-alt: #eef8fa;
@@ -285,6 +285,75 @@
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+.saas-theme-picker {
+  position: relative;
+}
+
+.saas-theme-picker > summary {
+  list-style: none;
+}
+
+.saas-theme-picker > summary::-webkit-details-marker {
+  display: none;
+}
+
+.saas-theme-trigger {
+  min-height: 44px;
+  padding: 10px 13px;
+  gap: 7px;
+}
+
+.saas-theme-menu {
+  position: absolute;
+  top: calc(100% + 9px);
+  right: 0;
+  z-index: 45;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  width: 250px;
+  padding: 8px;
+  border: 1px solid var(--pirnav-border);
+  border-radius: 12px;
+  background: var(--pirnav-surface);
+  box-shadow: 0 14px 36px rgba(16, 34, 56, 0.18);
+}
+
+.saas-theme-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 9px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--pirnav-navy);
+  cursor: pointer;
+  font-size: 13px;
+  text-align: left;
+}
+
+.saas-theme-option:hover,
+.saas-theme-option[aria-pressed="true"] {
+  border-color: var(--pirnav-border);
+  background: var(--pirnav-teal-soft);
+}
+
+.saas-theme-swatch {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+  border: 1px solid rgba(16, 34, 56, 0.16);
+  border-radius: 50%;
+}
+
+.saas-theme-selected {
+  margin-left: auto;
+  color: var(--pirnav-teal-deep);
+  font-weight: 800;
 }
 
 .saas-mobile-toggle {
@@ -1404,6 +1473,22 @@
   .saas-nav-links,
   .saas-nav-actions {
     display: none;
+  }
+
+  .saas-mobile-drawer .saas-theme-picker {
+    width: 100%;
+  }
+
+  .saas-mobile-drawer .saas-theme-menu {
+    position: static;
+    width: 100%;
+    margin-top: 6px;
+    box-sizing: border-box;
+  }
+
+  .saas-mobile-drawer .saas-theme-trigger {
+    width: 100%;
+    justify-content: flex-start;
   }
 
   .saas-mobile-toggle {

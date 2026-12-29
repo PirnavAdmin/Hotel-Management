@@ -1,6 +1,57 @@
 import React, { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { Palette } from "lucide-react";
+import { ACCENT_COLORS, applyAccent, getSavedAccent } from "../../utils/accentColor";
 import PirnavBrandMark, { PIRNAV_BRAND } from "./PirnavBrandMark";
+
+function ThemePicker() {
+  const [activeAccent, setActiveAccent] = useState(getSavedAccent);
+
+  useEffect(() => {
+    const syncAccent = (event) => {
+      setActiveAccent(event?.detail || getSavedAccent());
+    };
+
+    window.addEventListener("accent-changed", syncAccent);
+    window.addEventListener("storage", syncAccent);
+    return () => {
+      window.removeEventListener("accent-changed", syncAccent);
+      window.removeEventListener("storage", syncAccent);
+    };
+  }, []);
+
+  const chooseTheme = (accent, event) => {
+    applyAccent(accent.value);
+    const details = event.currentTarget.closest("details");
+    if (details) details.open = false;
+  };
+
+  return (
+    <details className="saas-theme-picker">
+      <summary className="saas-btn saas-btn-ghost saas-theme-trigger">
+        <Palette size={16} aria-hidden="true" />
+        <span>Theme</span>
+      </summary>
+      <div className="saas-theme-menu" aria-label="Choose a site theme">
+        {ACCENT_COLORS.slice(0, 6).map((accent) => (
+          <button
+            key={accent.id}
+            type="button"
+            className="saas-theme-option"
+            aria-pressed={activeAccent.toLowerCase() === accent.value.toLowerCase()}
+            onClick={(event) => chooseTheme(accent, event)}
+          >
+            <span className="saas-theme-swatch" style={{ backgroundColor: accent.value }} aria-hidden="true" />
+            <span>{accent.name}</span>
+            {activeAccent.toLowerCase() === accent.value.toLowerCase() && (
+              <span className="saas-theme-selected" aria-hidden="true">✓</span>
+            )}
+          </button>
+        ))}
+      </div>
+    </details>
+  );
+}
 
 export default function PublicNavbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -84,6 +135,7 @@ export default function PublicNavbar() {
         </nav>
 
         <div className="saas-nav-actions">
+          <ThemePicker />
           <button
             type="button"
             className="saas-btn saas-btn-ghost"
@@ -138,6 +190,7 @@ export default function PublicNavbar() {
         <button type="button" className="saas-nav-link" onClick={() => goToSection("contact")}>
           Contact
         </button>
+        <ThemePicker />
         <button
           type="button"
           className="saas-btn saas-btn-secondary"

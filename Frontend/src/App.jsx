@@ -2232,6 +2232,7 @@ export function App() {
                   .some((value) => String(value) === String(incomingId));
                 if (!matches) return table;
                 if (["vacant", "available", "free"].includes(incomingStatus)) {
+                  if (kotDispatchesInFlight.current.has(String(table.id))) return table;
                   return {
                     ...clearCachedTableOrder(table),
                     status: "vacant",
@@ -2301,19 +2302,35 @@ export function App() {
               guests,
               occupiedChairs: guests,
               items: Array.isArray(eventItems)
-                ? eventItems.map((item) => ({
-                    ...item,
-                    id: item.id ?? item.Id,
-                    orderItemId: item.orderItemId ?? item.OrderItemId ?? item.id ?? item.Id,
-                    menuItemId: item.menuItemId ?? item.MenuItemId,
-                    name: item.name ?? item.Name ?? item.dishName ?? item.DishName ?? "Order Item",
-                    quantity: Number(item.quantity ?? item.Quantity) || 1,
-                    price: Number(item.price ?? item.Price) || 0,
-                    kotStatus: String(item.kotStatus ?? item.KotStatus ?? "queued").toLowerCase(),
-                    kotSent: Number(item.kotId ?? item.KotId ?? item.botId ?? item.BotId) > 0,
-                    orderId: item.orderId ?? item.OrderId ?? eventOrderId,
-                    status: "active",
-                  }))
+                ? eventItems.map((item) => {
+                    const itemId = item.id ?? item.Id;
+                    const orderItemId = item.orderItemId ?? item.OrderItemId ?? itemId;
+                    const menuItemId = item.menuItemId ?? item.MenuItemId;
+                    const itemName = item.name ?? item.Name ?? item.dishName ?? item.DishName ?? "Order Item";
+                    const existingItem = (Array.isArray(table.items) ? table.items : []).find((existing) =>
+                      (orderItemId != null && String(existing.orderItemId ?? existing.id) === String(orderItemId)) ||
+                      (menuItemId != null && String(existing.menuItemId ?? existing.id) === String(menuItemId)) ||
+                      String(existing.name || "").trim().toLowerCase() === String(itemName).trim().toLowerCase(),
+                    );
+                    const serverKotSent = Number(item.kotId ?? item.KotId ?? item.botId ?? item.BotId) > 0;
+                    const preserveInFlightKot = kotDispatchesInFlight.current.has(String(table.id)) && existingItem?.kotSent;
+                    const rawKotStatus = String(item.kotStatus ?? item.KotStatus ?? "queued").toLowerCase();
+                    return {
+                      ...item,
+                      id: itemId,
+                      orderItemId,
+                      menuItemId,
+                      name: itemName,
+                      quantity: Number(item.quantity ?? item.Quantity) || 1,
+                      price: Number(item.price ?? item.Price) || 0,
+                      kotStatus: preserveInFlightKot && rawKotStatus === "queued"
+                        ? (existingItem.kotStatus || "received")
+                        : rawKotStatus,
+                      kotSent: serverKotSent || Boolean(preserveInFlightKot),
+                      orderId: item.orderId ?? item.OrderId ?? eventOrderId,
+                      status: "active",
+                    };
+                  })
                 : table.items,
               grandTotal: payload?.grandTotal ?? payload?.GrandTotal ?? table.grandTotal,
               subtotal: payload?.subtotal ?? payload?.Subtotal ?? table.subtotal,
@@ -2910,9 +2927,28 @@ export function App() {
           if (response && response.success) {
             const order = response.data?.data ?? response.data?.order ?? response.data;
             if (order && String(order.tableId ?? order.TableId) === String(backendTableId)) {
-              updateLatestSelectedTable((table) => mergeActiveDiningOrders([table], [order])[0]);
+              updateLatestSelectedTable((table) => {
+                if (kotDispatchesInFlight.current.has(String(table.id))) return table;
+                return mergeActiveDiningOrders([table], [order])[0];
+              });
             } else if (!order) {
-              updateLatestSelectedTable((table) => clearCachedTableOrder(table));
+              updateLatestSelectedTable((table) => {
+                const hasActiveLocalItems = Array.isArray(table.items) && table.items.some(
+                  (item) => item && item.status !== "cancelled" && item.kotStatus !== "cancelled",
+                );
+                const hasUnsentLocalItems = hasActiveLocalItems && table.items.some(
+                  (item) => item && item.status !== "cancelled" && item.kotStatus !== "cancelled" && !item.kotSent,
+                );
+                const hasSyncedBackendOrder = Number(table.backendOrderId ?? table.activeOrderId) > 0;
+                if (
+                  kotDispatchesInFlight.current.has(String(table.id)) ||
+                  hasUnsentLocalItems ||
+                  (hasActiveLocalItems && !hasSyncedBackendOrder)
+                ) {
+                  return table;
+                }
+                return clearCachedTableOrder(table);
+              });
             }
           }
         } catch (error) {
@@ -3442,25 +3478,56 @@ export function App() {
           }
         }
         if (backendOrderId) {
-          if (canonicalOrderTime) {
-            const canonicalTimestamp = getUtcTimestampMilliseconds(canonicalOrderTime);
-            const timestampedTables = tables.map((table) =>
-              String(table.id) === dispatchKey
-                ? { ...table, orderTime: canonicalOrderTime, orderTimestamp: canonicalTimestamp }
-                : table,
-            );
-            setTables(timestampedTables);
+          const canonicalTimestamp = canonicalOrderTime
+            ? getUtcTimestampMilliseconds(canonicalOrderTime)
+            : null;
+          setTables((prevTables) => {
+            const updatedTables = prevTables.map((table) => {
+              if (String(table.id) !== dispatchKey) return table;
+              const baseItems = Array.isArray(table.items) && table.items.length > 0
+                ? table.items
+                : targetUpdatedTable.items;
+              const mergedItems = baseItems.map((item) => {
+                if (!submittedIds.has(String(item.id ?? item.menuItemId ?? item.name))) return item;
+                const existingStatus = String(item.kotStatus || "").toLowerCase();
+                return {
+                  ...item,
+                  kotSent: true,
+                  kotPendingServer: false,
+                  kotStatus: ["cooking", "ready", "served"].includes(existingStatus) ? existingStatus : "received",
+                };
+              });
+              const resolvedGuests = Math.max(
+                1,
+                Number(table.guests ?? table.occupiedChairs ?? targetUpdatedTable.guests ?? targetUpdatedTable.occupiedChairs) || 1,
+              );
+              return {
+                ...table,
+                kotSent: true,
+                status: table.status === "billed" ? "billed" : "occupied",
+                guests: mergedItems.length > 0 ? resolvedGuests : table.guests,
+                occupiedChairs: mergedItems.length > 0 ? resolvedGuests : table.occupiedChairs,
+                items: mergedItems,
+                activeOrderId: backendOrderId,
+                backendOrderId,
+                orderTime: canonicalOrderTime || table.orderTime || targetUpdatedTable.orderTime || null,
+                orderTimestamp: canonicalTimestamp || table.orderTimestamp || targetUpdatedTable.orderTimestamp || null,
+                completedAt: null,
+                completedDuration: null,
+              };
+            });
             try {
-              const nextJson = JSON.stringify(timestampedTables);
+              const nextJson = JSON.stringify(updatedTables);
               localStorage.setItem(STORAGE_KEY_TABLES, nextJson);
               lastPushedTablesJsonRef.current = nextJson;
-              pushGlobalSync({ [STORAGE_KEY_TABLES]: timestampedTables });
-              broadcastSync("SYNC_TABLES", timestampedTables);
-              window.dispatchEvent(new CustomEvent("avsr-tables-updated", { detail: timestampedTables }));
+              pushGlobalSync({ [STORAGE_KEY_TABLES]: updatedTables });
+              broadcastSync("SYNC_TABLES", updatedTables);
+              window.dispatchEvent(new CustomEvent("avsr-tables-updated", { detail: updatedTables }));
             } catch (error) {
               console.warn("[Orders] Could not persist canonical order timestamp:", error);
             }
-          }
+            return updatedTables;
+          });
           await apiSendOrderKot(backendOrderId);
         } else {
           throw new Error("The backend did not return an order ID for KOT dispatch.");
