@@ -9,6 +9,7 @@ body[data-theme="royal-saffron"] {
   color-scheme: dark;
   --primary-gradient: linear-gradient(135deg,var(--accent-amber),var(--accent-saffron));
   --text-on-accent:#fff;
+  --on-primary: var(--accent-on, #ffffff);
   --surface-rgb:255,255,255;
   --accent-indigo:#818cf8;
   --accent-purple:#c084fc;
@@ -53,6 +54,7 @@ body[data-theme="royal-saffron"] {
   --primary-dark: color-mix(in srgb, var(--primary) 72%, #000000);
   --primary-rgb: 245, 158, 11;
   --primary-foreground: var(--accent-on, #ffffff);
+  --on-primary: var(--accent-on, #ffffff);
 
   --status-vacant: #10b981;
   --status-vacant-bg: rgba(16, 185, 129, 0.18);
@@ -218,6 +220,21 @@ button[style*="linear-gradient"][style*="var(--accent-amber)"],
 button[style*="linear-gradient"][style*="var(--accent-amber)"],
 button[style*="linear-gradient"][style*="var(--accent-amber)"] {
   background: var(--primary-gradient) !important;
+  color: var(--on-primary, var(--accent-on, #ffffff)) !important;
+}
+
+/* Inline accent-filled controls and icon badges share one luminance-derived
+   foreground, so light accents stay dark and saturated accents stay light. */
+[style*="background: var(--accent-amber)"],
+[style*="background: var(--accent-amber,"],
+[style*="background: var(--accent-saffron)"],
+[style*="background: var(--accent-saffron,"],
+[style*="background-color: var(--accent-amber)"],
+[style*="background-color: var(--accent-saffron)"],
+[style*="background: linear-gradient"][style*="var(--accent-amber)"],
+[style*="background: linear-gradient"][style*="var(--accent-saffron)"],
+[style*="background: var(--primary-gradient)"] {
+  color: var(--on-primary, var(--accent-on, #ffffff)) !important;
 }
 
 /* Clean Daylight Light Theme */
@@ -1320,7 +1337,7 @@ textarea {
 }
 .kds-station-toggle > button[aria-selected="true"] {
   background: var(--accent-amber);
-  color: #fff;
+  color: var(--on-primary, var(--accent-on, #ffffff));
 }
 .kds-station-toggle > button:focus-visible { outline: none; box-shadow: none; }
 .kds-main-header-utilities { min-width: 0; }

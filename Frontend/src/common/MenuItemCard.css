@@ -124,7 +124,7 @@
   border-radius: 7px;
   background: linear-gradient(135deg, var(--accent-amber) 0%, var(--accent-saffron) 100%);
   box-shadow: 0 2px 6px color-mix(in srgb, var(--accent-amber) 28%, transparent);
-  color: #fff;
+  color: var(--on-primary, var(--accent-on, #ffffff));
   font-size: .72rem;
   font-weight: 800;
   transition: transform 140ms ease, filter 140ms ease;
@@ -143,7 +143,7 @@
 .pos-menu-qty button { display: flex; width: 21px; height: 21px; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 4px; transition: background 140ms ease, transform 140ms ease; }
 .pos-menu-qty button:hover { transform: scale(1.05); }
 .pos-menu-qty button:first-child { background: var(--surface-tint); color: var(--text-main); }
-.pos-menu-qty button:last-child { background: var(--accent-amber); color: #000; }
+.pos-menu-qty button:last-child { background: var(--accent-amber); color: var(--on-primary, var(--accent-on, #ffffff)); }
 .pos-menu-qty-count { min-width: 17px; color: var(--accent-amber-light); font-size: .76rem; font-weight: 800; text-align: center; }
 .pos-menu-badge {
   position: absolute; top: 5px; left: 5px; z-index: 2;
@@ -159,7 +159,7 @@
   position: absolute; top: 5px; right: 5px; z-index: 2;
   display: flex; max-width: calc(100% - 10px); align-items: center; justify-content: center;
   padding: 3px; border-radius: 4px; background: linear-gradient(135deg, var(--accent-amber), var(--accent-saffron));
-  box-shadow: 0 2px 5px rgba(0,0,0,.35); color: #fff;
+  box-shadow: 0 2px 5px rgba(0,0,0,.35); color: var(--on-primary, var(--accent-on, #ffffff));
 }
 .pos-menu-time {
   position: absolute; right: 5px; bottom: 5px; z-index: 2;

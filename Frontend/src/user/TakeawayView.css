@@ -120,7 +120,7 @@
 .takeaway-dietary-dot { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; }
 .takeaway-special-badge { top: 7px; right: 7px; background: linear-gradient(135deg,var(--accent-amber),var(--accent-saffron)); }
 .takeaway-prep-badge { right: 7px; bottom: 7px; }
-.takeaway-add-button,.takeaway-qty-button { display: inline-flex; flex: 0 0 auto; min-height: 32px; align-items: center; justify-content: center; gap: .2rem; padding: .4rem .6rem; border: 1px solid color-mix(in srgb, var(--accent-amber) 45%, transparent); border-radius: 7px; background: linear-gradient(135deg,var(--accent-amber),var(--accent-saffron)); color: #111827; font-size: .74rem; font-weight: 700; }
+.takeaway-add-button,.takeaway-qty-button { display: inline-flex; flex: 0 0 auto; min-height: 32px; align-items: center; justify-content: center; gap: .2rem; padding: .4rem .6rem; border: 1px solid color-mix(in srgb, var(--accent-amber) 45%, transparent); border-radius: 7px; background: linear-gradient(135deg,var(--accent-amber),var(--accent-saffron)); color: var(--on-primary, var(--accent-on, #ffffff)); font-size: .74rem; font-weight: 700; }
 .takeaway-qty-button { width: 30px; height: 30px; min-height: 30px; padding: 0; background: color-mix(in srgb, var(--accent-amber) 14%, transparent); color: var(--accent-amber-light); }
 
 .takeaway-order-panel {
@@ -296,7 +296,7 @@
   align-items: center; justify-content: center; gap: .3rem; padding: .35rem .45rem;
   border-radius: 7px; font-size: .74rem; font-weight: 600;
 }
-.takeaway-view-order-button { border: 1px solid transparent; background: var(--accent-amber); color: #211507; }
+.takeaway-view-order-button { border: 1px solid transparent; background: var(--accent-amber); color: var(--on-primary, var(--accent-on, #ffffff)); }
 .takeaway-view-order-button:hover:not(:disabled) { filter: brightness(1.06); }
 .takeaway-order-primary-actions .takeaway-receipt-button { min-width: 0; }
 .takeaway-order-lifecycle-actions { min-height: 31px; }
@@ -601,7 +601,7 @@
 .takeaway-paid-order-retry:disabled { cursor: not-allowed; opacity: .55; }
 .takeaway-paid-order-action.is-primary {
   background: var(--color-primary, var(--accent-amber));
-  color: #ffffff;
+  color: var(--on-primary, var(--accent-on, #ffffff));
 }
 .takeaway-paid-order-action.is-primary:hover:not(:disabled) {
   background: var(--color-primary-hover, var(--accent-amber));
@@ -664,7 +664,7 @@
   border: 1px solid transparent;
   border-radius: 8px;
   background: var(--color-primary, var(--accent-amber));
-  color: #ffffff;
+  color: var(--on-primary, var(--accent-on, #ffffff));
   font-size: .8rem;
   font-weight: 750;
   cursor: pointer;
