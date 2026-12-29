@@ -26,6 +26,28 @@ export function getActiveApiBase() {
 }
 export const apiUrl = (path) => `${getActiveApiBase()}${path.startsWith("/") ? path : `/${path}`}`;
 
+export function hasValidStaffJwt() {
+  try {
+    const token = typeof localStorage !== "undefined"
+      ? localStorage.getItem("avsr_jwt_token")
+      : null;
+    if (!token || token.startsWith("mock-jwt-token")) return false;
+
+    const parts = token.split(".");
+    if (parts.length !== 3 || !parts[1]) return false;
+    const normalizedPayload = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const paddedPayload = normalizedPayload.padEnd(Math.ceil(normalizedPayload.length / 4) * 4, "=");
+    const payload = JSON.parse(atob(paddedPayload));
+    if (!(Number(payload.exp) * 1000 > Date.now())) return false;
+
+    const roleClaim = payload.role ?? payload["http://schemas.microsoft.com/ws/2008/06/identity/claims/role"];
+    const roles = Array.isArray(roleClaim) ? roleClaim : [roleClaim];
+    return !roles.some((role) => String(role || "").toLowerCase() === "customer");
+  } catch {
+    return false;
+  }
+}
+
 const DEFAULT_HEADERS = {
   "Content-Type": "application/json",
 };

@@ -106,7 +106,7 @@ import {
 } from "./api/inventoryApi";
 import { apiCreateSalaryPayment, apiGetSalaryPayments } from "./api/salaryPaymentApi";
 import { apiGetRestaurantSettings } from "./api/settingsApi";
-import { API_SYNC_BASE, apiClient } from "./api/apiConfig";
+import { API_SYNC_BASE, apiClient, hasValidStaffJwt } from "./api/apiConfig";
 import { getRealtimeConnectionStatus, subscribeToSseMessages, subscribeToRealtimeEvents } from "./realtime/realtimeService";
 import { dedupeOrders, mergeSettledOrders } from "./utils/orderDedupe";
 import { compareTablesNaturally } from "./utils/tableSortHelper";
@@ -767,6 +767,11 @@ export function App() {
     };
     let settingsRefreshPromise = null;
     const fetchLatestServerSettings = () => {
+      if (!hasValidStaffJwt()) return requestSharedNetworkState().then((data) => {
+        if (data && active) {
+          applySharedSettings(data?.[getRestaurantSettingsKey()] || data?.data?.[getRestaurantSettingsKey()] || data?.restaurantSettings);
+        }
+      });
       if (settingsRefreshPromise) return settingsRefreshPromise;
       settingsRefreshPromise = (async () => {
         try {

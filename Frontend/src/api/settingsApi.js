@@ -1,10 +1,13 @@
-import { apiClient } from './apiConfig';
+import { apiClient, hasValidStaffJwt } from './apiConfig';
 
 /**
  * Fetch Restaurant Brand Identity & Global Settings from ASP.NET Backend
  * GET /api/v1/restaurant-settings
  */
 export async function apiGetRestaurantSettings() {
+  if (!hasValidStaffJwt()) {
+    return { success: false, status: 401, skipped: true };
+  }
   return await apiClient('/api/v1/restaurant-settings');
 }
 

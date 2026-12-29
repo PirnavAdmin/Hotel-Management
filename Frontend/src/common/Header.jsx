@@ -138,9 +138,9 @@ export function Header({
       borderRadius: "12px",
       fontSize: "0.82rem",
       fontWeight: active ? 700 : 600,
-      background: active ? "#DC2626" : "#ffffff",
-      color: active ? "#ffffff" : "#1f2937",
-      border: `1px solid ${active ? "rgba(255, 255, 255, 0.42)" : "#cbd5e1"}`,
+      background: active ? "var(--primary-gradient)" : "var(--bg-secondary)",
+      color: active ? "var(--accent-on, #ffffff)" : "var(--text-muted)",
+      border: `1px solid ${active ? "rgba(255, 255, 255, 0.42)" : "var(--border-subtle)"}`,
       cursor: "pointer",
       transition: "background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease",
     };
