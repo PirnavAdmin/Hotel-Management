@@ -274,15 +274,38 @@ public class TableResponseDto
     public DateTime CreatedAt { get; set; }
 }
 
+public class TableSectionSummaryDto
+{
+    public string Section { get; set; } = string.Empty;
+
+    public int Total { get; set; }
+
+    public int Vacant { get; set; }
+
+    public int Dining { get; set; }
+}
+
 public class TableSummaryDto
 {
     public int TotalTables { get; set; }
+
+    public int VacantTables { get; set; }
+
+    public int DiningTables { get; set; }
+
+    public int BilledTables { get; set; }
 
     public int TotalChairs { get; set; }
 
     public int OccupiedChairs { get; set; }
 
     public int AvailableChairs { get; set; }
+
+    public int TotalGuests { get; set; }
+
+    public decimal RunningTotal { get; set; }
+
+    public List<TableSectionSummaryDto> Sections { get; set; } = new();
 }
 
 public class SpOperationResult

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using HMS.Data;
 using HMS.DTOs;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace HMS.Services;
@@ -13,11 +14,13 @@ public class TableService
 {
     private readonly SpService _spService;
     private readonly ILogger<TableService> _logger;
+    private readonly AppDbContext? _context;
 
-    public TableService(SpService spService, ILogger<TableService> logger)
+    public TableService(SpService spService, ILogger<TableService> logger, AppDbContext? context = null)
     {
         _spService = spService;
         _logger = logger;
+        _context = context;
     }
 
     private static long EnsureValidBranchId(long branchId)
@@ -75,17 +78,97 @@ public class TableService
 
         int totalTables = tables.Count;
         int totalChairs = tables.Sum(t => t.CapacityChairs > 0 ? t.CapacityChairs : t.Capacity);
+
+        static bool IsOccupiedStatus(string? status) =>
+            string.Equals(status, "occupied", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(status, "dining", StringComparison.OrdinalIgnoreCase);
+
+        static bool IsBilledStatus(string? status) =>
+            string.Equals(status, "billed", StringComparison.OrdinalIgnoreCase);
+
+        int totalGuests = 0;
+        decimal runningTotal = 0m;
+        var activeTableIds = new HashSet<long>();
+
+        if (_context != null && tables.Count > 0)
+        {
+            var tableIds = tables.Select(t => t.TableId).ToList();
+            var activeOrders = await _context.Orders
+                .AsNoTracking()
+                .Include(o => o.Items)
+                .Where(o => o.IsActive && !o.IsDeleted &&
+                    o.TableId.HasValue && tableIds.Contains(o.TableId.Value) &&
+                    (o.Status == "Active" || o.Status == "active" || o.Status == "Billed" || o.Status == "billed"))
+                .ToListAsync();
+
+            totalGuests = activeOrders.Sum(o => Math.Max(0, o.Guests));
+            runningTotal = activeOrders.Sum(o => o.Items
+                .Where(i => i.IsActive && !i.IsDeleted &&
+                    !string.Equals(i.KotStatus, "Cancelled", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(i.KotStatus, "Canceled", StringComparison.OrdinalIgnoreCase))
+                .Sum(i => i.TotalPrice > 0 ? i.TotalPrice : i.Price * i.Quantity));
+
+            foreach (var o in activeOrders)
+            {
+                if (o.TableId.HasValue)
+                {
+                    activeTableIds.Add(o.TableId.Value);
+                }
+            }
+        }
+
+        int billedTables = tables.Count(t => IsBilledStatus(t.Status));
+
+        bool TableIsDining(TableResponseDto t) =>
+            IsOccupiedStatus(t.Status) || IsBilledStatus(t.Status) || activeTableIds.Contains(t.TableId);
+
+        int diningTables = tables.Count(TableIsDining);
+        int vacantTables = Math.Max(0, totalTables - diningTables);
         int occupiedChairs = tables
-            .Where(t => t.Status.Equals("occupied", StringComparison.OrdinalIgnoreCase))
+            .Where(TableIsDining)
             .Sum(t => t.CapacityChairs > 0 ? t.CapacityChairs : t.Capacity);
-        int availableChairs = totalChairs - occupiedChairs;
+        int availableChairs = Math.Max(0, totalChairs - occupiedChairs);
+
+        var defaultSections = new[] { "Main Hall", "Window Side", "Garden Terrace", "VIP Lounge" };
+        var sectionNames = new List<string>(defaultSections);
+        var seenSections = new HashSet<string>(defaultSections, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var t in tables)
+        {
+            var sec = !string.IsNullOrWhiteSpace(t.SectionArea) ? t.SectionArea.Trim() : t.Location?.Trim();
+            if (!string.IsNullOrWhiteSpace(sec) && seenSections.Add(sec))
+            {
+                sectionNames.Add(sec);
+            }
+        }
+
+        var sections = sectionNames.Select(sec =>
+        {
+            var inSection = tables.Where(t =>
+                string.Equals(t.SectionArea, sec, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(t.Location, sec, StringComparison.OrdinalIgnoreCase)).ToList();
+            int secDining = inSection.Count(TableIsDining);
+            return new TableSectionSummaryDto
+            {
+                Section = sec,
+                Total = inSection.Count,
+                Dining = secDining,
+                Vacant = Math.Max(0, inSection.Count - secDining)
+            };
+        }).ToList();
 
         return new TableSummaryDto
         {
             TotalTables = totalTables,
+            VacantTables = vacantTables,
+            DiningTables = diningTables,
+            BilledTables = billedTables,
             TotalChairs = totalChairs,
             OccupiedChairs = occupiedChairs,
-            AvailableChairs = availableChairs > 0 ? availableChairs : 0
+            AvailableChairs = availableChairs,
+            TotalGuests = totalGuests,
+            RunningTotal = runningTotal,
+            Sections = sections
         };
     }
 
