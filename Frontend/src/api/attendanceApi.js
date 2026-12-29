@@ -36,3 +36,28 @@ export async function apiCheckOutStaff(staffId, attendanceId = null) {
 }
 
 export const apiCheckOutAttendance = apiCheckOutStaff;
+
+export async function apiBreakStart(staffId) {
+  return await apiClient('/api/v1/attendance/break-start', {
+    method: 'POST',
+    body: JSON.stringify({ staffId }),
+  });
+}
+
+export async function apiBreakEnd(staffId) {
+  return await apiClient('/api/v1/attendance/break-end', {
+    method: 'POST',
+    body: JSON.stringify({ staffId }),
+  });
+}
+
+export async function apiGetMyAttendance(range = 'week') {
+  return await apiClient(`/api/v1/attendance/my?range=${encodeURIComponent(range)}`);
+}
+
+export async function apiAdminEditAttendance(attendanceId, payload) {
+  return await apiClient(`/api/v1/attendance/${encodeURIComponent(attendanceId)}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}

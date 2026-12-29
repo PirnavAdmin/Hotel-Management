@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { UserCheck, Clock, Plus, RefreshCw, LogIn, LogOut, ShieldAlert } from 'lucide-react';
-import { apiGetAttendanceLogs, apiCheckInAttendance, apiCheckOutAttendance } from '../../api/attendanceApi';
+import { apiGetAttendanceLogs, apiCheckInAttendance, apiCheckOutAttendance, apiAdminEditAttendance } from '../../api/attendanceApi';
 import { apiGetStaff } from '../../api/staffApi';
 import { SkeletonTable } from '../../common/Skeletons';
 
