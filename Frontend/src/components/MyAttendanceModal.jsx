@@ -30,10 +30,11 @@ export function MyAttendanceModal({ isOpen, onClose, currentSession }) {
     setError("");
     try {
       const res = await apiGetMyAttendance(range);
-      if (res?.success && res?.data) {
-        setData(res.data);
+      const payload = res?.data?.data ?? res?.data;
+      if (res?.success && res?.data?.success !== false && payload && Array.isArray(payload.items)) {
+        setData(payload);
       } else {
-        setError(res?.message || "Failed to load attendance.");
+        setError(res?.error || res?.data?.message || res?.message || "Failed to load attendance.");
       }
     } catch (err) {
       setError(err?.message || "Failed to load attendance.");
@@ -57,8 +58,8 @@ export function MyAttendanceModal({ isOpen, onClose, currentSession }) {
     setError("");
     try {
       const res = await fn();
-      if (res?.success === false) {
-        setError(res?.message || "Action failed.");
+      if (!res?.success || res?.data?.success === false) {
+        setError(res?.error || res?.data?.message || res?.message || "Action failed.");
       } else {
         await load();
       }
