@@ -12,7 +12,6 @@ import {
   Utensils,
 } from "lucide-react";
 import { formatCurrency } from "../utils/formatCurrency";
-import { sounds } from "../utils/audio";
 import { getMenuItemImage, handleDishImageError } from "../utils/menuImageHelper";
 import { isDrinkCategory } from "../utils/drinkCategoryHelper";
 
@@ -79,14 +78,12 @@ export function ItemDetailModal({
   const handleSubmit = () => {
     if (quantity <= 0) {
       if (isAlreadyInCart && onRemove) {
-        sounds.playRemoveItem();
         onRemove(item.id);
       }
       onClose();
       return;
     }
 
-    sounds.playAddItem();
     onConfirm({
       ...item,
       quantity,
@@ -495,7 +492,6 @@ export function ItemDetailModal({
               <button
                 type="button"
                 onClick={() => {
-                  sounds.playRemoveItem();
                   setQuantity((prev) => Math.max(isAlreadyInCart ? 0 : 1, prev - 1));
                 }}
                 disabled={!isAlreadyInCart && quantity <= 1}
@@ -545,7 +541,6 @@ export function ItemDetailModal({
               <button
                 type="button"
                 onClick={() => {
-                  sounds.playAddItem();
                   setQuantity((prev) => prev + 1);
                 }}
                 style={{

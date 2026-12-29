@@ -1727,7 +1727,6 @@ import {
   User,
 } from "lucide-react";
 import { findCustomerByPhone } from "../utils/customerStorage";
-import { sounds } from "../utils/audio";
 import { formatCurrency, roundCurrency } from "../utils/formatCurrency";
 import {
   parseTimeToSeconds,
@@ -2130,7 +2129,6 @@ export function TableDetailView({
     addDebounceRef.current[key] = now;
     lastAddTimestampRef.current[key] = now;
 
-    sounds.playAddItem();
     onAddItemToTable(targetTableId, { ...item, quantity: 1 });
   };
 
@@ -2335,7 +2333,6 @@ export function TableDetailView({
                   disabled={isKotSent}
                   onClick={() => {
                     if (isKotSent) return;
-                    sounds.playRemoveItem();
                     onUpdateItemQuantity(
                       targetTableId,
                       item.id,
@@ -2376,7 +2373,6 @@ export function TableDetailView({
 
             <button
               onClick={() => {
-                sounds.playAddItem();
                 onUpdateItemQuantity(
                   targetTableId,
                   item.id,
@@ -2442,7 +2438,6 @@ export function TableDetailView({
 
             <button
               onClick={() => {
-                sounds.playRemoveItem();
                 onRemoveItemFromTable(targetTableId, item.id);
               }}
               style={{
@@ -4043,7 +4038,6 @@ export function TableDetailView({
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      sounds.playRemoveItem();
                                       onUpdateItemQuantity(table.id, item.id, currentQty - 1);
                                     }}
                                     style={{
@@ -4083,7 +4077,6 @@ export function TableDetailView({
                                       if (lastAddTimestampRef.current[key] && now - lastAddTimestampRef.current[key] < 400) {
                                         return;
                                       }
-                                      sounds.playAddItem();
                                       onUpdateItemQuantity(table.id, item.id, currentQty + 1);
                                     }}
                                     style={{
@@ -4175,8 +4168,6 @@ export function TableDetailView({
                       onOpen={handleOpenItemModal}
                       onAdd={handleAddItem}
                       onQuantityChange={(menuItem, nextQuantity) => {
-                        if (nextQuantity < currentQty) sounds.playRemoveItem();
-                        else sounds.playAddItem();
                         onUpdateItemQuantity(table.id, menuItem.id, nextQuantity);
                       }}
                     />

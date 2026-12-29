@@ -27,7 +27,6 @@ import {
   Phone,
   MessageSquare,
 } from "lucide-react";
-import { sounds } from "../utils/audio";
 import {
   apiCompleteKitchenTicket,
   apiGetActiveKitchenTickets,
@@ -46,6 +45,11 @@ import { ProfileDropdown } from "../common/ProfileDropdown";
 import { ThemeToggle } from "../common/ThemeToggle";
 import { SkeletonOrderTicket } from "../common/Skeletons";
 import { subscribeToRealtimeEvents } from "../realtime/realtimeService";
+import {
+  announceOrderReceived,
+  publishPosVoiceAnnouncement,
+  subscribeToPosVoiceAnnouncements,
+} from "../utils/audio";
 import {
   parseTimeToSeconds,
   formatElapsedTimer,
@@ -146,6 +150,42 @@ export function KitchenKOTView({
   const [kitchenApiError, setKitchenApiError] = useState("");
   const kitchenFetchInProgress = useRef(false);
   const refreshKitchenTicketsRef = useRef(null);
+  const pendingOrderVoiceEventsRef = useRef([]);
+  const [orderVoiceEventRevision, setOrderVoiceEventRevision] = useState(0);
+  const announcedOrderVoiceEventsRef = useRef(new Set());
+
+  useEffect(
+    () =>
+      subscribeToPosVoiceAnnouncements((event) => {
+        if (event.announcement !== "order_received" || event.orderId == null) return;
+        if (pendingOrderVoiceEventsRef.current.some((pending) => pending.eventId === event.eventId)) return;
+        pendingOrderVoiceEventsRef.current = [...pendingOrderVoiceEventsRef.current, event];
+        setOrderVoiceEventRevision((revision) => revision + 1);
+        window.dispatchEvent(new CustomEvent("avsr-kot-updated"));
+      }),
+    [],
+  );
+
+  useEffect(() => {
+    if (isBarStation || pendingOrderVoiceEventsRef.current.length === 0) return;
+    const matchedEvents = pendingOrderVoiceEventsRef.current.filter((event) =>
+      persistedKitchenTickets.some((ticket) => {
+        const orderId = ticket.orderId ?? ticket.OrderId ?? ticket.ticketId ?? ticket.TicketId;
+        return String(orderId) === String(event.orderId);
+      }),
+    );
+    if (matchedEvents.length === 0) return;
+
+    matchedEvents.forEach((event) => {
+      if (announcedOrderVoiceEventsRef.current.has(event.eventId)) return;
+      announcedOrderVoiceEventsRef.current.add(event.eventId);
+      announceOrderReceived();
+    });
+    const announcedIds = new Set(matchedEvents.map((event) => event.eventId));
+    pendingOrderVoiceEventsRef.current = pendingOrderVoiceEventsRef.current.filter(
+      (event) => !announcedIds.has(event.eventId),
+    );
+  }, [isBarStation, orderVoiceEventRevision, persistedKitchenTickets]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1111,7 +1151,6 @@ export function KitchenKOTView({
   };
 
   const handleStartCooking = async (ticketKey, itemId = null, fallbackTicket = null) => {
-    sounds.playAddItem();
     const ticket = findKitchenTicket(ticketKey, fallbackTicket) || fallbackTicket || activeModalTicket || selectedDetailTicket;
     if (!ticket) return;
 
@@ -1215,7 +1254,6 @@ export function KitchenKOTView({
   };
 
   const handleCompletePreparation = async (ticketKey, itemId = null, fallbackTicket = null) => {
-    sounds.playBell();
     const currentTable = findKitchenTicket(ticketKey, fallbackTicket) || fallbackTicket || activeModalTicket || selectedDetailTicket;
     if (!currentTable) return;
     const nowTimeStr = new Date().toISOString();
@@ -1334,6 +1372,20 @@ export function KitchenKOTView({
             apiRes = await apiCompleteKitchenTicket(currentTable.backendOrderId, currentTable.kotBatch);
           }
         }
+        if (
+          !itemId &&
+          willAllBeReady &&
+          !isBarStation &&
+          !isTakeaway &&
+          !isSelfService &&
+          apiRes?.success &&
+          apiRes?.data?.success !== false
+        ) {
+          publishPosVoiceAnnouncement("cooking_completed", {
+            orderId: currentTable.backendOrderId,
+            kotBatch: currentTable.kotBatch,
+          });
+        }
         const notif = apiRes?.data?.notification;
         if (isSelfService && willAllBeReady) {
           const phone = notif?.customerPhone || currentTable.customerPhone || "";
@@ -1357,7 +1409,6 @@ export function KitchenKOTView({
   };
 
   const handleResetToReceived = async (ticketKey, itemId = null) => {
-    sounds.playAddItem();
     const ticket = findKitchenTicket(ticketKey);
     if (!ticket) return;
     setCompletedTimers((prev) => {

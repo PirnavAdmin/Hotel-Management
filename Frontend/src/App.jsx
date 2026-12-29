@@ -28,7 +28,11 @@ const TableView = lazy(() => import("./user/TableView").then((m) => ({ default: 
 import { Header } from "./common/Header";
 import { LoginPage } from "./common/LoginPage";
 import { ErrorBoundary } from "./common/ErrorBoundary";
-import { sounds } from "./utils/audio";
+import {
+  announceCookingCompleted,
+  publishPosVoiceAnnouncement,
+  subscribeToPosVoiceAnnouncements,
+} from "./utils/audio";
 import { parseTimeToSeconds, formatElapsedTimer } from "./utils/timer";
 import { getUtcTimestampMilliseconds, toUtcIsoString } from "./utils/dateTime";
 import { setSession, logoutUser, fetchCurrentAuthUser, isTokenExpired } from "./utils/auth";
@@ -1036,6 +1040,17 @@ export function App() {
 
   // Navigation & Table Selection ('tables' | 'order' | 'kot')
   const [activeView, setActiveView] = useState("tables");
+  const announcedCookingVoiceEventsRef = useRef(new Set());
+
+  useEffect(() => {
+    if (activeView === "kot") return undefined;
+    return subscribeToPosVoiceAnnouncements((event) => {
+      if (event.announcement !== "cooking_completed") return;
+      if (announcedCookingVoiceEventsRef.current.has(event.eventId)) return;
+      announcedCookingVoiceEventsRef.current.add(event.eventId);
+      announceCookingCompleted();
+    });
+  }, [activeView]);
   const [isMyAttendanceOpen, setIsMyAttendanceOpen] = useState(false);
   const [activeKotStation, setActiveKotStation] = useState("kitchen");
   const currentSession = getSession() || {};
@@ -1785,11 +1800,6 @@ export function App() {
       pushGlobalSync({ [STORAGE_KEY_LATEST_ALERT]: notif });
     } catch {}
 
-    if (notif.type === "cooking_completed") {
-      sounds.playBell();
-    } else {
-      sounds.playAddItem();
-    }
   };
 
   const handleClearNotifications = () => {
@@ -2182,8 +2192,6 @@ export function App() {
               alert,
               ...prev.filter((n) => n.id !== alert.id).slice(0, 39),
             ]);
-            if (alert.type === "cooking_completed") sounds.playBell();
-            else sounds.playAddItem();
           }
 
           // Live multi-waiter table concurrency locks from SSE
@@ -2202,7 +2210,6 @@ export function App() {
             const status = String(kotData?.status || "").toLowerCase();
             const tblId = kotData?.tableId || kotData?.tableNumber || "";
             if (status === "ready" || status === "prepared" || parsedMsg.type === "KOT_PREPARED") {
-              sounds.playBell();
               showToast(`🔔 Table ${tblId}: Food is READY to be served!`);
             }
           }
@@ -2441,8 +2448,6 @@ export function App() {
           return updated;
         });
         setActiveKitchenAlert(alert);
-        if (alert.type === "cooking_completed") sounds.playBell();
-        else sounds.playAddItem();
       } else if (name === "StateSynced" && payload && typeof payload === "object") {
         if (getRealtimeConnectionStatus().sse !== "connected") {
           handleSseMessage({ data: JSON.stringify({ type: "SYNC", payload }) });
@@ -2604,11 +2609,6 @@ export function App() {
               alert,
               ...prev.filter((n) => n.id !== alert.id).slice(0, 39),
             ]);
-            if (alert.type === "cooking_completed") {
-              sounds.playBell();
-            } else {
-              sounds.playAddItem();
-            }
           }
         } catch {}
       }
@@ -2959,7 +2959,6 @@ export function App() {
 
     setSelectedTableId(rawId);
     setActiveView("order");
-    sounds.playAddItem();
   };
 
   const handleBackToTables = () => {
@@ -2989,7 +2988,6 @@ export function App() {
         }
         return { ...prev, items: newItems, status: "occupied" };
       });
-      sounds.playAddItem();
       showToast(`Added ${menuItem.name} to Takeaway Order`);
       return;
     }
@@ -3414,7 +3412,6 @@ export function App() {
         window.dispatchEvent(new CustomEvent("avsr-kot-updated"));
       } catch {}
 
-      sounds.playBell();
       if (hasKitchenItems) {
         setIsKOTOpen(true);
         triggerKitchenNotification({ tableId, tableName, type: "order_received", title: "KOT Sent", message: `Food order for ${tableName} was sent to the kitchen.` });
@@ -3529,6 +3526,7 @@ export function App() {
             return updatedTables;
           });
           await apiSendOrderKot(backendOrderId);
+          publishPosVoiceAnnouncement("order_received", { orderId: backendOrderId });
         } else {
           throw new Error("The backend did not return an order ID for KOT dispatch.");
         }
@@ -6387,7 +6385,7 @@ export function App() {
           hasToken &&
           currentSession &&
           (currentSession.userId || currentSession.id || currentSession.role) &&
-          !["/", "/features", "/product", "/pricing", "/book-demo", "/about", "/contact", "/login", "/staff-login", "/register-restaurant", "/forgot-password"].includes(location.pathname)
+          !["/features", "/product", "/pricing", "/book-demo", "/about", "/contact", "/login", "/staff-login", "/register-restaurant", "/forgot-password"].includes(location.pathname)
         );
         if (!isStaffAuthenticated) return null;
         return (

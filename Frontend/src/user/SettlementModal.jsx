@@ -14,7 +14,7 @@ Zap,
   ShieldCheck,
   ArrowLeft
 } from 'lucide-react';
-import { sounds } from '../utils/audio';
+import { announcePaymentReceived } from '../utils/audio';
 import { logFormSubmission, logUserAction } from '../utils/logger';
 import { formatCurrency, roundCurrency } from '../utils/formatCurrency';
 import { getBusinessDayKey, getBusinessDayStart, getTodayDateString } from '../utils/invoiceCounter';
@@ -32,6 +32,7 @@ export function SettlementModal({ table, menuItems = [], onClose, onConfirmPayme
   const [isProcessing, setIsProcessing] = useState(false);
   const [processingError, setProcessingError] = useState("");
   const dialogRef = useRef(null);
+  const paymentAnnouncementRef = useRef(false);
   useDialogAccessibility({ isOpen: Boolean(table), onClose, dialogRef, closeOnEscape: !isProcessing });
 
   const [currentTheme, setCurrentTheme] = useState(() => {
@@ -206,8 +207,6 @@ export function SettlementModal({ table, menuItems = [], onClose, onConfirmPayme
     if (hasInvalidItems) return;
     setProcessingError("");
     setIsProcessing(true);
-    sounds.playSuccess();
-
     setTimeout(async () => {
       try {
         const result = await onConfirmPayment({
@@ -256,6 +255,9 @@ export function SettlementModal({ table, menuItems = [], onClose, onConfirmPayme
         } else if (typeof result === "string") {
           setProcessingError(result);
           setIsProcessing(false);
+        } else if (result === true && !paymentAnnouncementRef.current) {
+          paymentAnnouncementRef.current = true;
+          announcePaymentReceived();
         }
       } catch (error) {
         console.error("Payment confirmation failed", error);
