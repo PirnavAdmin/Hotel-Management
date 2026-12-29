@@ -90,22 +90,35 @@ public class AttendanceController : ControllerBase
         };
 
         long id = await _spService.ExecuteScalarAsync<long>("sp_CheckInAttendance", parameters);
+        var branchId = ResolveBranchId();
 
         var attendance = new Attendance
         {
             AttendanceId = id,
             StaffId = request.StaffId,
+            BranchId = branchId,
             CheckIn = DateTime.UtcNow,
             Status = "PRESENT",
             Shift = shift
         };
+
+        if (_context != null && id > 0 && branchId.HasValue)
+        {
+            var existing = await _context.Attendances.FirstOrDefaultAsync(a => a.AttendanceId == id);
+            if (existing != null)
+            {
+                existing.BranchId = branchId.Value;
+                await _context.SaveChangesAsync();
+                attendance = existing;
+            }
+        }
 
         await _realtimeSync.PublishAsync(new RealtimeEvent
         {
             EventType = "attendance:checkedIn",
             Module = "Attendance",
             Action = "checkedIn",
-            BranchId = 1,
+            BranchId = branchId ?? 1,
             RecordId = id.ToString(),
             Data = attendance
         });
@@ -130,14 +143,47 @@ public class AttendanceController : ControllerBase
 
         await _spService.ExecuteNonQueryAsync("sp_CheckOutAttendance", parameters);
 
-        var checkOutData = new { attendanceId = request.AttendanceId, staffId = request.StaffId, checkOut = DateTime.UtcNow };
+        var checkOutTime = DateTime.UtcNow;
+        var resolvedBranchId = ResolveBranchId();
+        object checkOutData = new { attendanceId = request.AttendanceId, staffId = request.StaffId, checkOut = checkOutTime };
+
+        if (_context != null)
+        {
+            Attendance? row = null;
+            if (request.AttendanceId > 0)
+            {
+                row = await _context.Attendances.FirstOrDefaultAsync(a => a.AttendanceId == request.AttendanceId);
+            }
+            if (row == null && request.StaffId > 0)
+            {
+                row = await _context.Attendances
+                    .Where(a => a.StaffId == request.StaffId)
+                    .OrderByDescending(a => a.CheckIn)
+                    .FirstOrDefaultAsync();
+            }
+            if (row != null)
+            {
+                if (!row.CheckOut.HasValue)
+                {
+                    row.CheckOut = checkOutTime;
+                }
+                if (!row.BranchId.HasValue && resolvedBranchId.HasValue)
+                {
+                    row.BranchId = resolvedBranchId.Value;
+                }
+                RecalculateMinutes(row);
+                await _context.SaveChangesAsync();
+                resolvedBranchId = row.BranchId ?? resolvedBranchId;
+                checkOutData = row;
+            }
+        }
 
         await _realtimeSync.PublishAsync(new RealtimeEvent
         {
             EventType = "attendance:checkedOut",
             Module = "Attendance",
             Action = "checkedOut",
-            BranchId = 1,
+            BranchId = resolvedBranchId ?? 1,
             RecordId = request.AttendanceId.ToString(),
             Data = checkOutData
         });

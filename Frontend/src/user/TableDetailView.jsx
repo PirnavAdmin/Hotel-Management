@@ -2323,30 +2323,42 @@ export function TableDetailView({
               border: "1px solid var(--border-subtle)",
             }}
           >
-            <button
-              onClick={() => {
-                sounds.playRemoveItem();
-                onUpdateItemQuantity(
-                  targetTableId,
-                  item.id,
-                  item.quantity - 1,
-                );
-              }}
-              style={{
-                background: "transparent",
-                color: "var(--text-muted)",
-                width: "22px",
-                height: "22px",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                border: "none",
-                cursor: "pointer",
-              }}
-              title="Decrease quantity"
-            >
-              <Minus size={13} />
-            </button>
+            {(() => {
+              const isKotSent = Boolean(
+                item.sentToKot ||
+                item.isKotSent ||
+                (item.kotStatus && String(item.kotStatus).toLowerCase() !== "new" && String(item.kotStatus).toLowerCase() !== "unsent")
+              );
+              return (
+                <button
+                  disabled={isKotSent}
+                  onClick={() => {
+                    if (isKotSent) return;
+                    sounds.playRemoveItem();
+                    onUpdateItemQuantity(
+                      targetTableId,
+                      item.id,
+                      item.quantity - 1,
+                    );
+                  }}
+                  style={{
+                    background: "transparent",
+                    color: "var(--text-muted)",
+                    width: "22px",
+                    height: "22px",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    border: "none",
+                    cursor: isKotSent ? "not-allowed" : "pointer",
+                    opacity: isKotSent ? 0.35 : 1,
+                  }}
+                  title={isKotSent ? "KOT Sent — cancel or void in KOT" : "Decrease quantity"}
+                >
+                  <Minus size={13} />
+                </button>
+              );
+            })()}
 
             <span
               className="font-mono"
