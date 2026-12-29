@@ -2325,6 +2325,7 @@ export function TableDetailView({
           >
             {(() => {
               const isKotSent = Boolean(
+                item.kotSent ||
                 item.sentToKot ||
                 item.isKotSent ||
                 (item.kotStatus && String(item.kotStatus).toLowerCase() !== "new" && String(item.kotStatus).toLowerCase() !== "unsent")
