@@ -786,6 +786,16 @@ public static class DbInitializer
             EnsureColumnExists(conn, "purchase_orders", "created_at", "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP");
             EnsureColumnExists(conn, "purchase_orders", "updated_at", "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP");
             EnsureColumnExists(conn, "attendances", "check_in", "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP");
+            EnsureColumnExists(conn, "attendances", "branch_id", "BIGINT NULL");
+            EnsureColumnExists(conn, "attendances", "break_start", "DATETIME NULL");
+            EnsureColumnExists(conn, "attendances", "break_end", "DATETIME NULL");
+            EnsureColumnExists(conn, "attendances", "break_minutes", "INT NOT NULL DEFAULT 0");
+            EnsureColumnExists(conn, "attendances", "net_minutes", "INT NOT NULL DEFAULT 0");
+            EnsureColumnExists(conn, "attendances", "overtime_minutes", "INT NOT NULL DEFAULT 0");
+            EnsureColumnExists(conn, "attendances", "edited_by_user_id", "BIGINT NULL");
+            EnsureColumnExists(conn, "attendances", "edited_at", "DATETIME NULL");
+            EnsureColumnExists(conn, "attendances", "edit_reason", "VARCHAR(300) NULL");
+            SafeExecuteSql(conn, "CREATE INDEX `idx_attendances_branch_checkin` ON `attendances` (`branch_id`, `check_in`);");
             EnsureColumnExists(conn, "promotions", "valid_until", "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP");
             EnsureColumnExists(conn, "delivery_orders", "created_at", "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP");
 
@@ -1028,12 +1038,20 @@ public static class DbInitializer
                 CreateAllTables(conn);
             }
 
-            // Verify attendances schema
+            // Verify attendances schema without dropping existing attendance data
             try { _ = context.Attendances.AsNoTracking().Take(1).ToList(); }
             catch
             {
-                SafeExecuteSql(conn, "SET FOREIGN_KEY_CHECKS = 0; DROP TABLE IF EXISTS `attendances`; SET FOREIGN_KEY_CHECKS = 1;");
                 CreateAllTables(conn);
+                EnsureColumnExists(conn, "attendances", "branch_id", "BIGINT NULL");
+                EnsureColumnExists(conn, "attendances", "break_start", "DATETIME NULL");
+                EnsureColumnExists(conn, "attendances", "break_end", "DATETIME NULL");
+                EnsureColumnExists(conn, "attendances", "break_minutes", "INT NOT NULL DEFAULT 0");
+                EnsureColumnExists(conn, "attendances", "net_minutes", "INT NOT NULL DEFAULT 0");
+                EnsureColumnExists(conn, "attendances", "overtime_minutes", "INT NOT NULL DEFAULT 0");
+                EnsureColumnExists(conn, "attendances", "edited_by_user_id", "BIGINT NULL");
+                EnsureColumnExists(conn, "attendances", "edited_at", "DATETIME NULL");
+                EnsureColumnExists(conn, "attendances", "edit_reason", "VARCHAR(300) NULL");
             }
 
             // Verify promotions schema
@@ -1499,11 +1517,21 @@ public static class DbInitializer
             CREATE TABLE IF NOT EXISTS `attendances` (
                 `attendance_id` BIGINT NOT NULL AUTO_INCREMENT,
                 `staff_id` BIGINT NOT NULL,
+                `branch_id` BIGINT NULL,
                 `check_in` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 `check_out` DATETIME NULL,
+                `break_start` DATETIME NULL,
+                `break_end` DATETIME NULL,
+                `break_minutes` INT NOT NULL DEFAULT 0,
+                `net_minutes` INT NOT NULL DEFAULT 0,
+                `overtime_minutes` INT NOT NULL DEFAULT 0,
                 `status` VARCHAR(20) NOT NULL DEFAULT 'PRESENT',
                 `shift` VARCHAR(50) NULL,
-                PRIMARY KEY (`attendance_id`)
+                `edited_by_user_id` BIGINT NULL,
+                `edited_at` DATETIME NULL,
+                `edit_reason` VARCHAR(300) NULL,
+                PRIMARY KEY (`attendance_id`),
+                KEY `idx_attendances_branch_checkin` (`branch_id`, `check_in`)
             ) ENGINE=InnoDB;");
 
         SafeExecuteSql(conn, @"
@@ -2101,10 +2129,19 @@ public static class DbInitializer
             "ALTER TABLE `delivery_orders` MODIFY COLUMN `delivery_status` VARCHAR(50) NOT NULL DEFAULT 'DISPATCHED';",
 
             "ALTER TABLE `attendances` ADD COLUMN `staff_id` BIGINT NOT NULL DEFAULT 0;",
+            "ALTER TABLE `attendances` ADD COLUMN `branch_id` BIGINT NULL;",
             "ALTER TABLE `attendances` ADD COLUMN `check_in` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;",
             "ALTER TABLE `attendances` ADD COLUMN `check_out` DATETIME NULL;",
+            "ALTER TABLE `attendances` ADD COLUMN `break_start` DATETIME NULL;",
+            "ALTER TABLE `attendances` ADD COLUMN `break_end` DATETIME NULL;",
+            "ALTER TABLE `attendances` ADD COLUMN `break_minutes` INT NOT NULL DEFAULT 0;",
+            "ALTER TABLE `attendances` ADD COLUMN `net_minutes` INT NOT NULL DEFAULT 0;",
+            "ALTER TABLE `attendances` ADD COLUMN `overtime_minutes` INT NOT NULL DEFAULT 0;",
             "ALTER TABLE `attendances` ADD COLUMN `status` VARCHAR(20) NOT NULL DEFAULT 'PRESENT';",
             "ALTER TABLE `attendances` ADD COLUMN `shift` VARCHAR(50) NULL;",
+            "ALTER TABLE `attendances` ADD COLUMN `edited_by_user_id` BIGINT NULL;",
+            "ALTER TABLE `attendances` ADD COLUMN `edited_at` DATETIME NULL;",
+            "ALTER TABLE `attendances` ADD COLUMN `edit_reason` VARCHAR(300) NULL;",
 
             "ALTER TABLE `promotions` ADD COLUMN `code` VARCHAR(50) NOT NULL DEFAULT '';",
             "ALTER TABLE `promotions` ADD COLUMN `discount_percentage` DECIMAL(5,2) NOT NULL DEFAULT 0.00;",

@@ -666,6 +666,24 @@ public class OrdersController : ControllerBase
             order!.Guests = request.Guests > 0
                 ? request.Guests
                 : order.Guests;
+
+            if (table != null && !string.Equals(table.Status, "billed", StringComparison.OrdinalIgnoreCase))
+            {
+                table.Status = "occupied";
+                table.UpdatedAt = DateTime.UtcNow;
+
+                var restTableSync = await _context.RestaurantTables.FirstOrDefaultAsync(t =>
+                    (t.TableId == table.Id || t.TableNumber == table.Name || t.TableName == table.Name) && t.DeletedAt == null);
+                if (restTableSync != null)
+                {
+                    if (!string.Equals(restTableSync.Status, "billed", StringComparison.OrdinalIgnoreCase))
+                    {
+                        restTableSync.Status = "occupied";
+                    }
+                    restTableSync.OccupiedChairs = order.Guests > 0 ? order.Guests : Math.Max(1, restTableSync.OccupiedChairs);
+                    restTableSync.UpdatedAt = DateTime.UtcNow;
+                }
+            }
         }
 
         // ========================================================
