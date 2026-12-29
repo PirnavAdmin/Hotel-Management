@@ -6383,7 +6383,7 @@ export function App() {
       </Suspense>
       {(() => {
         const isPublicRoute = ["/", "/features", "/product", "/pricing", "/book-demo", "/about", "/contact", "/login", "/staff-login", "/register-restaurant", "/forgot-password"].includes(location.pathname);
-        const isStaffAuthenticated = Boolean(currentSession && !isPublicRoute);
+        const isStaffAuthenticated = !isPublicRoute;
         if (!isStaffAuthenticated) return null;
         return (
           <>
