@@ -877,7 +877,24 @@ textarea {
   }
 
   /* Table Floor Grid - auto fit 2 columns on mobile */
-  .responsive-table-grid {
+  @media (max-width: 768px) {
+  .admin-topbar,
+  .admin-header,
+  .mobile-header-nav {
+    overflow-x: clip;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+
+  .admin-topbar button,
+  .admin-header button,
+  .admin-topbar select,
+  .admin-header select {
+    white-space: nowrap;
+  }
+}
+
+.responsive-table-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     gap: 0.55rem !important;
   }
@@ -1039,7 +1056,24 @@ textarea {
 
 @media (max-width: 480px) {
   /* Ultra-compact for small phone screens */
-  .responsive-table-grid {
+  @media (max-width: 768px) {
+  .admin-topbar,
+  .admin-header,
+  .mobile-header-nav {
+    overflow-x: clip;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+
+  .admin-topbar button,
+  .admin-header button,
+  .admin-topbar select,
+  .admin-header select {
+    white-space: nowrap;
+  }
+}
+
+.responsive-table-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     gap: 0.45rem !important;
   }
@@ -1534,6 +1568,23 @@ button:not(:disabled):active {
 }
 
 /* Occupied / Active table indicator */
+@media (max-width: 768px) {
+  .admin-topbar,
+  .admin-header,
+  .mobile-header-nav {
+    overflow-x: clip;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+
+  .admin-topbar button,
+  .admin-header button,
+  .admin-topbar select,
+  .admin-header select {
+    white-space: nowrap;
+  }
+}
+
 .responsive-table-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)) !important;
