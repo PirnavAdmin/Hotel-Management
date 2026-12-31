@@ -13,6 +13,21 @@ import { installButtonLoading } from './utils/buttonLoading.js'
 
 // Initialize comprehensive centralized console logging and debugging
 installButtonLoading();
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (event) => {
+    try {
+      const key = 'pirnav_preload_reloaded';
+      if (!sessionStorage.getItem(key)) {
+        sessionStorage.setItem(key, '1');
+        event.preventDefault();
+        window.location.reload();
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  });
+}
 installGlobalFetchInterceptor();
 installGlobalEventSourceInterceptor();
 installGlobalErrorHandlers();
