@@ -886,12 +886,13 @@ textarea {
   .admin-topbar,
   .admin-header,
   .mobile-header-nav {
-    position: sticky;
-    top: 0;
+    position: relative;
     z-index: 50;
+    height: auto !important;
+    min-height: auto !important;
+    overflow: visible !important;
     background: var(--bg-secondary, #0f172a);
     padding-top: env(safe-area-inset-top, 0px);
-    overflow-x: clip;
     flex-wrap: wrap !important;
     gap: 8px !important;
   }
@@ -1075,12 +1076,13 @@ textarea {
   .admin-topbar,
   .admin-header,
   .mobile-header-nav {
-    position: sticky;
-    top: 0;
+    position: relative;
     z-index: 50;
+    height: auto !important;
+    min-height: auto !important;
+    overflow: visible !important;
     background: var(--bg-secondary, #0f172a);
     padding-top: env(safe-area-inset-top, 0px);
-    overflow-x: clip;
     flex-wrap: wrap !important;
     gap: 8px !important;
   }
@@ -1597,12 +1599,13 @@ button:not(:disabled):active {
   .admin-topbar,
   .admin-header,
   .mobile-header-nav {
-    position: sticky;
-    top: 0;
+    position: relative;
     z-index: 50;
+    height: auto !important;
+    min-height: auto !important;
+    overflow: visible !important;
     background: var(--bg-secondary, #0f172a);
     padding-top: env(safe-area-inset-top, 0px);
-    overflow-x: clip;
     flex-wrap: wrap !important;
     gap: 8px !important;
   }
