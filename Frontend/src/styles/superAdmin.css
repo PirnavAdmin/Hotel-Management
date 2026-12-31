@@ -1149,7 +1149,7 @@
   background-size:22px 22px;
   mask-image:linear-gradient(90deg,#000 0%,transparent 42%,transparent 58%,#000 100%);
 }
-.sa-login-card { position:relative; z-index:1; background:#fff; border:1px solid #cbd5e1; box-shadow:0 18px 50px rgba(30,58,138,.12),0 3px 10px rgba(15,23,42,.06); }
+.sa-shell:not(.pirnav-superadmin-auth) .sa-login-card { position:relative; z-index:1; background:#fff; border:1px solid #cbd5e1; box-shadow:0 18px 50px rgba(30,58,138,.12),0 3px 10px rgba(15,23,42,.06); }
 .sa-shell[data-sa-theme="dark"].sa-login-shell {
   background-color:#111827!important;
   background-image:linear-gradient(135deg,#18181b 0%,#172033 52%,#14213a 100%)!important;
@@ -1201,7 +1201,7 @@
 .sa-shell[data-sa-theme] .sa-kpi-label { color:var(--sa-card-title); }
 .sa-shell[data-sa-theme] .sa-pagination { color:var(--sa-pagination,var(--sa-card-title)); }
 .sa-shell[data-sa-theme] .sa-card h2 { color:var(--sa-card-title); }
-.sa-shell[data-sa-theme] .sa-card,.sa-shell[data-sa-theme] .sa-modal { color:var(--sa-body,var(--sa-text)); background:var(--sa-card); border:1px solid var(--sa-border-panel); }
+.sa-shell[data-sa-theme]:not(.pirnav-superadmin-auth) .sa-card,.sa-shell[data-sa-theme]:not(.pirnav-superadmin-auth) .sa-modal { color:var(--sa-body,var(--sa-text)); background:var(--sa-card); border:1px solid var(--sa-border-panel); }
 .sa-shell[data-sa-theme] .sa-kpi-card { background:var(--sa-card); border:1px solid var(--sa-border-panel); }
 .sa-shell[data-sa-theme] .sa-kpi-card::before { display:none; }
 .sa-shell[data-sa-theme] .sa-card:hover { border-color:var(--sa-border-panel); }

@@ -83,9 +83,9 @@ function FlowingWavesCanvas() {
     window.addEventListener("resize", resize);
 
     const waves = [
-      { amp: 28, freq: 0.0045, speed: 0.018, yRatio: 0.38, color: "rgba(56, 189, 248, 0.22)", nodes: true },
-      { amp: 36, freq: 0.0034, speed: -0.014, yRatio: 0.54, color: "rgba(99, 102, 241, 0.20)", nodes: true },
-      { amp: 22, freq: 0.0058, speed: 0.022, yRatio: 0.70, color: "rgba(14, 165, 233, 0.16)", nodes: false },
+      { amp: 28, freq: 0.0045, speed: 0.018, yRatio: 0.34, color: "rgba(34, 211, 238, 0.26)", dotColor: "#22d3ee", nodes: true },
+      { amp: 36, freq: 0.0034, speed: 0.014, yRatio: 0.52, color: "rgba(59, 130, 246, 0.24)", dotColor: "#3b82f6", nodes: true },
+      { amp: 24, freq: 0.0054, speed: 0.022, yRatio: 0.68, color: "rgba(139, 92, 246, 0.22)", dotColor: "#8b5cf6", nodes: true },
     ];
 
     const draw = () => {
@@ -97,22 +97,23 @@ function FlowingWavesCanvas() {
         ctx.beginPath();
         const baseY = h * wave.yRatio;
         for (let x = 0; x <= w; x += 6) {
-          const y = baseY + Math.sin(x * wave.freq + t * wave.speed + wi * 1.4) * wave.amp;
+          const y = baseY + Math.sin(x * wave.freq - t * wave.speed + wi * 1.4) * wave.amp;
           if (x === 0) ctx.moveTo(x, y);
           else ctx.lineTo(x, y);
         }
         ctx.strokeStyle = wave.color;
-        ctx.lineWidth = 1.6;
+        ctx.lineWidth = 1.8;
         ctx.stroke();
 
         if (wave.nodes) {
-          for (let x = 80; x < w; x += 180) {
-            const y = baseY + Math.sin(x * wave.freq + t * wave.speed + wi * 1.4) * wave.amp;
+          const offset = (t * (1.2 + wi * 0.35)) % 220;
+          for (let x = offset; x < w; x += 220) {
+            const y = baseY + Math.sin(x * wave.freq - t * wave.speed + wi * 1.4) * wave.amp;
             ctx.beginPath();
-            ctx.arc(x, y, 3, 0, Math.PI * 2);
-            ctx.fillStyle = "rgba(125, 211, 252, 0.55)";
-            ctx.shadowColor = "rgba(56, 189, 248, 0.8)";
-            ctx.shadowBlur = 10;
+            ctx.arc(x, y, 3.2, 0, Math.PI * 2);
+            ctx.fillStyle = wave.dotColor;
+            ctx.shadowColor = wave.dotColor;
+            ctx.shadowBlur = 12;
             ctx.fill();
             ctx.shadowBlur = 0;
           }
@@ -353,42 +354,136 @@ export default function SuperAdminPortalPage({ session, onLogout, onLoginSuccess
   if (!session || !isSuperAdmin) {
     return (
       <div
-        className="sa-shell sa-login-shell"
+        className="sa-shell sa-login-shell pirnav-superadmin-auth"
         data-sa-theme={superAdminTheme}
-        style={{ position: "relative", overflowX: "hidden" }}
+        style={{
+          position: "relative",
+          overflowX: "hidden",
+          minHeight: "100vh",
+          background: "linear-gradient(135deg, #050a18 0%, #091128 55%, #0f1535 100%)",
+          color: "#f8fafc",
+        }}
       >
+        <style>{`
+          .pirnav-superadmin-auth .sa-login-card {
+            background: rgba(8, 15, 32, 0.82) !important;
+            border: 1px solid rgba(56, 189, 248, 0.35) !important;
+            color: #f8fafc !important;
+            backdrop-filter: blur(22px) !important;
+            -webkit-backdrop-filter: blur(22px) !important;
+          }
+          .pirnav-superadmin-auth .sa-login-card h1,
+          .pirnav-superadmin-auth .sa-login-card h2,
+          .pirnav-superadmin-auth .sa-login-card label,
+          .pirnav-superadmin-auth .sa-login-console-badge {
+            color: #ffffff !important;
+          }
+          .pirnav-superadmin-auth .sa-login-card p {
+            color: #cbd5e1 !important;
+          }
+          .pirnav-superadmin-auth .sa-login-card button[type="button"] {
+            color: #f8fafc !important;
+            border-color: rgba(100, 116, 139, 0.8) !important;
+            background: rgba(15, 23, 42, 0.55) !important;
+          }
+          .pirnav-superadmin-auth .sa-login-card input {
+            background: #060c1a !important;
+            color: #f8fafc !important;
+            border: 1px solid rgba(100, 116, 139, 0.7) !important;
+          }
+          .pirnav-superadmin-auth .sa-login-card input::placeholder {
+            color: #64748b !important;
+          }
+          .pirnav-superadmin-auth .sa-login-card button[type="submit"] {
+            background: linear-gradient(90deg, #22d3ee 0%, #3b82f6 50%, #8b5cf6 100%) !important;
+            color: #ffffff !important;
+            border: none !important;
+          }
+        `}</style>
         <FlowingWavesCanvas />
-        <div className="sa-login-layout" style={{ position: "relative", zIndex: 1 }}>
-          <aside className="sa-login-illustration" aria-hidden="true">
-            <div className="sa-login-orbit sa-login-orbit-primary" />
-            <div className="sa-login-orbit sa-login-orbit-secondary" />
-            <div className="sa-login-control-preview">
-              <div className="sa-login-control-topline">
-                <span><i /> PLATFORM OPERATIONS</span>
-                <span className="sa-login-secure-pill">SECURE</span>
+        <div
+          className="sa-login-layout"
+          style={{
+            position: "relative",
+            zIndex: 1,
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))",
+            alignItems: "center",
+            gap: "clamp(24px, 4vw, 56px)",
+            maxWidth: 1180,
+            margin: "0 auto",
+            padding: "clamp(24px, 4vw, 48px) clamp(16px, 3vw, 32px)",
+            minHeight: "100vh",
+          }}
+        >
+          <aside
+            aria-hidden="true"
+            style={{
+              display: "grid",
+              gap: 22,
+              background: "transparent",
+              border: "none",
+              boxShadow: "none",
+              padding: 0,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 700, letterSpacing: "0.14em", color: "#cbd5e1" }}>
+                <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#22d3ee", boxShadow: "0 0 10px #22d3ee" }} />
+                PLATFORM OPERATIONS
+              </span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "4px 10px", borderRadius: 999, background: "rgba(16, 185, 129, 0.14)", border: "1px solid rgba(52, 211, 153, 0.35)", color: "#6ee7b7", fontSize: 11, fontWeight: 700, letterSpacing: "0.08em" }}>
+                • LIVE • SECURE
+              </span>
+            </div>
+
+            <div style={{ display: "grid", gap: 4 }}>
+              <h2 style={{ margin: 0, fontSize: "clamp(2.25rem, 4.5vw, 3.25rem)", fontWeight: 800, lineHeight: 1.08, background: "linear-gradient(90deg, #67e8f9 0%, #f8fafc 100%)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>
+                One console.
+              </h2>
+              <div style={{ fontSize: "clamp(2.25rem, 4.5vw, 3.25rem)", fontWeight: 800, lineHeight: 1.08, color: "#ffffff" }}>
+                Every workspace.
               </div>
-              <h2>One console.<br /><span>Every workspace.</span></h2>
-              <p>Govern organizations, subscriptions, branches, and access from a single control plane.</p>
-              <div className="sa-login-control-modules">
-                <div><span>01</span><strong>Organizations</strong><small>Tenant governance</small></div>
-                <div><span>02</span><strong>Subscriptions</strong><small>Plans &amp; billing</small></div>
-                <div><span>03</span><strong>Access</strong><small>Roles &amp; security</small></div>
+            </div>
+
+            <div style={{ display: "grid", gap: 14, maxWidth: 460 }}>
+              <div style={{ padding: "14px 16px", borderRadius: 14, backgroundColor: "rgba(10, 18, 38, 0.85)", backdropFilter: "blur(14px)", border: "1px solid rgba(34, 211, 238, 0.28)", display: "flex", alignItems: "center", gap: 12, maxWidth: 320 }}>
+                <span style={{ fontSize: 12, fontWeight: 800, color: "#22d3ee" }}>01</span>
+                <div>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: "#f8fafc" }}>Organizations</div>
+                  <div style={{ fontSize: 12, color: "#94a3b8" }}>Active Tenant Stream</div>
+                </div>
               </div>
-              <div className="sa-login-control-footer">
-                <span>Control plane status</span><strong><i /> Protected</strong>
+              <div style={{ padding: "14px 16px", borderRadius: 14, backgroundColor: "rgba(10, 18, 38, 0.85)", backdropFilter: "blur(14px)", border: "1px solid rgba(59, 130, 246, 0.28)", display: "flex", alignItems: "center", gap: 12, maxWidth: 320, marginLeft: "auto" }}>
+                <span style={{ fontSize: 12, fontWeight: 800, color: "#60a5fa" }}>02</span>
+                <div>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: "#f8fafc" }}>Subscriptions</div>
+                  <div style={{ fontSize: 12, color: "#94a3b8" }}>Real-time Billing Flows</div>
+                </div>
+              </div>
+              <div style={{ padding: "14px 16px", borderRadius: 14, backgroundColor: "rgba(10, 18, 38, 0.85)", backdropFilter: "blur(14px)", border: "1px solid rgba(139, 92, 246, 0.28)", display: "flex", alignItems: "center", gap: 12, maxWidth: 320, marginLeft: "28px" }}>
+                <span style={{ fontSize: 12, fontWeight: 800, color: "#a78bfa" }}>03</span>
+                <div>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: "#f8fafc" }}>Access</div>
+                  <div style={{ fontSize: 12, color: "#94a3b8" }}>Global RBAC &amp; Security Pulse</div>
+                </div>
               </div>
             </div>
           </aside>
           <section
             className="sa-card sa-login-card"
             style={{
-              backdropFilter: "blur(18px)",
-              WebkitBackdropFilter: "blur(18px)",
-              background: "rgba(15, 23, 42, 0.72)",
-              border: "1px solid rgba(148, 163, 184, 0.24)",
-              boxShadow: "0 24px 60px rgba(2, 6, 23, 0.55)",
+              position: "relative",
+              backdropFilter: "blur(22px)",
+              WebkitBackdropFilter: "blur(22px)",
+              background: "rgba(15, 23, 42, 0.55)",
+              border: "1px solid rgba(34, 211, 238, 0.24)",
+              borderRadius: 18,
+              boxShadow: "0 24px 60px rgba(2, 6, 23, 0.65)",
+              color: "#f8fafc",
             }}
           >
+            <span aria-hidden="true" style={{ position: "absolute", top: 16, right: 16, width: 8, height: 8, borderRadius: "50%", background: "#22d3ee", boxShadow: "0 0 12px #22d3ee" }} />
           <div className="sa-login-console-brand">
             <PirnavBrandMark compact badgeClassName="sa-brand-badge" />
             <span className="sa-login-console-badge">
