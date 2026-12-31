@@ -1,0 +1,81 @@
+<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
+<head>
+<meta charset="utf-8" />
+<title>PIRNAV Hotel Management &amp; Restaurant SaaS — Complete Project Guide</title>
+<style>
+  body { font-family: Calibri, Arial, sans-serif; line-height: 1.5; color: #1f2937; margin: 36px; }
+  h1 { color: #0a97f5; border-bottom: 2px solid #0a97f5; padding-bottom: 6px; }
+  h2 { color: #0f172a; margin-top: 24px; border-left: 4px solid #0a97f5; padding-left: 10px; }
+  h3 { color: #1e293b; margin-top: 16px; }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 13px; }
+  th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; }
+  th { background-color: #f1f5f9; font-weight: bold; }
+  code { background: #f1f5f9; padding: 2px 5px; border-radius: 4px; font-family: Consolas, monospace; font-size: 12px; }
+  .box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px; margin: 12px 0; }
+</style>
+</head>
+<body>
+
+<h1>PIRNAV Hotel Management &amp; Restaurant SaaS — Complete Project Guide</h1>
+<p><strong>Tech Stack:</strong> React + Vite (Frontend) &bull; ASP.NET Core .NET 8 (Backend) &bull; MySQL (<code>hoteldb</code>) &bull; SignalR (Real-Time)</p>
+
+<div class="box">
+  <strong>Architecture Overview:</strong><br/>
+  Multi-tenant, multi-branch Restaurant SaaS &amp; POS platform. Every restaurant organization (Tenant) can have multiple brands and multiple branches (e.g., 10 branches), with strict data isolation by <code>organizationId</code>, <code>restaurantId</code>, and <code>branchId</code>.
+</div>
+
+<h2>1. Public Website &amp; Onboarding Flow</h2>
+<ul>
+  <li><strong>Landing Page (<code>/</code>):</strong> Showcases Features, Product, Pricing (<em>Build Your Own Plan</em> dynamic calculator), Book Demo, and Register Restaurant.</li>
+  <li><strong>Book Demo (<code>/book-demo</code>):</strong> Calls <code>POST /api/v1/public/demo-requests</code> &rarr; appears in Super Admin <strong>Demo Requests</strong>.</li>
+  <li><strong>Register Restaurant (<code>/register-restaurant</code>):</strong> Calls <code>POST /api/v1/public/restaurant-registrations</code> &rarr; appears in Super Admin <strong>Registrations</strong>.</li>
+</ul>
+
+<h2>2. PIRNAV Super Admin Portal (<code>/super-admin</code>)</h2>
+<p>Restricted exclusively to <code>PlatformSuperAdmin</code>. Contains 16 modules:</p>
+<table>
+  <tr><th>Module</th><th>Purpose</th></tr>
+  <tr><td>Dashboard</td><td>Platform-wide KPIs (tenants, branches, registrations, revenue)</td></tr>
+  <tr><td>Tenants</td><td>Create, edit, suspend, and manage restaurant organizations</td></tr>
+  <tr><td>Restaurants &amp; Brands</td><td>Multi-brand management linked to organizations</td></tr>
+  <tr><td>Registrations</td><td>Approve/Reject new restaurant signups (auto-creates Org, Restaurant, Branch, Owner, WorkspaceAccess)</td></tr>
+  <tr><td>Demo Requests</td><td>Track and update status of inbound demo requests</td></tr>
+  <tr><td>Admins &amp; Users</td><td>Manage platform and tenant admin/staff accounts</td></tr>
+  <tr><td>Branches</td><td>Create/manage branches and auto-grant owner workspace access</td></tr>
+  <tr><td>Roles &amp; Permissions</td><td>Configure role permissions</td></tr>
+  <tr><td>Subscriptions</td><td>Manage Subscription Plans, Custom Pricing Quotes, and Tenant Subscriptions</td></tr>
+  <tr><td>SaaS Billing</td><td>View platform SaaS billing invoices</td></tr>
+  <tr><td>Audit Logs</td><td>Platform-wide security and administrative audit trail</td></tr>
+  <tr><td>Security &amp; Access</td><td>Inspect active <code>user_sessions</code>, revoke individual/all user sessions</td></tr>
+  <tr><td>Notifications &amp; Alerts</td><td>Persistent inbox + real-time SignalR (<code>/hubs/superadmin-notifications</code>)</td></tr>
+  <tr><td>System Health</td><td>Database, SMTP, and SignalR health status</td></tr>
+  <tr><td>Settings</td><td>Global platform configuration</td></tr>
+  <tr><td>Support</td><td>Customer/tenant support tickets and notes</td></tr>
+</table>
+
+<h2>3. Restaurant Admin Portal (<code>/admin</code> — Branch-Scoped)</h2>
+<ul>
+  <li><strong>Workspace / Branch Switcher:</strong> Switch between authorized branches via <code>POST /api/v1/workspaces/switch-context</code> (issues a new scoped JWT).</li>
+  <li><strong>Menu &amp; Categories:</strong> Add/edit/delete dishes, prices, veg/non-veg, spice levels, and upload dish images (<code>POST /api/v1/upload</code>).</li>
+  <li><strong>Tables &amp; Floor:</strong> Configure dining areas, table names, and seating capacity.</li>
+  <li><strong>Staff &amp; Attendance (<code>AttendanceManagement.jsx</code>):</strong> Day/Week/Month view, Role filter, search, <em>Missing Checkout</em> badge, Admin Edit with mandatory audit reason (<code>PUT /api/v1/attendance/{id}</code>), and Payroll CSV export.</li>
+  <li><strong>Settings &amp; Branding (<code>AdminSettings.jsx</code>):</strong> Upload Restaurant Logo (<code>POST /api/v1/upload</code> &rarr; <code>PUT /api/v1/restaurant-settings</code>) and Accent Color (syncs globally across Admin, POS, and KOT via <code>--primary</code>).</li>
+  <li><strong>Invoices &amp; Reports:</strong> View branch invoices, export Excel ledger (using branch <code>restaurantSettings</code>), and open <strong>Today Sale Report</strong> (payment breakdown, item sales, keyword roll-up like <em>biryani</em>, and Print view).</li>
+</ul>
+
+<h2>4. POS &harr; KOT &harr; Checkout Operational Flow</h2>
+<ol>
+  <li><strong>Staff Login (<code>/staff-login</code>):</strong> Waiter, Cashier, or Chef logs into <code>/pos</code> or <code>/kot</code>.</li>
+  <li><strong>My Attendance:</strong> Floating <strong>My Attendance</strong> button (bottom-right on <code>/pos</code> and <code>/kot</code>) opens <code>MyAttendanceModal</code> for Check In, Break Start/End, Check Out (Day tab), and Week/Month history.</li>
+  <li><strong>Order Creation (<code>/pos</code>):</strong>
+    <ul>
+      <li><strong>Dine-In:</strong> Select table (persisted across refresh), live elapsed timer (<code>MM:SS</code> / <code>HH:MM:SS</code>), add items/notes, click <strong>Send KOT</strong>.</li>
+      <li><strong>Takeaway / Self-Service / Bar:</strong> Route food items to Kitchen KOT and drinks to Bar BOT.</li>
+    </ul>
+  </li>
+  <li><strong>Kitchen Display (<code>/kot</code>):</strong> Receives live tickets via SignalR (<code>PosHub</code>, branch-scoped). Chef updates status: <strong>Received &rarr; Preparing &rarr; Ready &rarr; Served</strong>.</li>
+  <li><strong>Bill, Settle &amp; Receipt:</strong> Select payment method (Cash / UPI / Card), settle (<code>POST /api/v1/orders/{id}/settle</code>), print receipt/invoice, and release the table in that branch.</li>
+</ol>
+
+</body>
+</html>
