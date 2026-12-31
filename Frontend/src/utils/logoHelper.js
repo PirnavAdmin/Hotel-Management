@@ -28,7 +28,12 @@ export function detectImageBgColor(img) {
     let rSum = 0, gSum = 0, bSum = 0, count = 0;
 
     for (const [cx, cy] of corners) {
-      const p = ctx.getImageData(cx, cy, 1, 1).data;
+      let p;
+      try {
+        p = ctx.getImageData(cx, cy, 1, 1).data;
+      } catch {
+        return null;
+      }
       if (p[3] < 30) {
         hasAlpha = true;
       }
