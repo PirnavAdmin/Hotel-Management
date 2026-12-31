@@ -249,6 +249,7 @@ export function AdminReports({
   const [showAllDishes, setShowAllDishes] = useState(false);
   const [isCornerDateOpen, setIsCornerDateOpen] = useState(false);
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
+  const [selectedDayDetail, setSelectedDayDetail] = useState(null);
   const cornerDateRef = useRef(null);
   const exportMenuRef = useRef(null);
 
@@ -2602,6 +2603,108 @@ export function AdminReports({
                 </div>
               </div>
 
+              {/* Day-by-Day Sales Breakdown */}
+              <div
+                style={{
+                  background: 'var(--bg-tertiary)',
+                  border: '1px solid var(--border-subtle)',
+                  borderRadius: '12px',
+                  padding: '1rem',
+                  overflowX: 'auto',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+                  <h3 style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-main)', margin: 0 }}>
+                    Day-by-Day Sales Breakdown
+                  </h3>
+                  <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>
+                    {pastOrders.length} total order(s)
+                  </span>
+                </div>
+                {(() => {
+                  const dayMap = new Map();
+                  (pastOrders || []).forEach((o) => {
+                    const rawDate = o.createdAt || o.settledAt || o.date || o.timestamp;
+                    const d = rawDate ? new Date(rawDate) : new Date();
+                    const dateKey = !Number.isNaN(d.getTime()) ? d.toISOString().slice(0, 10) : 'Unknown';
+                    if (!dayMap.has(dateKey)) {
+                      dayMap.set(dateKey, {
+                        dateKey,
+                        ordersCount: 0,
+                        settledCount: 0,
+                        grossTotal: 0,
+                        cashTotal: 0,
+                        upiTotal: 0,
+                        cardTotal: 0,
+                        orders: [],
+                      });
+                    }
+                    const entry = dayMap.get(dateKey);
+                    const amt = Number(o.grandTotal ?? o.total ?? o.amount ?? 0) || 0;
+                    const method = String(o.paymentMethod || o.paymentMode || '').toLowerCase();
+                    const isSettled = String(o.status || '').toLowerCase() !== 'cancelled' && String(o.status || '').toLowerCase() !== 'void';
+                    entry.ordersCount += 1;
+                    if (isSettled) entry.settledCount += 1;
+                    entry.grossTotal += amt;
+                    if (method.includes('cash')) entry.cashTotal += amt;
+                    else if (method.includes('upi')) entry.upiTotal += amt;
+                    else if (method.includes('card')) entry.cardTotal += amt;
+                    entry.orders.push(o);
+                  });
+                  const days = Array.from(dayMap.values()).sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+                  if (days.length === 0) {
+                    return <div style={{ fontSize: '0.8rem', color: 'var(--text-dim)', padding: '0.5rem 0' }}>No sales recorded for the selected period.</div>;
+                  }
+                  return (
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
+                      <thead>
+                        <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-dim)', textAlign: 'left' }}>
+                          <th style={{ padding: '0.5rem 0.4rem' }}>Date</th>
+                          <th style={{ padding: '0.5rem 0.4rem' }}>Orders</th>
+                          <th style={{ padding: '0.5rem 0.4rem' }}>Settled</th>
+                          <th style={{ padding: '0.5rem 0.4rem' }}>Cash</th>
+                          <th style={{ padding: '0.5rem 0.4rem' }}>UPI</th>
+                          <th style={{ padding: '0.5rem 0.4rem' }}>Card</th>
+                          <th style={{ padding: '0.5rem 0.4rem' }}>Gross Total</th>
+                          <th style={{ padding: '0.5rem 0.4rem', textAlign: 'right' }}>Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {days.map((day) => (
+                          <tr key={day.dateKey} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                            <td style={{ padding: '0.55rem 0.4rem', fontWeight: 700, color: 'var(--text-main)' }}>{day.dateKey}</td>
+                            <td style={{ padding: '0.55rem 0.4rem' }}>{day.ordersCount}</td>
+                            <td style={{ padding: '0.55rem 0.4rem' }}>{day.settledCount}</td>
+                            <td style={{ padding: '0.55rem 0.4rem' }}>{formatCurrency(day.cashTotal)}</td>
+                            <td style={{ padding: '0.55rem 0.4rem' }}>{formatCurrency(day.upiTotal)}</td>
+                            <td style={{ padding: '0.55rem 0.4rem' }}>{formatCurrency(day.cardTotal)}</td>
+                            <td style={{ padding: '0.55rem 0.4rem', fontWeight: 800, color: 'var(--primary)' }}>{formatCurrency(day.grossTotal)}</td>
+                            <td style={{ padding: '0.55rem 0.4rem', textAlign: 'right' }}>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedDayDetail(day)}
+                                style={{
+                                  padding: '4px 10px',
+                                  borderRadius: '6px',
+                                  border: '1px solid var(--primary)',
+                                  background: 'transparent',
+                                  color: 'var(--primary)',
+                                  fontWeight: 700,
+                                  fontSize: '0.72rem',
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                Details
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  );
+                })()}
+              </div>
+
             </div>
           )}
 
@@ -4508,6 +4611,143 @@ export function AdminReports({
           </div>
         </div>
       </div>
+
+      {selectedDayDetail && (
+        <div
+          className="thermal-day-modal-backdrop"
+          onClick={() => setSelectedDayDetail(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(2, 6, 23, 0.7)',
+            zIndex: 1200,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem',
+          }}
+        >
+          <style>{`
+            @media print {
+              @page { size: 80mm auto; margin: 4mm; }
+              body * { visibility: hidden !important; }
+              .thermal-day-receipt, .thermal-day-receipt * { visibility: visible !important; }
+              .thermal-day-receipt {
+                position: fixed !important;
+                left: 0 !important;
+                top: 0 !important;
+                width: 72mm !important;
+                max-width: 72mm !important;
+                background: #fff !important;
+                color: #000 !important;
+                font-family: monospace !important;
+                font-size: 11px !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                box-shadow: none !important;
+                border: none !important;
+              }
+              .thermal-no-print { display: none !important; }
+            }
+          `}</style>
+          <div
+            className="thermal-day-receipt"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: 'var(--bg-card, #0f172a)',
+              color: 'var(--text-main, #f8fafc)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: '12px',
+              width: 'min(560px, 95vw)',
+              maxHeight: '85vh',
+              overflowY: 'auto',
+              padding: '1.25rem',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800 }}>
+                  Day Sales Details — {selectedDayDetail.dateKey}
+                </h3>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>
+                  {selectedDayDetail.ordersCount} Orders • {selectedDayDetail.settledCount} Settled • Total {formatCurrency(selectedDayDetail.grossTotal)}
+                </div>
+              </div>
+              <div className="thermal-no-print" style={{ display: 'flex', gap: '0.5rem' }}>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    background: 'var(--primary)',
+                    color: 'var(--primary-foreground, #fff)',
+                    fontWeight: 700,
+                    fontSize: '0.75rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Thermal Print (80mm)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedDayDetail(null)}
+                  style={{
+                    padding: '6px 10px',
+                    borderRadius: '8px',
+                    border: '1px solid var(--border-subtle)',
+                    background: 'transparent',
+                    color: 'var(--text-main)',
+                    fontWeight: 700,
+                    fontSize: '0.75rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.5rem', marginBottom: '0.85rem', fontSize: '0.75rem' }}>
+              <div style={{ padding: '0.5rem', borderRadius: '8px', background: 'var(--bg-tertiary)' }}>
+                Cash: <strong>{formatCurrency(selectedDayDetail.cashTotal)}</strong>
+              </div>
+              <div style={{ padding: '0.5rem', borderRadius: '8px', background: 'var(--bg-tertiary)' }}>
+                UPI: <strong>{formatCurrency(selectedDayDetail.upiTotal)}</strong>
+              </div>
+              <div style={{ padding: '0.5rem', borderRadius: '8px', background: 'var(--bg-tertiary)' }}>
+                Card: <strong>{formatCurrency(selectedDayDetail.cardTotal)}</strong>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+              {selectedDayDetail.orders.map((ord, idx) => {
+                const items = Array.isArray(ord.items) ? ord.items : [];
+                const ordTotal = Number(ord.grandTotal ?? ord.total ?? ord.amount ?? 0) || 0;
+                return (
+                  <div key={ord.id || ord.orderNumber || idx} style={{ borderTop: '1px dashed var(--border-subtle)', paddingTop: '0.5rem', fontSize: '0.78rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700 }}>
+                      <span>#{ord.invoiceNumber || ord.orderNumber || ord.id || idx + 1} ({ord.paymentMethod || ord.paymentMode || 'Cash'})</span>
+                      <span>{formatCurrency(ordTotal)}</span>
+                    </div>
+                    {items.length > 0 && (
+                      <div style={{ marginTop: '0.25rem', paddingLeft: '0.5rem', color: 'var(--text-dim)', fontSize: '0.72rem' }}>
+                        {items.map((it, iIdx) => (
+                          <div key={iIdx} style={{ display: 'flex', justifyContent: 'space-between' }}>
+                            <span>{it.quantity ?? it.qty ?? 1}x {it.name || it.itemName}</span>
+                            <span>{formatCurrency((Number(it.price ?? it.unitPrice ?? 0) || 0) * (Number(it.quantity ?? it.qty ?? 1) || 1))}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
