@@ -878,9 +878,19 @@ textarea {
 
   /* Table Floor Grid - auto fit 2 columns on mobile */
   @media (max-width: 768px) {
+  html,
+  body {
+    overscroll-behavior-y: contain;
+  }
+
   .admin-topbar,
   .admin-header,
   .mobile-header-nav {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: var(--bg-secondary, #0f172a);
+    padding-top: env(safe-area-inset-top, 0px);
     overflow-x: clip;
     flex-wrap: wrap !important;
     gap: 8px !important;
@@ -1057,9 +1067,19 @@ textarea {
 @media (max-width: 480px) {
   /* Ultra-compact for small phone screens */
   @media (max-width: 768px) {
+  html,
+  body {
+    overscroll-behavior-y: contain;
+  }
+
   .admin-topbar,
   .admin-header,
   .mobile-header-nav {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: var(--bg-secondary, #0f172a);
+    padding-top: env(safe-area-inset-top, 0px);
     overflow-x: clip;
     flex-wrap: wrap !important;
     gap: 8px !important;
@@ -1569,9 +1589,19 @@ button:not(:disabled):active {
 
 /* Occupied / Active table indicator */
 @media (max-width: 768px) {
+  html,
+  body {
+    overscroll-behavior-y: contain;
+  }
+
   .admin-topbar,
   .admin-header,
   .mobile-header-nav {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: var(--bg-secondary, #0f172a);
+    padding-top: env(safe-area-inset-top, 0px);
     overflow-x: clip;
     flex-wrap: wrap !important;
     gap: 8px !important;
