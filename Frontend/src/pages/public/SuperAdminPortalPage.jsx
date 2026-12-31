@@ -365,36 +365,43 @@ export default function SuperAdminPortalPage({ session, onLogout, onLoginSuccess
         }}
       >
         <style>{`
-          .pirnav-superadmin-auth .sa-login-card {
-            background: rgba(8, 15, 32, 0.82) !important;
+          .pirnav-superadmin-auth .pirnav-sa-login-card {
+            background: rgba(8, 15, 32, 0.88) !important;
             border: 1px solid rgba(56, 189, 248, 0.35) !important;
             color: #f8fafc !important;
             backdrop-filter: blur(22px) !important;
             -webkit-backdrop-filter: blur(22px) !important;
+            width: 100%;
+            max-width: 440px;
+            justify-self: center;
+            display: grid;
+            gap: 18px;
+            padding: 32px;
+            border-radius: 18px;
           }
-          .pirnav-superadmin-auth .sa-login-card h1,
-          .pirnav-superadmin-auth .sa-login-card h2,
-          .pirnav-superadmin-auth .sa-login-card label,
+          .pirnav-superadmin-auth .pirnav-sa-login-card h1,
+          .pirnav-superadmin-auth .pirnav-sa-login-card h2,
+          .pirnav-superadmin-auth .pirnav-sa-login-card label,
           .pirnav-superadmin-auth .sa-login-console-badge {
             color: #ffffff !important;
           }
-          .pirnav-superadmin-auth .sa-login-card p {
+          .pirnav-superadmin-auth .pirnav-sa-login-card p {
             color: #cbd5e1 !important;
           }
-          .pirnav-superadmin-auth .sa-login-card button[type="button"] {
+          .pirnav-superadmin-auth .pirnav-sa-login-card button[type="button"] {
             color: #f8fafc !important;
             border-color: rgba(100, 116, 139, 0.8) !important;
             background: rgba(15, 23, 42, 0.55) !important;
           }
-          .pirnav-superadmin-auth .sa-login-card input {
+          .pirnav-superadmin-auth .pirnav-sa-login-card input {
             background: #060c1a !important;
             color: #f8fafc !important;
             border: 1px solid rgba(100, 116, 139, 0.7) !important;
           }
-          .pirnav-superadmin-auth .sa-login-card input::placeholder {
+          .pirnav-superadmin-auth .pirnav-sa-login-card input::placeholder {
             color: #64748b !important;
           }
-          .pirnav-superadmin-auth .sa-login-card button[type="submit"] {
+          .pirnav-superadmin-auth .pirnav-sa-login-card button[type="submit"] {
             background: linear-gradient(90deg, #22d3ee 0%, #3b82f6 50%, #8b5cf6 100%) !important;
             color: #ffffff !important;
             border: none !important;
@@ -471,13 +478,13 @@ export default function SuperAdminPortalPage({ session, onLogout, onLoginSuccess
             </div>
           </aside>
           <section
-            className="sa-card sa-login-card"
+            className="pirnav-sa-login-card"
             style={{
               position: "relative",
               backdropFilter: "blur(22px)",
               WebkitBackdropFilter: "blur(22px)",
-              background: "rgba(15, 23, 42, 0.55)",
-              border: "1px solid rgba(34, 211, 238, 0.24)",
+              backgroundColor: "rgba(8, 15, 32, 0.88)",
+              border: "1px solid rgba(34, 211, 238, 0.32)",
               borderRadius: 18,
               boxShadow: "0 24px 60px rgba(2, 6, 23, 0.65)",
               color: "#f8fafc",
