@@ -43,10 +43,10 @@ export function WorkspaceSwitcher({ currentSession, onContextSwitched }) {
   }, []);
 
   useEffect(() => {
-    if (open && !state.loadedOnce && !state.loading) {
+    if (!state.loadedOnce && !state.loading) {
       loadWorkspaces();
     }
-  }, [open, state.loadedOnce, state.loading, loadWorkspaces]);
+  }, [state.loadedOnce, state.loading, loadWorkspaces]);
 
   const orgs = Array.isArray(state.res?.data?.organizations) ? state.res.data.organizations : [];
   const activeOrg = orgs.find((o) => String(o.id) === String(selectedOrgId)) || orgs[0];
@@ -54,7 +54,11 @@ export function WorkspaceSwitcher({ currentSession, onContextSwitched }) {
   const activeRest = restaurants.find((r) => String(r.id) === String(selectedRestId)) || restaurants[0];
   const branches = Array.isArray(activeRest?.branches) ? activeRest.branches : [];
 
+  const activeBranchObj = branches.find(
+    (b) => String(b.id) === String(state.res?.data?.activeBranchId || selectedBranchId)
+  );
   const activeLabel =
+    activeBranchObj?.name ||
     currentSession?.branchName ||
     currentSession?.restaurantName ||
     "Default Workspace";
@@ -75,11 +79,21 @@ export function WorkspaceSwitcher({ currentSession, onContextSwitched }) {
           if (res.data?.token) {
             localStorage.setItem("avsr_jwt_token", res.data.token);
           }
+          // Clear stale branch/table/order drafts from sessionStorage
+          const keysToRemove = [];
+          for (let i = 0; i < sessionStorage.length; i++) {
+            const k = sessionStorage.key(i);
+            if (k && !k.startsWith("vite_")) {
+              keysToRemove.push(k);
+            }
+          }
+          keysToRemove.forEach((k) => sessionStorage.removeItem(k));
           clearTenantBrandingCache();
           window.dispatchEvent(new Event("avsr-auth-changed"));
         } catch {}
         onContextSwitched?.(res.data);
         setOpen(false);
+        window.location.reload();
       }
     } finally {
       setSwitching(false);
@@ -222,6 +236,7 @@ export function WorkspaceSwitcher({ currentSession, onContextSwitched }) {
                 <select
                   value={selectedBranchId}
                   onChange={(e) => setSelectedBranchId(e.target.value)}
+                  disabled={branches.length <= 1}
                   style={{ width: "100%", marginTop: 4, padding: 6, borderRadius: 6 }}
                 >
                   {branches.map((b) => (
@@ -230,13 +245,19 @@ export function WorkspaceSwitcher({ currentSession, onContextSwitched }) {
                 </select>
               </label>
 
+              {branches.length <= 1 && (
+                <div style={{ fontSize: 11.5, color: "var(--text-muted, #94a3b8)" }}>
+                  Only 1 branch is assigned. Contact Super Admin to request additional branches.
+                </div>
+              )}
+
               {switchResult && !switchResult.success && (
                 <div style={{ fontSize: 12, color: "#fca5a5" }}>{switchResult.error}</div>
               )}
 
               <button
                 type="button"
-                disabled={switching || !selectedBranchId}
+                disabled={switching || !selectedBranchId || branches.length <= 1 || String(selectedBranchId) === String(state.res?.data?.activeBranchId)}
                 onClick={handleSwitch}
                 style={{
                   padding: "8px 12px",
