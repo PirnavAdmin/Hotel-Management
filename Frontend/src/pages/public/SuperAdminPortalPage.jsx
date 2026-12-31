@@ -59,6 +59,91 @@ function resolveSectionFromPath(pathname) {
   return NAV_ITEMS.some((n) => n.id === seg) ? seg : "dashboard";
 }
 
+function FlowingWavesCanvas() {
+  const canvasRef = React.useRef(null);
+
+  React.useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    let animId = 0;
+    let t = 0;
+
+    const resize = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = window.innerWidth * dpr;
+      canvas.height = window.innerHeight * dpr;
+      canvas.style.width = `${window.innerWidth}px`;
+      canvas.style.height = `${window.innerHeight}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+    window.addEventListener("resize", resize);
+
+    const waves = [
+      { amp: 28, freq: 0.0045, speed: 0.018, yRatio: 0.38, color: "rgba(56, 189, 248, 0.22)", nodes: true },
+      { amp: 36, freq: 0.0034, speed: -0.014, yRatio: 0.54, color: "rgba(99, 102, 241, 0.20)", nodes: true },
+      { amp: 22, freq: 0.0058, speed: 0.022, yRatio: 0.70, color: "rgba(14, 165, 233, 0.16)", nodes: false },
+    ];
+
+    const draw = () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      ctx.clearRect(0, 0, w, h);
+
+      waves.forEach((wave, wi) => {
+        ctx.beginPath();
+        const baseY = h * wave.yRatio;
+        for (let x = 0; x <= w; x += 6) {
+          const y = baseY + Math.sin(x * wave.freq + t * wave.speed + wi * 1.4) * wave.amp;
+          if (x === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = wave.color;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        if (wave.nodes) {
+          for (let x = 80; x < w; x += 180) {
+            const y = baseY + Math.sin(x * wave.freq + t * wave.speed + wi * 1.4) * wave.amp;
+            ctx.beginPath();
+            ctx.arc(x, y, 3, 0, Math.PI * 2);
+            ctx.fillStyle = "rgba(125, 211, 252, 0.55)";
+            ctx.shadowColor = "rgba(56, 189, 248, 0.8)";
+            ctx.shadowBlur = 10;
+            ctx.fill();
+            ctx.shadowBlur = 0;
+          }
+        }
+      });
+
+      t += 1;
+      animId = requestAnimationFrame(draw);
+    };
+
+    animId = requestAnimationFrame(draw);
+    return () => {
+      cancelAnimationFrame(animId);
+      window.removeEventListener("resize", resize);
+    };
+  }, []);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      aria-hidden="true"
+      style={{
+        position: "fixed",
+        inset: 0,
+        pointerEvents: "none",
+        zIndex: 0,
+      }}
+    />
+  );
+}
+
 export default function SuperAdminPortalPage({ session, onLogout, onLoginSuccess }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -270,8 +355,10 @@ export default function SuperAdminPortalPage({ session, onLogout, onLoginSuccess
       <div
         className="sa-shell sa-login-shell"
         data-sa-theme={superAdminTheme}
+        style={{ position: "relative", overflowX: "hidden" }}
       >
-        <div className="sa-login-layout">
+        <FlowingWavesCanvas />
+        <div className="sa-login-layout" style={{ position: "relative", zIndex: 1 }}>
           <aside className="sa-login-illustration" aria-hidden="true">
             <div className="sa-login-orbit sa-login-orbit-primary" />
             <div className="sa-login-orbit sa-login-orbit-secondary" />
@@ -292,7 +379,16 @@ export default function SuperAdminPortalPage({ session, onLogout, onLoginSuccess
               </div>
             </div>
           </aside>
-          <section className="sa-card sa-login-card">
+          <section
+            className="sa-card sa-login-card"
+            style={{
+              backdropFilter: "blur(18px)",
+              WebkitBackdropFilter: "blur(18px)",
+              background: "rgba(15, 23, 42, 0.72)",
+              border: "1px solid rgba(148, 163, 184, 0.24)",
+              boxShadow: "0 24px 60px rgba(2, 6, 23, 0.55)",
+            }}
+          >
           <div className="sa-login-console-brand">
             <PirnavBrandMark compact badgeClassName="sa-brand-badge" />
             <span className="sa-login-console-badge">
