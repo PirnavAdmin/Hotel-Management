@@ -16,9 +16,11 @@ public class DeliveryController : ControllerBase
 {
     private readonly SpService _spService;
     private readonly IRealtimeSyncService _realtimeSync;
+    private readonly AppDbContext _context;
 
-    public DeliveryController(SpService spService, IRealtimeSyncService realtimeSync)
+    public DeliveryController(AppDbContext context, SpService spService, IRealtimeSyncService realtimeSync)
     {
+        _context = context;
         _spService = spService;
         _realtimeSync = realtimeSync;
     }
@@ -51,10 +53,17 @@ public class DeliveryController : ControllerBase
         long resolvedOrderId = request.OrderId;
         if (resolvedOrderId <= 0)
         {
+            var dailyOrder = await DailyOrderNumberAllocator.AllocateAsync(_context, 1);
             var ordNum = $"ORD-DEL-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}";
             resolvedOrderId = await _spService.ExecuteSqlScalarAsync<long>(
-                "INSERT INTO restaurant_orders (order_number, outlet_id, order_type, guests_count, order_status, is_active, is_deleted, created_at) VALUES (@num, 1, 'Delivery', 1, 'Active', 1, 0, UTC_TIMESTAMP()); SELECT LAST_INSERT_ID();",
-                new Dictionary<string, object?> { { "num", ordNum } });
+                "INSERT INTO restaurant_orders (order_number, outlet_id, order_type, guests_count, order_status, is_active, is_deleted, created_at, daily_order_number, daily_order_date, daily_order_scope_id) VALUES (@num, 1, 'Delivery', 1, 'Active', 1, 0, UTC_TIMESTAMP(), @dailyNumber, @dailyDate, @dailyScope); SELECT LAST_INSERT_ID();",
+                new Dictionary<string, object?>
+                {
+                    { "num", ordNum },
+                    { "dailyNumber", dailyOrder.Number },
+                    { "dailyDate", dailyOrder.Date },
+                    { "dailyScope", 1L }
+                });
         }
 
         var parameters = new Dictionary<string, object?>

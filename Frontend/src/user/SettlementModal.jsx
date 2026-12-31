@@ -255,9 +255,13 @@ export function SettlementModal({ table, menuItems = [], onClose, onConfirmPayme
         } else if (typeof result === "string") {
           setProcessingError(result);
           setIsProcessing(false);
-        } else if (result === true && !paymentAnnouncementRef.current) {
+        } else if ((result === true || result?.success === true) && !paymentAnnouncementRef.current) {
           paymentAnnouncementRef.current = true;
-          announcePaymentReceived();
+          announcePaymentReceived(
+            result?.dailyOrderNumber ??
+            table?.dailyOrderNumber ??
+            table?.DailyOrderNumber,
+          );
         }
       } catch (error) {
         console.error("Payment confirmation failed", error);

@@ -146,6 +146,8 @@ public class KitchenController : ControllerBase
 
                     OrderNumber = order.OrderNumber,
 
+                    DailyOrderNumber = order.DailyOrderNumber,
+
                     OrderType = order.OrderType,
 
                     TableId = order.TableId ?? 0,

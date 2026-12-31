@@ -118,6 +118,10 @@ public class OrderDto
 
     public long OrderId => Id;
 
+    public int DailyOrderNumber { get; set; }
+
+    public DateTime DailyOrderDate { get; set; }
+
     public string OrderType { get; set; } = "DineIn";
 
     public long TableId { get; set; }

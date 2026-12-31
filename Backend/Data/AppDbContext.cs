@@ -38,6 +38,7 @@ public class AppDbContext : DbContext
     public DbSet<Staff> Staff { get; set; }
 
     public DbSet<Order> Orders { get; set; }
+    public DbSet<DailyOrderSequence> DailyOrderSequences { get; set; }
 
     public DbSet<OrderItem> OrderItems { get; set; }
 
@@ -450,6 +451,9 @@ public class AppDbContext : DbContext
             entity.HasKey(o => o.Id);
             entity.Property(o => o.Id).HasColumnName("order_id").ValueGeneratedOnAdd();
             entity.Property(o => o.OrderNumber).HasColumnName("order_number").HasMaxLength(30).IsRequired();
+            entity.Property(o => o.DailyOrderNumber).HasColumnName("daily_order_number").IsRequired();
+            entity.Property(o => o.DailyOrderDate).HasColumnName("daily_order_date").HasColumnType("date").IsRequired();
+            entity.Property(o => o.DailyOrderScopeId).HasColumnName("daily_order_scope_id").IsRequired();
             entity.Property(o => o.OutletId).HasColumnName("outlet_id").IsRequired();
             entity.Property(o => o.OrderType).HasColumnName("order_type").HasMaxLength(30).IsRequired();
             entity.Property(o => o.TableId).HasColumnName("dining_table_id");
@@ -481,6 +485,18 @@ public class AppDbContext : DbContext
             entity.Property(o => o.BranchId).HasColumnName("branch_id");
             entity.HasIndex(o => new { o.BranchId, o.IdempotencyKey })
                   .HasDatabaseName("ix_restaurant_orders_branch_idempotency");
+            entity.HasIndex(o => new { o.DailyOrderScopeId, o.DailyOrderDate, o.DailyOrderNumber })
+                  .IsUnique()
+                  .HasDatabaseName("ux_restaurant_orders_daily_number");
+        });
+
+        modelBuilder.Entity<DailyOrderSequence>(entity =>
+        {
+            entity.ToTable("daily_order_sequences");
+            entity.HasKey(sequence => new { sequence.ScopeId, sequence.BusinessDate });
+            entity.Property(sequence => sequence.ScopeId).HasColumnName("scope_id");
+            entity.Property(sequence => sequence.BusinessDate).HasColumnName("business_date").HasColumnType("date");
+            entity.Property(sequence => sequence.LastNumber).HasColumnName("last_number").IsRequired();
         });
 
         modelBuilder.Entity<Branch>(entity =>

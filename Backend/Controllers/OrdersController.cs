@@ -353,9 +353,15 @@ public class OrdersController : ControllerBase
 
         if (isTakeaway)
         {
+            var dailyOrderScopeId = request.BranchId.GetValueOrDefault(1);
+            if (dailyOrderScopeId <= 0) dailyOrderScopeId = 1;
+            var dailyOrder = await DailyOrderNumberAllocator.AllocateAsync(_context, dailyOrderScopeId);
             var takeawayOrder = new Order
             {
                 OrderNumber = await GenerateOrderNumber(),
+                DailyOrderNumber = dailyOrder.Number,
+                DailyOrderDate = dailyOrder.Date,
+                DailyOrderScopeId = dailyOrderScopeId,
                 OutletId = 1,
                 OrderType = "Takeaway",
                 TableId = null,
@@ -611,9 +617,14 @@ public class OrdersController : ControllerBase
 
         if (isNewOrder)
         {
+            var dailyOrderScopeId = section.OutletId;
+            var dailyOrder = await DailyOrderNumberAllocator.AllocateAsync(_context, dailyOrderScopeId);
             order = new Order
             {
                 OrderNumber = await GenerateOrderNumber(),
+                DailyOrderNumber = dailyOrder.Number,
+                DailyOrderDate = dailyOrder.Date,
+                DailyOrderScopeId = dailyOrderScopeId,
 
                 OutletId = section.OutletId,
 
@@ -2040,9 +2051,13 @@ public class OrdersController : ControllerBase
         decimal roundingAdjustment = finalPayable - unroundedTotal;
 
         // 7. Persist Order Entity with SelfService order type and full financial snapshot
+        var dailyOrder = await DailyOrderNumberAllocator.AllocateAsync(_context, branch.BranchId);
         var order = new Order
         {
             OrderNumber = await GenerateOrderNumber(),
+            DailyOrderNumber = dailyOrder.Number,
+            DailyOrderDate = dailyOrder.Date,
+            DailyOrderScopeId = branch.BranchId,
             OutletId = branch.BranchId,
             BranchId = branch.BranchId,
             OrderType = "SelfService",
@@ -2119,6 +2134,7 @@ public class OrdersController : ControllerBase
         {
             OrderId = order.Id,
             OrderNumber = order.OrderNumber,
+            DailyOrderNumber = order.DailyOrderNumber,
             BranchId = branch.BranchId,
             OrderType = order.OrderType,
             Status = order.Status,
@@ -2167,6 +2183,7 @@ public class OrdersController : ControllerBase
         {
             OrderId = order.Id,
             OrderNumber = order.OrderNumber,
+            DailyOrderNumber = order.DailyOrderNumber,
             BranchId = branch.BranchId,
             OrderType = order.OrderType,
             Status = order.Status,
@@ -2276,6 +2293,7 @@ public class OrdersController : ControllerBase
         {
             OrderId = order.Id,
             OrderNumber = order.OrderNumber,
+            DailyOrderNumber = order.DailyOrderNumber,
             BranchId = order.BranchId ?? order.OutletId,
             OrderType = order.OrderType,
             Status = order.Status,
@@ -3626,6 +3644,10 @@ public class OrdersController : ControllerBase
         {
             Id =
                 order.Id,
+
+            DailyOrderNumber = order.DailyOrderNumber,
+
+            DailyOrderDate = order.DailyOrderDate,
 
             OrderType = order.OrderType,
 

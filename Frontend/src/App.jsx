@@ -29,7 +29,7 @@ import { Header } from "./common/Header";
 import { LoginPage } from "./common/LoginPage";
 import { ErrorBoundary } from "./common/ErrorBoundary";
 import {
-  announceCookingCompleted,
+  announcePosVoiceEvent,
   publishPosVoiceAnnouncement,
   subscribeToPosVoiceAnnouncements,
 } from "./utils/audio";
@@ -228,6 +228,8 @@ const mergeActiveDiningOrders = (tables, orders) => {
       items,
       activeOrderId: order.id ?? order.Id,
       backendOrderId: order.id ?? order.Id,
+      orderNumber: order.orderNumber || order.OrderNumber || table.orderNumber || table.activeOrderNumber || "",
+      dailyOrderNumber: order.dailyOrderNumber ?? order.DailyOrderNumber ?? table.dailyOrderNumber ?? null,
       orderTime: createdAt,
       orderTimestamp: getUtcTimestampMilliseconds(createdAt) || null,
       subtotal: Number(order.subtotal ?? order.Subtotal) || 0,
@@ -1040,17 +1042,8 @@ export function App() {
 
   // Navigation & Table Selection ('tables' | 'order' | 'kot')
   const [activeView, setActiveView] = useState("tables");
-  const announcedCookingVoiceEventsRef = useRef(new Set());
+  const announcedVoiceEventsRef = useRef(new Set());
 
-  useEffect(() => {
-    if (activeView === "kot") return undefined;
-    return subscribeToPosVoiceAnnouncements((event) => {
-      if (event.announcement !== "cooking_completed") return;
-      if (announcedCookingVoiceEventsRef.current.has(event.eventId)) return;
-      announcedCookingVoiceEventsRef.current.add(event.eventId);
-      announceCookingCompleted();
-    });
-  }, [activeView]);
   const [isMyAttendanceOpen, setIsMyAttendanceOpen] = useState(false);
   const [activeKotStation, setActiveKotStation] = useState("kitchen");
   const currentSession = getSession() || {};
@@ -1117,6 +1110,20 @@ export function App() {
   }, [location.pathname]);
 
   const isKotRoute = location.pathname === "/kot";
+  useEffect(() => {
+    if (isKotRoute) return undefined;
+    return subscribeToPosVoiceAnnouncements((event) => {
+      if (announcedVoiceEventsRef.current.has(event.eventId)) return;
+
+      const started = announcePosVoiceEvent(event);
+      if (!started) return;
+
+      announcedVoiceEventsRef.current.add(event.eventId);
+      if (announcedVoiceEventsRef.current.size > 500) {
+        announcedVoiceEventsRef.current.delete(announcedVoiceEventsRef.current.values().next().value);
+      }
+    });
+  }, [isKotRoute]);
   const isAdminRoute = location.pathname === "/admin";
   const isPosLoginRoute = ["/pos", "/staff"].includes(location.pathname);
   const isPublicLoginRoute = location.pathname === "/login";
@@ -2306,6 +2313,11 @@ export function App() {
               status: incomingStatus === "billed" ? "billed" : "occupied",
               activeOrderId: eventOrderId ?? table.activeOrderId,
               backendOrderId: eventOrderId ?? table.backendOrderId,
+              dailyOrderNumber:
+                payload?.dailyOrderNumber ??
+                payload?.DailyOrderNumber ??
+                table.dailyOrderNumber ??
+                null,
               guests,
               occupiedChairs: guests,
               items: Array.isArray(eventItems)
@@ -3475,6 +3487,12 @@ export function App() {
           }
         }
         if (backendOrderId) {
+          const orderNumber =
+            orderData?.orderNumber ||
+            orderData?.OrderNumber ||
+            tbl?.orderNumber ||
+            tbl?.activeOrderNumber ||
+            "";
           const canonicalTimestamp = canonicalOrderTime
             ? getUtcTimestampMilliseconds(canonicalOrderTime)
             : null;
@@ -3507,6 +3525,12 @@ export function App() {
                 items: mergedItems,
                 activeOrderId: backendOrderId,
                 backendOrderId,
+                orderNumber,
+                dailyOrderNumber:
+                  orderData?.dailyOrderNumber ??
+                  orderData?.DailyOrderNumber ??
+                  tbl?.dailyOrderNumber ??
+                  null,
                 orderTime: canonicalOrderTime || table.orderTime || targetUpdatedTable.orderTime || null,
                 orderTimestamp: canonicalTimestamp || table.orderTimestamp || targetUpdatedTable.orderTimestamp || null,
                 completedAt: null,
@@ -3526,7 +3550,12 @@ export function App() {
             return updatedTables;
           });
           await apiSendOrderKot(backendOrderId);
-          publishPosVoiceAnnouncement("order_received", { orderId: backendOrderId });
+          const dailyOrderNumber =
+            orderData?.dailyOrderNumber ??
+            orderData?.DailyOrderNumber ??
+            tbl?.dailyOrderNumber ??
+            null;
+          publishPosVoiceAnnouncement("order_received", { orderId: backendOrderId, dailyOrderNumber });
         } else {
           throw new Error("The backend did not return an order ID for KOT dispatch.");
         }
@@ -4106,6 +4135,17 @@ export function App() {
       tableId: settlementData.tableId,
       tableName: settlementData.tableName || tableObj?.name || tableObj?.tableName,
       backendOrderId: tableObj?.backendOrderId ?? tableObj?.activeOrderId ?? null,
+      orderNumber:
+        settlementData.orderNumber ||
+        tableObj?.orderNumber ||
+        tableObj?.activeOrderNumber ||
+        takeawayCheckoutTable?.orderNumber ||
+        "",
+      dailyOrderNumber:
+        settlementData.dailyOrderNumber ??
+        tableObj?.dailyOrderNumber ??
+        takeawayCheckoutTable?.dailyOrderNumber ??
+        null,
       billingSessionId: String(
         tableObj?.backendOrderId ?? tableObj?.activeOrderId ??
         `local:${settlementData.tableId}:${tableObj?.orderTimestamp || Date.now()}`,
@@ -4174,6 +4214,14 @@ export function App() {
           );
         }
         backendOrderId = returnedId;
+        enrichedSettlement.dailyOrderNumber =
+          backendOrder?.dailyOrderNumber ??
+          backendOrder?.DailyOrderNumber ??
+          enrichedSettlement.dailyOrderNumber;
+        enrichedSettlement.orderNumber =
+          backendOrder?.orderNumber ||
+          backendOrder?.OrderNumber ||
+          enrichedSettlement.orderNumber;
         const backendInvoiceNo =
           backendOrder?.invoiceNo ??
           backendOrder?.InvoiceNo ??
@@ -4264,6 +4312,14 @@ export function App() {
         let orderData = currentResult.data && Object.prototype.hasOwnProperty.call(currentResult.data, "data")
           ? currentResult.data.data
           : currentResult.data;
+        enrichedSettlement.orderNumber =
+          orderData?.orderNumber ||
+          orderData?.OrderNumber ||
+          enrichedSettlement.orderNumber;
+        enrichedSettlement.dailyOrderNumber =
+          orderData?.dailyOrderNumber ??
+          orderData?.DailyOrderNumber ??
+          enrichedSettlement.dailyOrderNumber;
         let backendOrderId = Number(orderData?.id ?? orderData?.Id) || null;
         if (backendOrderId) {
           const invoiceResult = await apiGetInvoiceByOrder(backendOrderId);
@@ -4351,6 +4407,14 @@ export function App() {
             paymentMethod: enrichedSettlement.paymentMethod,
           });
         const settledOrder = settlementResult?.data?.data ?? settlementResult?.data ?? settlementResult?.order ?? null;
+        enrichedSettlement.orderNumber =
+          settledOrder?.orderNumber ||
+          settledOrder?.OrderNumber ||
+          enrichedSettlement.orderNumber;
+        enrichedSettlement.dailyOrderNumber =
+          settledOrder?.dailyOrderNumber ??
+          settledOrder?.DailyOrderNumber ??
+          enrichedSettlement.dailyOrderNumber;
         const confirmedOrderId = Number(
           settlementResult?.data?.orderId ?? settledOrder?.id ?? settledOrder?.Id ?? backendOrderId,
         );
@@ -4392,6 +4456,14 @@ export function App() {
             throw new Error(invoiceResult?.error || invoiceResult?.data?.message || "The settled order's invoice could not be confirmed.");
           }
           settledInvoice = invoice;
+          enrichedSettlement.orderNumber =
+            invoice.orderNumber ||
+            invoice.OrderNumber ||
+            enrichedSettlement.orderNumber;
+          enrichedSettlement.dailyOrderNumber =
+            invoice.dailyOrderNumber ??
+            invoice.DailyOrderNumber ??
+            enrichedSettlement.dailyOrderNumber;
           enrichedSettlement.invoiceId = invoice.invoiceId ?? invoice.InvoiceId ?? enrichedSettlement.invoiceId;
           enrichedSettlement.invoiceNo = invoice.invoiceNumber ?? invoice.InvoiceNumber ?? enrichedSettlement.invoiceNo;
         } catch (error) {
@@ -4647,7 +4719,7 @@ export function App() {
       date: settledInvoice?.createdAt ?? settledInvoice?.CreatedAt ?? enrichedSettlement.date,
     });
     setIsReceiptOpen(true);
-    return true;
+    return { success: true, dailyOrderNumber: enrichedSettlement.dailyOrderNumber };
   };
 
   const handleUpdateInvoiceDiscount = async (orderId, discountPercent, discountAmount = 0) => {

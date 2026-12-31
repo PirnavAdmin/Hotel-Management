@@ -92,6 +92,7 @@ public class SelfServiceOrderResponseDto
 {
     public long OrderId { get; set; }
     public string OrderNumber { get; set; } = string.Empty;
+    public int DailyOrderNumber { get; set; }
     public long BranchId { get; set; }
     public string OrderType { get; set; } = "SelfService";
     public string Status { get; set; } = "PendingPayment";

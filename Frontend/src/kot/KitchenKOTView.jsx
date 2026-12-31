@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { LiveClock } from "../common/LiveClock";
 import {
   ChefHat,
@@ -46,7 +46,7 @@ import { ThemeToggle } from "../common/ThemeToggle";
 import { SkeletonOrderTicket } from "../common/Skeletons";
 import { subscribeToRealtimeEvents } from "../realtime/realtimeService";
 import {
-  announceOrderReceived,
+  announcePosVoiceEvent,
   publishPosVoiceAnnouncement,
   subscribeToPosVoiceAnnouncements,
 } from "../utils/audio";
@@ -150,41 +150,62 @@ export function KitchenKOTView({
   const [kitchenApiError, setKitchenApiError] = useState("");
   const kitchenFetchInProgress = useRef(false);
   const refreshKitchenTicketsRef = useRef(null);
-  const pendingOrderVoiceEventsRef = useRef([]);
+  const pendingOrderVoiceEventsRef = useRef(new Map());
   const [orderVoiceEventRevision, setOrderVoiceEventRevision] = useState(0);
-  const announcedOrderVoiceEventsRef = useRef(new Set());
+  const queueOrderVoiceEvent = useCallback((source) => {
+    const event = source?.data ?? source?.Data ?? source;
+    const orderId = event?.orderId ?? event?.OrderId ?? event?.id ?? event?.Id;
+    if (orderId == null) return;
+
+    const key = String(orderId);
+    const pendingEvents = pendingOrderVoiceEventsRef.current;
+    const existing = pendingEvents.get(key);
+    pendingEvents.set(key, {
+      orderId,
+      dailyOrderNumber:
+        event?.dailyOrderNumber ??
+        event?.DailyOrderNumber ??
+        existing?.dailyOrderNumber ??
+        null,
+    });
+    if (pendingEvents.size > 200) {
+      pendingEvents.delete(pendingEvents.keys().next().value);
+    }
+    setOrderVoiceEventRevision((revision) => revision + 1);
+    window.dispatchEvent(new CustomEvent("avsr-kot-updated"));
+  }, []);
 
   useEffect(
     () =>
       subscribeToPosVoiceAnnouncements((event) => {
-        if (event.announcement !== "order_received" || event.orderId == null) return;
-        if (pendingOrderVoiceEventsRef.current.some((pending) => pending.eventId === event.eventId)) return;
-        pendingOrderVoiceEventsRef.current = [...pendingOrderVoiceEventsRef.current, event];
-        setOrderVoiceEventRevision((revision) => revision + 1);
-        window.dispatchEvent(new CustomEvent("avsr-kot-updated"));
+        if (event.announcement === "order_received") {
+          queueOrderVoiceEvent(event);
+        } else if (event.announcement === "cooking_completed") {
+          announcePosVoiceEvent(event);
+        }
       }),
-    [],
+    [queueOrderVoiceEvent],
   );
-
   useEffect(() => {
-    if (isBarStation || pendingOrderVoiceEventsRef.current.length === 0) return;
-    const matchedEvents = pendingOrderVoiceEventsRef.current.filter((event) =>
-      persistedKitchenTickets.some((ticket) => {
-        const orderId = ticket.orderId ?? ticket.OrderId ?? ticket.ticketId ?? ticket.TicketId;
-        return String(orderId) === String(event.orderId);
-      }),
-    );
-    if (matchedEvents.length === 0) return;
+    if (isBarStation || pendingOrderVoiceEventsRef.current.size === 0) return;
 
-    matchedEvents.forEach((event) => {
-      if (announcedOrderVoiceEventsRef.current.has(event.eventId)) return;
-      announcedOrderVoiceEventsRef.current.add(event.eventId);
-      announceOrderReceived();
-    });
-    const announcedIds = new Set(matchedEvents.map((event) => event.eventId));
-    pendingOrderVoiceEventsRef.current = pendingOrderVoiceEventsRef.current.filter(
-      (event) => !announcedIds.has(event.eventId),
-    );
+    for (const [key, event] of pendingOrderVoiceEventsRef.current) {
+      const ticket = persistedKitchenTickets.find((item) =>
+        String(item.backendOrderId ?? item.orderId ?? item.OrderId ?? item.ticketId ?? item.TicketId) === key,
+      );
+      const dailyOrderNumber =
+        event.dailyOrderNumber ??
+        ticket?.dailyOrderNumber ??
+        ticket?.DailyOrderNumber;
+      if (!ticket || !Number.isSafeInteger(Number(dailyOrderNumber)) || Number(dailyOrderNumber) < 1) continue;
+
+      const voiceEvent = publishPosVoiceAnnouncement("order_received", {
+        orderId: event.orderId,
+        dailyOrderNumber: Number(dailyOrderNumber),
+      });
+      announcePosVoiceEvent(voiceEvent);
+      pendingOrderVoiceEventsRef.current.delete(key);
+    }
   }, [isBarStation, orderVoiceEventRevision, persistedKitchenTickets]);
 
   useEffect(() => {
@@ -247,8 +268,11 @@ export function KitchenKOTView({
         refreshKitchenTicketsRef.current?.();
       }, 160);
     };
-    const unsubscribe = subscribeToRealtimeEvents(({ name }) => {
+    const unsubscribe = subscribeToRealtimeEvents(({ name, payload }) => {
       if (syncEventNames.has(name)) scheduleRefresh();
+      if (["ReceiveNewKOT", "KotOrderCreated", "kot:created"].includes(name)) {
+        queueOrderVoiceEvent(payload);
+      }
     });
     window.addEventListener("avsr:realtime-reconnected", scheduleRefresh);
     window.addEventListener("avsr-kot-updated", scheduleRefresh);
@@ -262,7 +286,7 @@ export function KitchenKOTView({
       window.removeEventListener("avsr-tables-updated", scheduleRefresh);
       refreshKitchenTicketsRef.current = null;
     };
-  }, []);
+  }, [queueOrderVoiceEvent]);
 
   useEffect(() => {
     if (!isTableFilterOpen) return;
@@ -765,6 +789,7 @@ export function KitchenKOTView({
         backendTableId: 0,
         backendOrderId: orderId,
         orderNumber,
+        dailyOrderNumber: order.dailyOrderNumber ?? order.DailyOrderNumber ?? null,
         orderType: "SelfService",
         kotBatch: 1,
         name: `Self Service #${orderNumber}`,
@@ -838,6 +863,12 @@ export function KitchenKOTView({
       backendTableId: isTakeaway || isSelfService ? 0 : backendTableId,
       backendOrderId: orderId,
       orderNumber: resolvedOrderNo,
+      dailyOrderNumber:
+        ticket.dailyOrderNumber ??
+        ticket.DailyOrderNumber ??
+        localTable?.dailyOrderNumber ??
+        localTable?.DailyOrderNumber ??
+        null,
       orderType,
       kotBatch: batch,
       ticketStatus: ticket.ticketStatus || ticket.TicketStatus || ticket.status || ticket.Status,
@@ -920,6 +951,7 @@ export function KitchenKOTView({
           customerName: t.customerName || existing?.customerName || "",
           customerPhone: t.customerPhone || existing?.customerPhone || "",
           orderNumber: t.orderNumber || existing?.orderNumber || "",
+          dailyOrderNumber: t.dailyOrderNumber ?? existing?.dailyOrderNumber ?? null,
           isPaid: t.isPaid || existing?.isPaid || true,
         });
       }
@@ -1273,6 +1305,12 @@ export function KitchenKOTView({
     const isTakeaway = String(currentTable.orderType).toLowerCase() === "takeaway" || String(ticketKey).startsWith("takeaway-");
     const isSelfService = String(currentTable.orderType).toLowerCase() === "selfservice" || String(ticketKey).startsWith("selfservice-");
     const targetItem = itemId && currentTable.items.find((item) => String(item.id) === String(itemId) || String(item.menuItemId) === String(itemId));
+    const shouldAnnounceCookingCompleted =
+      willAllBeReady &&
+      (currentTable.items || []).some((item) => !isItemCompleted(item)) &&
+      !isBarStation &&
+      !isTakeaway &&
+      !isSelfService;
 
     if (willAllBeReady && durationStr) {
       setCompletedTimers((prev) => ({
@@ -1358,6 +1396,14 @@ export function KitchenKOTView({
       onUpdateItemKotStatus?.(localTableId, "ready", targetItem?.menuItemId ?? targetItem?.id ?? itemId);
     }
 
+    if (shouldAnnounceCookingCompleted) {
+      publishPosVoiceAnnouncement("cooking_completed", {
+        orderId: currentTable.backendOrderId,
+        dailyOrderNumber: currentTable.dailyOrderNumber,
+        kotBatch: currentTable.kotBatch,
+      });
+    }
+
     // 3. Asynchronously sync backend if available & surface Self-Service Ready notification
     if (currentTable.backendOrderId && Number.isFinite(Number(currentTable.backendOrderId))) {
       try {
@@ -1371,20 +1417,6 @@ export function KitchenKOTView({
           } else {
             apiRes = await apiCompleteKitchenTicket(currentTable.backendOrderId, currentTable.kotBatch);
           }
-        }
-        if (
-          !itemId &&
-          willAllBeReady &&
-          !isBarStation &&
-          !isTakeaway &&
-          !isSelfService &&
-          apiRes?.success &&
-          apiRes?.data?.success !== false
-        ) {
-          publishPosVoiceAnnouncement("cooking_completed", {
-            orderId: currentTable.backendOrderId,
-            kotBatch: currentTable.kotBatch,
-          });
         }
         const notif = apiRes?.data?.notification;
         if (isSelfService && willAllBeReady) {

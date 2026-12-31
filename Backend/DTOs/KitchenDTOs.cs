@@ -13,6 +13,8 @@ public class KotTicketDto
 
     public string? OrderNumber { get; set; }
 
+    public int DailyOrderNumber { get; set; }
+
     public string OrderType { get; set; } = "DineIn";
 
     public long TableId { get; set; }

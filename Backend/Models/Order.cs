@@ -14,6 +14,12 @@ public class Order
     [MaxLength(30)]
     public string OrderNumber { get; set; } = string.Empty;
 
+    public int DailyOrderNumber { get; set; }
+
+    public DateTime DailyOrderDate { get; set; }
+
+    public long DailyOrderScopeId { get; set; }
+
     // restaurant_orders.outlet_id
     public long OutletId { get; set; }
 
