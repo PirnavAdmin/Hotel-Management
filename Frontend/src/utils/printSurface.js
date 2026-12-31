@@ -8,6 +8,14 @@ export async function printSurface(elementId, options = {}) {
   }
 
   const isThermal = options.format === "thermal";
+  const is58mm = isThermal && String(options.paperWidth || "80mm").trim() === "58mm";
+  const thermalPageSize = is58mm ? "58mm auto" : "80mm auto";
+  const thermalPageMargin = is58mm ? "3mm" : "4mm";
+  const thermalContentWidth = is58mm ? "52mm" : "72mm";
+  const thermalFontFamily =
+    options.thermalFont === "monospace"
+      ? "'Courier New', Courier, monospace"
+      : "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
   const docTitle = options.title || "Print Document";
 
   try {
@@ -74,8 +82,8 @@ export async function printSurface(elementId, options = {}) {
     }
 
     @page {
-      size: ${isThermal ? "80mm auto" : "A4 portrait"};
-      margin: ${isThermal ? "0mm" : "8mm"};
+      size: ${isThermal ? thermalPageSize : "A4 portrait"};
+      margin: ${isThermal ? thermalPageMargin : "8mm"};
     }
 
     html, body {
@@ -87,39 +95,49 @@ export async function printSurface(elementId, options = {}) {
       height: auto !important;
       min-height: 0 !important;
       overflow: visible !important;
-      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif !important;
+      font-family: ${isThermal ? thermalFontFamily : "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"} !important;
       -webkit-print-color-adjust: exact !important;
       print-color-adjust: exact !important;
     }
 
     /* Force the target print surface to be fully visible and rendered */
     #printable-receipt,
-    #printable-report {
+    #printable-report,
+    #printable-day-sales-receipt {
       display: block !important;
       visibility: visible !important;
       opacity: 1 !important;
       position: relative !important;
       margin: 0 auto !important;
-      padding: ${isThermal ? "2mm 3mm" : "0"} !important;
-      width: ${isThermal ? "76mm" : "194mm"} !important;
-      max-width: ${isThermal ? "76mm" : "194mm"} !important;
+      padding: ${isThermal ? "1.5mm 2mm" : "0"} !important;
+      width: ${isThermal ? thermalContentWidth : "194mm"} !important;
+      max-width: ${isThermal ? thermalContentWidth : "194mm"} !important;
       background: #ffffff !important;
       color: #000000 !important;
       border: none !important;
       box-shadow: none !important;
       overflow: visible !important;
+      font-family: ${isThermal ? thermalFontFamily : "inherit"} !important;
     }
 
     #printable-receipt *,
-    #printable-report * {
+    #printable-report *,
+    #printable-day-sales-receipt * {
       visibility: visible !important;
       opacity: 1 !important;
       -webkit-print-color-adjust: exact !important;
       print-color-adjust: exact !important;
     }
 
+    #printable-day-sales-receipt * {
+      color: #000000 !important;
+      border-color: #000000 !important;
+    }
+
     .no-print,
-    .no-print * {
+    .no-print *,
+    .thermal-no-print,
+    .thermal-no-print * {
       display: none !important;
       visibility: hidden !important;
       height: 0 !important;

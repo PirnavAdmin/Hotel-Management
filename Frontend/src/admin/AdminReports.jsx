@@ -49,11 +49,14 @@ import { printSurface } from "../utils/printSurface";
 import { apiGetInventory } from "../api/inventoryApi";
 import { requestLiveInvoiceRecords } from "../utils/liveInvoiceData";
 import { sanitizeDishName } from "../utils/sanitizeDishName";
+import { getSession } from "../utils/auth";
+import { formatDateIST, formatTimeIST } from "../utils/dateTime";
 import {
   dedupeOrders,
   sortOrdersBySettlementTime,
   normalizePaymentMethod,
   parseOrderToYMD,
+  isSettledSaleRecord,
 } from '../utils/orderDedupe';
 import { deduplicateAndNormalizeInventory } from './AdminInventory';
 
@@ -108,12 +111,16 @@ const getInventoryPurchaseCost = (purchase) => {
   return (Number(purchase.quantity) || 0) * (Number(purchase.unitCost) || 0);
 };
 
-async function requestLiveReportData({ refresh = false } = {}) {
+async function requestLiveReportData({
+  refresh = false,
+  fallbackOrders = [],
+  fallbackInventory = [],
+} = {}) {
   if (!refresh) {
     return {
-      records: Array.isArray(pastOrders) ? pastOrders : [],
+      records: Array.isArray(fallbackOrders) ? fallbackOrders : [],
       invoiceError: "",
-      inventory: normalizeInventoryList(Array.isArray(inventory) ? inventory : []),
+      inventory: normalizeInventoryList(Array.isArray(fallbackInventory) ? fallbackInventory : []),
     };
   }
 
@@ -146,12 +153,28 @@ export function AdminReports({
   pastOrders = [],
   menuItems = [],
   restaurantSettings = {},
+  activeBranchId = null,
   inventory = [],
   staffList = [],
   salaryPayments = [],
   inventoryPurchases = [],
   initialTab = "sales",
 }) {
+  const activeSession = getSession() || {};
+  const resolvedBranchId = Number(
+    activeBranchId ??
+      restaurantSettings?.branchId ??
+      activeSession?.branchId ??
+      activeSession?.branch_id ??
+      0,
+  ) || 0;
+  const branchRestaurantName = restaurantSettings?.restaurantName?.trim() || "Restaurant";
+  const branchContactLine = [
+    restaurantSettings?.address,
+    restaurantSettings?.phone,
+    restaurantSettings?.email,
+  ].filter(Boolean).join(" • ");
+  const branchGstin = String(restaurantSettings?.gstin || restaurantSettings?.gstNumber || "").trim();
   const isBarMode = mode === "bar";
   const now = new Date();
   const currentYear = now.getFullYear();
@@ -250,6 +273,8 @@ export function AdminReports({
   const [isCornerDateOpen, setIsCornerDateOpen] = useState(false);
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
   const [selectedDayDetail, setSelectedDayDetail] = useState(null);
+  const [thermalPaperWidth, setThermalPaperWidth] = useState("80mm");
+  const [dayDetailKeywords, setDayDetailKeywords] = useState("");
   const cornerDateRef = useRef(null);
   const exportMenuRef = useRef(null);
 
@@ -393,10 +418,16 @@ export function AdminReports({
     const sourceList = (Array.isArray(invoicesData) && invoicesData.length > 0)
       ? invoicesData
       : ((Array.isArray(pastOrders) && pastOrders.length > 0) ? pastOrders : localOrdersFallback);
-    const sorted = sortOrdersBySettlementTime(dedupeOrders(sourceList));
+    const branchFiltered = resolvedBranchId > 0
+      ? sourceList.filter((rec) => {
+          const recBranch = Number(rec?.branchId ?? rec?.BranchId ?? rec?.branch_id ?? 0) || 0;
+          return recBranch === 0 || recBranch === resolvedBranchId;
+        })
+      : sourceList;
+    const sorted = sortOrdersBySettlementTime(dedupeOrders(branchFiltered));
     if (!isBarMode) return sorted;
     return sorted.filter(isBarOrder);
-  }, [invoicesData, pastOrders, localOrdersFallback, isBarMode]);
+  }, [invoicesData, pastOrders, localOrdersFallback, isBarMode, resolvedBranchId]);
 
   const handleSelectPeriod = (periodId) => {
     setFilterPeriod(periodId);
@@ -573,6 +604,135 @@ export function AdminReports({
   const cashPercent = totalRevenue
     ? Math.max(0, 100 - upiPercent)
     : 0;
+
+  const dayByDayBreakdown = useMemo(() => {
+    const dayMap = new Map();
+    filteredOrders.forEach((order) => {
+      const dateKey = parseOrderToYMD(order) || "Unknown";
+      if (!dayMap.has(dateKey)) {
+        dayMap.set(dateKey, {
+          dateKey,
+          ordersCount: 0,
+          settledCount: 0,
+          grossTotal: 0,
+          taxTotal: 0,
+          discountTotal: 0,
+          serviceChargeTotal: 0,
+          netTotal: 0,
+          cashTotal: 0,
+          upiTotal: 0,
+          cardTotal: 0,
+          otherTotal: 0,
+          orders: [],
+          itemMap: new Map(),
+        });
+      }
+      const entry = dayMap.get(dateKey);
+      const gross = Number(
+        order.grandTotal ?? order.totalAmount ?? order.finalTotal ?? order.amount ?? order.total ?? 0,
+      ) || 0;
+      const tax = Number(order.taxAmount ?? order.tax ?? 0) || 0;
+      const disc = Number(order.discountAmount ?? order.discount ?? 0) || 0;
+      const svc = Number(order.serviceChargeAmount ?? 0) || 0;
+      const cashAmt = getPaymentTotal(order, "cash");
+      const upiAmt = getPaymentTotal(order, "upi");
+      const cardAmt = getPaymentTotal(order, "card");
+      const otherAmt = Math.max(0, roundCurrency(gross - cashAmt - upiAmt - cardAmt));
+      const statusLower = String(order.status || order.backendStatus || "").toLowerCase();
+      const isCancelled = ["cancelled", "canceled", "void", "voided", "refunded"].includes(statusLower);
+      const isSettled = !isCancelled && isSettledSaleRecord(order);
+
+      entry.ordersCount += 1;
+      if (isSettled) entry.settledCount += 1;
+      entry.grossTotal = roundCurrency(entry.grossTotal + Math.max(0, gross));
+      entry.taxTotal = roundCurrency(entry.taxTotal + tax);
+      entry.discountTotal = roundCurrency(entry.discountTotal + disc);
+      entry.serviceChargeTotal = roundCurrency(entry.serviceChargeTotal + svc);
+      entry.netTotal = roundCurrency(Math.max(0, entry.grossTotal - entry.taxTotal));
+      entry.cashTotal = roundCurrency(entry.cashTotal + cashAmt);
+      entry.upiTotal = roundCurrency(entry.upiTotal + upiAmt);
+      entry.cardTotal = roundCurrency(entry.cardTotal + cardAmt);
+      entry.otherTotal = roundCurrency(entry.otherTotal + otherAmt);
+      entry.orders.push(order);
+
+      const items = Array.isArray(order.items) ? order.items : [];
+      items.forEach((it) => {
+        const cleanName = sanitizeDishName(it?.name || it?.dishName || it?.itemName || "Item") || "Item";
+        const qty = Number(it?.quantity ?? it?.qty ?? 1) || 1;
+        const unitPrice = Number(it?.price ?? it?.unitPrice ?? 0) || 0;
+        const lineTotal = roundCurrency(unitPrice * qty);
+        const key = cleanName.toLowerCase();
+        const prev = entry.itemMap.get(key) || { name: cleanName, qty: 0, revenue: 0 };
+        prev.qty += qty;
+        prev.revenue = roundCurrency(prev.revenue + lineTotal);
+        entry.itemMap.set(key, prev);
+      });
+    });
+
+    const days = Array.from(dayMap.values())
+      .map((entry) => ({
+        ...entry,
+        orders: sortOrdersBySettlementTime(entry.orders),
+        itemsSummary: Array.from(entry.itemMap.values()).sort(
+          (a, b) => b.qty - a.qty || b.revenue - a.revenue,
+        ),
+      }))
+      .sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+
+    const totals = days.reduce(
+      (acc, d) => ({
+        ordersCount: acc.ordersCount + d.ordersCount,
+        settledCount: acc.settledCount + d.settledCount,
+        grossTotal: roundCurrency(acc.grossTotal + d.grossTotal),
+        taxTotal: roundCurrency(acc.taxTotal + d.taxTotal),
+        netTotal: roundCurrency(acc.netTotal + d.netTotal),
+        cashTotal: roundCurrency(acc.cashTotal + d.cashTotal),
+        upiTotal: roundCurrency(acc.upiTotal + d.upiTotal),
+        cardTotal: roundCurrency(acc.cardTotal + d.cardTotal),
+        otherTotal: roundCurrency(acc.otherTotal + d.otherTotal),
+      }),
+      {
+        ordersCount: 0,
+        settledCount: 0,
+        grossTotal: 0,
+        taxTotal: 0,
+        netTotal: 0,
+        cashTotal: 0,
+        upiTotal: 0,
+        cardTotal: 0,
+        otherTotal: 0,
+      },
+    );
+
+    return { days, totals };
+  }, [filteredOrders]);
+
+  const activeDayDetail = useMemo(() => {
+    if (!selectedDayDetail) return null;
+    const key = typeof selectedDayDetail === "string" ? selectedDayDetail : selectedDayDetail.dateKey;
+    return dayByDayBreakdown.days.find((d) => d.dateKey === key) || (typeof selectedDayDetail === "object" ? selectedDayDetail : null);
+  }, [selectedDayDetail, dayByDayBreakdown]);
+
+  const activeDayKeywordSummary = useMemo(() => {
+    if (!activeDayDetail) return [];
+    const keywords = String(dayDetailKeywords || "")
+      .split(",")
+      .map((k) => k.trim().toLowerCase())
+      .filter(Boolean);
+    if (keywords.length === 0) return [];
+    const items = Array.isArray(activeDayDetail.itemsSummary) ? activeDayDetail.itemsSummary : [];
+    return keywords.map((kw) => {
+      let qty = 0;
+      let revenue = 0;
+      items.forEach((it) => {
+        if (String(it.name || "").toLowerCase().includes(kw)) {
+          qty += it.qty;
+          revenue += it.revenue;
+        }
+      });
+      return { keyword: kw, qty, revenue: roundCurrency(revenue) };
+    });
+  }, [activeDayDetail, dayDetailKeywords]);
 
   // Top selling dishes across settled orders
   const sortedDishes = useMemo(() => {
@@ -797,11 +957,11 @@ export function AdminReports({
   }, []);
 
   useEffect(() => {
-    applyFetchedData({
-      records: Array.isArray(pastOrders) ? pastOrders : [],
-      invoiceError: "",
-      inventory: normalizeInventoryList(Array.isArray(inventory) ? inventory : []),
-    });
+    setInvoicesData((prev) => (prev.length > 0 ? prev : (Array.isArray(pastOrders) ? pastOrders : [])));
+    const normalizedInv = normalizeInventoryList(Array.isArray(inventory) ? inventory : []);
+    if (normalizedInv.length > 0) {
+      setLiveInventory(normalizedInv);
+    }
   }, [pastOrders, inventory]);
 
   const getFilterPeriodLabel = () => {
@@ -2613,96 +2773,103 @@ export function AdminReports({
                   overflowX: 'auto',
                 }}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
-                  <h3 style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-main)', margin: 0 }}>
-                    Day-by-Day Sales Breakdown
-                  </h3>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
+                  <div>
+                    <h3 style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-main)', margin: 0 }}>
+                      Day-by-Day Sales Breakdown
+                    </h3>
+                    <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)', marginTop: '2px' }}>
+                      {branchRestaurantName}
+                      {resolvedBranchId > 0 ? ` • Branch #${resolvedBranchId}` : ''}
+                      {' • '}
+                      {getFilterPeriodLabel()}
+                    </div>
+                  </div>
                   <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>
-                    {pastOrders.length} total order(s)
+                    {dayByDayBreakdown.days.length} day(s) • {dayByDayBreakdown.totals.ordersCount} order(s) • {dayByDayBreakdown.totals.settledCount} settled
                   </span>
                 </div>
-                {(() => {
-                  const dayMap = new Map();
-                  (pastOrders || []).forEach((o) => {
-                    const rawDate = o.createdAt || o.settledAt || o.date || o.timestamp;
-                    const d = rawDate ? new Date(rawDate) : new Date();
-                    const dateKey = !Number.isNaN(d.getTime()) ? d.toISOString().slice(0, 10) : 'Unknown';
-                    if (!dayMap.has(dateKey)) {
-                      dayMap.set(dateKey, {
-                        dateKey,
-                        ordersCount: 0,
-                        settledCount: 0,
-                        grossTotal: 0,
-                        cashTotal: 0,
-                        upiTotal: 0,
-                        cardTotal: 0,
-                        orders: [],
-                      });
-                    }
-                    const entry = dayMap.get(dateKey);
-                    const amt = Number(o.grandTotal ?? o.total ?? o.amount ?? 0) || 0;
-                    const method = String(o.paymentMethod || o.paymentMode || '').toLowerCase();
-                    const isSettled = String(o.status || '').toLowerCase() !== 'cancelled' && String(o.status || '').toLowerCase() !== 'void';
-                    entry.ordersCount += 1;
-                    if (isSettled) entry.settledCount += 1;
-                    entry.grossTotal += amt;
-                    if (method.includes('cash')) entry.cashTotal += amt;
-                    else if (method.includes('upi')) entry.upiTotal += amt;
-                    else if (method.includes('card')) entry.cardTotal += amt;
-                    entry.orders.push(o);
-                  });
-                  const days = Array.from(dayMap.values()).sort((a, b) => b.dateKey.localeCompare(a.dateKey));
-                  if (days.length === 0) {
-                    return <div style={{ fontSize: '0.8rem', color: 'var(--text-dim)', padding: '0.5rem 0' }}>No sales recorded for the selected period.</div>;
-                  }
-                  return (
-                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
-                      <thead>
-                        <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-dim)', textAlign: 'left' }}>
-                          <th style={{ padding: '0.5rem 0.4rem' }}>Date</th>
-                          <th style={{ padding: '0.5rem 0.4rem' }}>Orders</th>
-                          <th style={{ padding: '0.5rem 0.4rem' }}>Settled</th>
-                          <th style={{ padding: '0.5rem 0.4rem' }}>Cash</th>
-                          <th style={{ padding: '0.5rem 0.4rem' }}>UPI</th>
-                          <th style={{ padding: '0.5rem 0.4rem' }}>Card</th>
-                          <th style={{ padding: '0.5rem 0.4rem' }}>Gross Total</th>
-                          <th style={{ padding: '0.5rem 0.4rem', textAlign: 'right' }}>Action</th>
+                {dayByDayBreakdown.days.length === 0 ? (
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-dim)', padding: '0.5rem 0' }}>
+                    No sales recorded for the selected period and branch.
+                  </div>
+                ) : (
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
+                    <thead>
+                      <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-dim)', textAlign: 'left' }}>
+                        <th style={{ padding: '0.5rem 0.4rem' }}>Date</th>
+                        <th style={{ padding: '0.5rem 0.4rem', textAlign: 'right' }}>Orders</th>
+                        <th style={{ padding: '0.5rem 0.4rem', textAlign: 'right' }}>Settled</th>
+                        <th style={{ padding: '0.5rem 0.4rem', textAlign: 'right' }}>Cash</th>
+                        <th style={{ padding: '0.5rem 0.4rem', textAlign: 'right' }}>UPI</th>
+                        <th style={{ padding: '0.5rem 0.4rem', textAlign: 'right' }}>Card</th>
+                        {dayByDayBreakdown.totals.otherTotal > 0.01 && (
+                          <th style={{ padding: '0.5rem 0.4rem', textAlign: 'right' }}>Other</th>
+                        )}
+                        <th style={{ padding: '0.5rem 0.4rem', textAlign: 'right' }}>Net Total</th>
+                        <th style={{ padding: '0.5rem 0.4rem', textAlign: 'right' }}>Gross Total</th>
+                        <th style={{ padding: '0.5rem 0.4rem', textAlign: 'right' }}>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {dayByDayBreakdown.days.map((day) => (
+                        <tr key={day.dateKey} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                          <td style={{ padding: '0.55rem 0.4rem', fontWeight: 700, color: 'var(--text-main)', whiteSpace: 'nowrap' }}>
+                            {day.dateKey !== 'Unknown' ? formatDateIST(day.dateKey) || day.dateKey : 'Unknown'}
+                          </td>
+                          <td style={{ padding: '0.55rem 0.4rem', textAlign: 'right' }}>{day.ordersCount}</td>
+                          <td style={{ padding: '0.55rem 0.4rem', textAlign: 'right' }}>{day.settledCount}</td>
+                          <td style={{ padding: '0.55rem 0.4rem', textAlign: 'right' }}>{formatCurrency(day.cashTotal)}</td>
+                          <td style={{ padding: '0.55rem 0.4rem', textAlign: 'right' }}>{formatCurrency(day.upiTotal)}</td>
+                          <td style={{ padding: '0.55rem 0.4rem', textAlign: 'right' }}>{formatCurrency(day.cardTotal)}</td>
+                          {dayByDayBreakdown.totals.otherTotal > 0.01 && (
+                            <td style={{ padding: '0.55rem 0.4rem', textAlign: 'right' }}>{formatCurrency(day.otherTotal)}</td>
+                          )}
+                          <td style={{ padding: '0.55rem 0.4rem', textAlign: 'right', color: 'var(--text-muted)' }}>
+                            {formatCurrency(day.netTotal)}
+                          </td>
+                          <td style={{ padding: '0.55rem 0.4rem', textAlign: 'right', fontWeight: 800, color: 'var(--primary)' }}>
+                            {formatCurrency(day.grossTotal)}
+                          </td>
+                          <td style={{ padding: '0.55rem 0.4rem', textAlign: 'right' }}>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedDayDetail(day.dateKey)}
+                              style={{
+                                padding: '4px 10px',
+                                borderRadius: '6px',
+                                border: '1px solid var(--primary)',
+                                background: 'transparent',
+                                color: 'var(--primary)',
+                                fontWeight: 700,
+                                fontSize: '0.72rem',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              Details
+                            </button>
+                          </td>
                         </tr>
-                      </thead>
-                      <tbody>
-                        {days.map((day) => (
-                          <tr key={day.dateKey} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                            <td style={{ padding: '0.55rem 0.4rem', fontWeight: 700, color: 'var(--text-main)' }}>{day.dateKey}</td>
-                            <td style={{ padding: '0.55rem 0.4rem' }}>{day.ordersCount}</td>
-                            <td style={{ padding: '0.55rem 0.4rem' }}>{day.settledCount}</td>
-                            <td style={{ padding: '0.55rem 0.4rem' }}>{formatCurrency(day.cashTotal)}</td>
-                            <td style={{ padding: '0.55rem 0.4rem' }}>{formatCurrency(day.upiTotal)}</td>
-                            <td style={{ padding: '0.55rem 0.4rem' }}>{formatCurrency(day.cardTotal)}</td>
-                            <td style={{ padding: '0.55rem 0.4rem', fontWeight: 800, color: 'var(--primary)' }}>{formatCurrency(day.grossTotal)}</td>
-                            <td style={{ padding: '0.55rem 0.4rem', textAlign: 'right' }}>
-                              <button
-                                type="button"
-                                onClick={() => setSelectedDayDetail(day)}
-                                style={{
-                                  padding: '4px 10px',
-                                  borderRadius: '6px',
-                                  border: '1px solid var(--primary)',
-                                  background: 'transparent',
-                                  color: 'var(--primary)',
-                                  fontWeight: 700,
-                                  fontSize: '0.72rem',
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                Details
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  );
-                })()}
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr style={{ borderTop: '2px solid var(--border-card, var(--border-subtle))', fontWeight: 800, color: 'var(--text-main)' }}>
+                        <td style={{ padding: '0.6rem 0.4rem' }}>Total</td>
+                        <td style={{ padding: '0.6rem 0.4rem', textAlign: 'right' }}>{dayByDayBreakdown.totals.ordersCount}</td>
+                        <td style={{ padding: '0.6rem 0.4rem', textAlign: 'right' }}>{dayByDayBreakdown.totals.settledCount}</td>
+                        <td style={{ padding: '0.6rem 0.4rem', textAlign: 'right' }}>{formatCurrency(dayByDayBreakdown.totals.cashTotal)}</td>
+                        <td style={{ padding: '0.6rem 0.4rem', textAlign: 'right' }}>{formatCurrency(dayByDayBreakdown.totals.upiTotal)}</td>
+                        <td style={{ padding: '0.6rem 0.4rem', textAlign: 'right' }}>{formatCurrency(dayByDayBreakdown.totals.cardTotal)}</td>
+                        {dayByDayBreakdown.totals.otherTotal > 0.01 && (
+                          <td style={{ padding: '0.6rem 0.4rem', textAlign: 'right' }}>{formatCurrency(dayByDayBreakdown.totals.otherTotal)}</td>
+                        )}
+                        <td style={{ padding: '0.6rem 0.4rem', textAlign: 'right' }}>{formatCurrency(dayByDayBreakdown.totals.netTotal)}</td>
+                        <td style={{ padding: '0.6rem 0.4rem', textAlign: 'right', color: 'var(--primary)' }}>{formatCurrency(dayByDayBreakdown.totals.grossTotal)}</td>
+                        <td />
+                      </tr>
+                    </tfoot>
+                  </table>
+                )}
               </div>
 
             </div>
@@ -4600,7 +4767,7 @@ export function AdminReports({
           }}
         >
           <div>
-            <div>System generated via AVSR Management POS Admin Portal.</div>
+            <div>System generated via {branchRestaurantName} Admin Portal.</div>
             <div>Confidential internal management record.</div>
           </div>
           <div style={{ textAlign: "right" }}>
@@ -4612,14 +4779,14 @@ export function AdminReports({
         </div>
       </div>
 
-      {selectedDayDetail && (
+      {activeDayDetail && (
         <div
           className="thermal-day-modal-backdrop"
           onClick={() => setSelectedDayDetail(null)}
           style={{
             position: 'fixed',
             inset: 0,
-            background: 'rgba(2, 6, 23, 0.7)',
+            background: 'rgba(2, 6, 23, 0.72)',
             zIndex: 1200,
             display: 'flex',
             alignItems: 'center',
@@ -4629,25 +4796,35 @@ export function AdminReports({
         >
           <style>{`
             @media print {
-              @page { size: 80mm auto; margin: 4mm; }
+              @page {
+                size: ${thermalPaperWidth === '58mm' ? '58mm' : '80mm'} auto;
+                margin: ${thermalPaperWidth === '58mm' ? '3mm' : '4mm'};
+              }
               body * { visibility: hidden !important; }
-              .thermal-day-receipt, .thermal-day-receipt * { visibility: visible !important; }
-              .thermal-day-receipt {
+              aside, header, nav, .thermal-no-print, .thermal-no-print * { display: none !important; }
+              #printable-day-sales-receipt, #printable-day-sales-receipt * {
+                visibility: visible !important;
+                color: #000 !important;
+                background: #fff !important;
+                border-color: #000 !important;
+              }
+              #printable-day-sales-receipt {
                 position: fixed !important;
                 left: 0 !important;
                 top: 0 !important;
-                width: 72mm !important;
-                max-width: 72mm !important;
+                width: ${thermalPaperWidth === '58mm' ? '52mm' : '72mm'} !important;
+                max-width: ${thermalPaperWidth === '58mm' ? '52mm' : '72mm'} !important;
                 background: #fff !important;
                 color: #000 !important;
-                font-family: monospace !important;
-                font-size: 11px !important;
+                font-family: 'Courier New', Courier, monospace !important;
+                font-size: ${thermalPaperWidth === '58mm' ? '10px' : '11px'} !important;
+                line-height: 1.3 !important;
                 padding: 0 !important;
                 margin: 0 !important;
                 box-shadow: none !important;
                 border: none !important;
+                overflow: visible !important;
               }
-              .thermal-no-print { display: none !important; }
             }
           `}</style>
           <div
@@ -4657,26 +4834,67 @@ export function AdminReports({
               background: 'var(--bg-card, #0f172a)',
               color: 'var(--text-main, #f8fafc)',
               border: '1px solid var(--border-subtle)',
-              borderRadius: '12px',
-              width: 'min(560px, 95vw)',
-              maxHeight: '85vh',
+              borderRadius: '14px',
+              width: 'min(640px, 95vw)',
+              maxHeight: '88vh',
               overflowY: 'auto',
               padding: '1.25rem',
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+            {/* Modal Controls (hidden on print) */}
+            <div
+              className="thermal-no-print"
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '0.6rem',
+                paddingBottom: '0.85rem',
+                marginBottom: '0.85rem',
+                borderBottom: '1px solid var(--border-subtle)',
+              }}
+            >
               <div>
-                <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800 }}>
-                  Day Sales Details — {selectedDayDetail.dateKey}
+                <h3 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 800 }}>
+                  Day Sales Details — {activeDayDetail.dateKey !== 'Unknown' ? (formatDateIST(activeDayDetail.dateKey) || activeDayDetail.dateKey) : 'Unknown'}
                 </h3>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>
-                  {selectedDayDetail.ordersCount} Orders • {selectedDayDetail.settledCount} Settled • Total {formatCurrency(selectedDayDetail.grossTotal)}
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', marginTop: '2px' }}>
+                  {activeDayDetail.ordersCount} Orders • {activeDayDetail.settledCount} Settled • Gross {formatCurrency(activeDayDetail.grossTotal)}
                 </div>
               </div>
-              <div className="thermal-no-print" style={{ display: 'flex', gap: '0.5rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.45rem' }}>
+                <div style={{ display: 'inline-flex', borderRadius: '8px', border: '1px solid var(--border-subtle)', overflow: 'hidden' }}>
+                  {['80mm', '58mm'].map((w) => (
+                    <button
+                      key={w}
+                      type="button"
+                      onClick={() => setThermalPaperWidth(w)}
+                      style={{
+                        padding: '5px 9px',
+                        border: 'none',
+                        background: thermalPaperWidth === w ? 'var(--primary)' : 'transparent',
+                        color: thermalPaperWidth === w ? 'var(--primary-foreground, #fff)' : 'var(--text-dim)',
+                        fontSize: '0.7rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {w}
+                    </button>
+                  ))}
+                </div>
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={() =>
+                    printSurface('printable-day-sales-receipt', {
+                      format: 'thermal',
+                      paperWidth: thermalPaperWidth,
+                      thermalFont: 'monospace',
+                      title: `Day Sales Report - ${activeDayDetail.dateKey}`,
+                      emptyMessage: 'There is no day sales data to print.',
+                    })
+                  }
                   style={{
                     padding: '6px 12px',
                     borderRadius: '8px',
@@ -4684,11 +4902,15 @@ export function AdminReports({
                     background: 'var(--primary)',
                     color: 'var(--primary-foreground, #fff)',
                     fontWeight: 700,
-                    fontSize: '0.75rem',
+                    fontSize: '0.74rem',
                     cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
                   }}
                 >
-                  Thermal Print (80mm)
+                  <Printer size={13} />
+                  <span>Thermal Print ({thermalPaperWidth})</span>
                 </button>
                 <button
                   type="button"
@@ -4700,7 +4922,7 @@ export function AdminReports({
                     background: 'transparent',
                     color: 'var(--text-main)',
                     fontWeight: 700,
-                    fontSize: '0.75rem',
+                    fontSize: '0.74rem',
                     cursor: 'pointer',
                   }}
                 >
@@ -4709,41 +4931,182 @@ export function AdminReports({
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.5rem', marginBottom: '0.85rem', fontSize: '0.75rem' }}>
-              <div style={{ padding: '0.5rem', borderRadius: '8px', background: 'var(--bg-tertiary)' }}>
-                Cash: <strong>{formatCurrency(selectedDayDetail.cashTotal)}</strong>
-              </div>
-              <div style={{ padding: '0.5rem', borderRadius: '8px', background: 'var(--bg-tertiary)' }}>
-                UPI: <strong>{formatCurrency(selectedDayDetail.upiTotal)}</strong>
-              </div>
-              <div style={{ padding: '0.5rem', borderRadius: '8px', background: 'var(--bg-tertiary)' }}>
-                Card: <strong>{formatCurrency(selectedDayDetail.cardTotal)}</strong>
-              </div>
+            {/* Optional Keyword Roll-up Filter (hidden on print) */}
+            <div className="thermal-no-print" style={{ marginBottom: '0.85rem' }}>
+              <label style={{ display: 'block', fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-dim)', marginBottom: '4px' }}>
+                Optional Keyword Roll-up (comma-separated, e.g. biryani, pizza, tea)
+              </label>
+              <input
+                type="text"
+                value={dayDetailKeywords}
+                onChange={(e) => setDayDetailKeywords(e.target.value)}
+                placeholder="Enter keywords to roll up item counts..."
+                style={{
+                  width: '100%',
+                  padding: '6px 10px',
+                  borderRadius: '8px',
+                  border: '1px solid var(--border-subtle)',
+                  background: 'var(--bg-tertiary)',
+                  color: 'var(--text-main)',
+                  fontSize: '0.76rem',
+                }}
+              />
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
-              {selectedDayDetail.orders.map((ord, idx) => {
-                const items = Array.isArray(ord.items) ? ord.items : [];
-                const ordTotal = Number(ord.grandTotal ?? ord.total ?? ord.amount ?? 0) || 0;
-                return (
-                  <div key={ord.id || ord.orderNumber || idx} style={{ borderTop: '1px dashed var(--border-subtle)', paddingTop: '0.5rem', fontSize: '0.78rem' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700 }}>
-                      <span>#{ord.invoiceNumber || ord.orderNumber || ord.id || idx + 1} ({ord.paymentMethod || ord.paymentMode || 'Cash'})</span>
-                      <span>{formatCurrency(ordTotal)}</span>
-                    </div>
-                    {items.length > 0 && (
-                      <div style={{ marginTop: '0.25rem', paddingLeft: '0.5rem', color: 'var(--text-dim)', fontSize: '0.72rem' }}>
-                        {items.map((it, iIdx) => (
-                          <div key={iIdx} style={{ display: 'flex', justifyContent: 'space-between' }}>
-                            <span>{it.quantity ?? it.qty ?? 1}x {it.name || it.itemName}</span>
-                            <span>{formatCurrency((Number(it.price ?? it.unitPrice ?? 0) || 0) * (Number(it.quantity ?? it.qty ?? 1) || 1))}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
+            {/* Printable Compact Monospace Thermal Receipt Surface */}
+            <div
+              id="printable-day-sales-receipt"
+              style={{
+                fontFamily: "'Courier New', Courier, monospace",
+                fontSize: thermalPaperWidth === '58mm' ? '10.5px' : '11.5px',
+                lineHeight: 1.38,
+              }}
+            >
+              {/* Branch restaurant_settings Header (no AVSR fallback) */}
+              <div style={{ textAlign: 'center', borderBottom: '1px dashed var(--border-subtle)', paddingBottom: '0.5rem', marginBottom: '0.5rem' }}>
+                <div style={{ fontWeight: 800, fontSize: '1.08em', letterSpacing: '0.02em' }}>
+                  {branchRestaurantName}
+                </div>
+                {branchContactLine && (
+                  <div style={{ fontSize: '0.86em', opacity: 0.85, marginTop: '2px' }}>
+                    {branchContactLine}
                   </div>
-                );
-              })}
+                )}
+                {branchGstin && (
+                  <div style={{ fontSize: '0.86em', opacity: 0.85 }}>
+                    GSTIN: {branchGstin}
+                  </div>
+                )}
+                <div style={{ fontWeight: 800, marginTop: '4px', fontSize: '0.96em' }}>
+                  DAY SALES REPORT ({activeDayDetail.dateKey})
+                </div>
+                {resolvedBranchId > 0 && (
+                  <div style={{ fontSize: '0.82em', opacity: 0.8 }}>
+                    Branch #{resolvedBranchId}
+                  </div>
+                )}
+                <div style={{ fontSize: '0.8em', opacity: 0.75 }}>
+                  Printed: {formatDateIST(new Date())} {formatTimeIST(new Date())}
+                </div>
+              </div>
+
+              {/* Totals Summary */}
+              <div style={{ borderBottom: '1px dashed var(--border-subtle)', paddingBottom: '0.5rem', marginBottom: '0.5rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span>Orders / Settled:</span>
+                  <strong>{activeDayDetail.ordersCount} / {activeDayDetail.settledCount}</strong>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span>Net Sales:</span>
+                  <span>{formatCurrency(activeDayDetail.netTotal)}</span>
+                </div>
+                {activeDayDetail.taxTotal > 0 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span>Tax (GST):</span>
+                    <span>{formatCurrency(activeDayDetail.taxTotal)}</span>
+                  </div>
+                )}
+                {activeDayDetail.discountTotal > 0 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span>Discounts:</span>
+                    <span>-{formatCurrency(activeDayDetail.discountTotal)}</span>
+                  </div>
+                )}
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800, fontSize: '1.06em', marginTop: '2px', borderTop: '1px dotted var(--border-subtle)', paddingTop: '2px' }}>
+                  <span>GRAND TOTAL:</span>
+                  <span>{formatCurrency(activeDayDetail.grossTotal)}</span>
+                </div>
+              </div>
+
+              {/* Payment Split */}
+              <div style={{ borderBottom: '1px dashed var(--border-subtle)', paddingBottom: '0.5rem', marginBottom: '0.5rem' }}>
+                <div style={{ fontWeight: 800, marginBottom: '2px' }}>PAYMENT SPLIT</div>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span>Cash</span>
+                  <span>{formatCurrency(activeDayDetail.cashTotal)}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span>UPI</span>
+                  <span>{formatCurrency(activeDayDetail.upiTotal)}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span>Card</span>
+                  <span>{formatCurrency(activeDayDetail.cardTotal)}</span>
+                </div>
+                {activeDayDetail.otherTotal > 0.01 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span>Other</span>
+                    <span>{formatCurrency(activeDayDetail.otherTotal)}</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Optional Keyword Roll-up Summary */}
+              {activeDayKeywordSummary.length > 0 && (
+                <div style={{ borderBottom: '1px dashed var(--border-subtle)', paddingBottom: '0.5rem', marginBottom: '0.5rem' }}>
+                  <div style={{ fontWeight: 800, marginBottom: '2px' }}>KEYWORD ROLL-UP</div>
+                  {activeDayKeywordSummary.map((k) => (
+                    <div key={k.keyword} style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span style={{ textTransform: 'capitalize' }}>{k.keyword} ({k.qty})</span>
+                      <span>{formatCurrency(k.revenue)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Invoices / Orders & Itemized Lines */}
+              <div>
+                <div style={{ fontWeight: 800, marginBottom: '4px' }}>
+                  INVOICES / ORDERS ({activeDayDetail.orders.length})
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.84em', fontWeight: 700, borderBottom: '1px solid var(--border-subtle)', paddingBottom: '2px', marginBottom: '4px' }}>
+                  <span>ITEM (QTY x RATE)</span>
+                  <span>AMT</span>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                  {activeDayDetail.orders.map((ord, idx) => {
+                    const items = Array.isArray(ord.items) ? ord.items : [];
+                    const ordTotal = Number(ord.grandTotal ?? ord.totalAmount ?? ord.finalTotal ?? ord.total ?? ord.amount ?? 0) || 0;
+                    const invLabel = ord.invoiceNumber || ord.invoiceNo || ord.orderNumber || ord.id || idx + 1;
+                    const payMode = String(ord.paymentMethod || ord.paymentMode || normalizePaymentMethod(ord) || 'Cash').toUpperCase();
+                    const tableLabel = ord.tableName || ord.table || ord.orderType || '';
+                    const timeStr = formatTimeIST(ord.settledAt || ord.createdAt || ord.date || '');
+                    return (
+                      <div key={ord.invoiceId || ord.id || ord.orderNumber || idx} style={{ borderBottom: '1px dotted var(--border-subtle)', paddingBottom: '4px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800, gap: '6px' }}>
+                          <span>#{invLabel} [{payMode}]</span>
+                          <span>{formatCurrency(ordTotal)}</span>
+                        </div>
+                        {(tableLabel || timeStr) && (
+                          <div style={{ fontSize: '0.82em', opacity: 0.8 }}>
+                            {[tableLabel, timeStr].filter(Boolean).join(' • ')}
+                          </div>
+                        )}
+                        {items.length > 0 && (
+                          <div style={{ marginTop: '2px', paddingLeft: '6px', fontSize: '0.88em' }}>
+                            {items.map((it, iIdx) => {
+                              const qty = Number(it.quantity ?? it.qty ?? 1) || 1;
+                              const unitPrice = Number(it.price ?? it.unitPrice ?? 0) || 0;
+                              const lineTotal = roundCurrency(unitPrice * qty);
+                              const itemName = sanitizeDishName(it.name || it.dishName || it.itemName || 'Item');
+                              return (
+                                <div key={iIdx} style={{ display: 'flex', justifyContent: 'space-between', gap: '6px' }}>
+                                  <span>{itemName} ({qty} x {unitPrice.toFixed(2)})</span>
+                                  <span style={{ whiteSpace: 'nowrap' }}>{formatCurrency(lineTotal)}</span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div style={{ textAlign: 'center', marginTop: '0.6rem', fontSize: '0.82em', opacity: 0.8 }}>
+                --- End of Day Sales Report ---
+              </div>
             </div>
           </div>
         </div>

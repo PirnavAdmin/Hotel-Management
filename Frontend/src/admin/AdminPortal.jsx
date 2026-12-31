@@ -6918,6 +6918,7 @@ export function AdminPortal({
                     pastOrders={pastOrders}
                     menuItems={menuItems}
                     restaurantSettings={restaurantSettings}
+                    activeBranchId={currentSession?.branchId ?? currentSession?.branch_id ?? null}
                     inventory={inventory}
                     staffList={staffList}
                     salaryPayments={salaryPayments}
